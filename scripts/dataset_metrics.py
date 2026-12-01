@@ -202,10 +202,15 @@ def add_structures(m: Dict, out: Dict) -> None:
 
 
 def add_events(m: Dict, out: Dict) -> None:
-    """Count event gold with the evaluator's own key sets, so the tool and eval agree."""
+    """Count event gold with the evaluator's own key sets, so the tool and eval agree.
+
+    A trigger counts when it has a surface. That surface is a string or the
+    ``text`` of an offset span ``{text, start, end}``. An event with neither is
+    triggerless.
+    """
     events = [ev for ev in out.get("events") or [] if ev.get("event_type")]
     for ev in events:
-        triggers = [t for t in ev.get("triggers") or [] if isinstance(t, str) and t.strip()]
+        triggers = [t for t in (_surface(x) for x in ev.get("triggers") or []) if t]
         m["event_triggers"][ev["event_type"]] += len(triggers)
         m["ev_triggerless"] += not triggers
         m["args_per_instance"].append(len(ev.get("arguments") or []))

@@ -31,6 +31,21 @@ EVENT_RECORD = {
 }
 
 
+def test_offset_trigger_counts_as_a_trigger(tmp_path):
+    f = tmp_path / "x.train.jsonl"
+    _write(f, [{"input": "Hackers breached Acme .", "output": {"events": [{
+        "event_type": "Databreach",
+        "triggers": [{"text": "breached", "start": 8, "end": 16}],
+        "arguments": [{"role": "Victim", "entity": {"text": "Acme", "start": 17, "end": 21}}],
+    }]}}])
+    m = dm.scan_file(f)
+    assert m["ev_instances"] == 1
+    assert m["ev_triggerless"] == 0
+    assert m["event_triggers"]["Databreach"] == 1
+    assert m["trigger_gold"] == 1
+    assert m["argument_gold"] == 1
+
+
 def test_triggerless_event_counts_as_instance_but_not_argument_gold(tmp_path):
     f = tmp_path / "x.train.jsonl"
     _write(f, [EVENT_RECORD])
