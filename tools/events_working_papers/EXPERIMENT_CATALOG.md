@@ -44,6 +44,12 @@ beside it. Measured floors: `event_argument` seed sd **0.0009–0.0020**, `entit
 
 ---
 
+## merge/upstream-20261014 — December 2026
+
+| date | line | experiment | purpose | where | outcome | cost | refs |
+|---|---|---|---|---|---|---|---|
+| 2026-12-01 | **Events** | **casie-eb23a vs casie-multi (8 epochs, same `casie_off` data, dose, and schedule; pretrained checkpoint is the only difference) -- RUNNING** | direct comparison of every event metric. Select on val `event_argument` strict micro-F1. Score the blind test once. Single-run floor ±0.02 strict micro-F1 | 2x A100 SXM4 40/80 GB us-east-1 (`gpu_1x_a100_sxm4`, $1.99/h), commit `1c7f445`. `casie-eb23a` instance `0f86c61c36564c3085f0b272fb037e4c`. `casie-multi` instance `ade4fc91e15b4a1893b468b74febd570`. Configs `events/casie-eb23a.yaml` (`whr778/gliner2-eb23a`) and `events/casie-multi.yaml` (`fastino/gliner2.5-multi-v1`). Hub `whr778/casie_off` byte-identical to local: train 798 docs, 6,708 events, 0 classifications. `PROBE=0`, `COREF_READOUT=0`. `JOB_TIMEOUT=21600` (6 h), `HARD_DEADLINE=25200` (7 h), terminate on the normal path. Models `whr778/gliner2-casie-eb23a` and `whr778/gliner2-casie-multi`. Logs `whr778/gliner2-run-logs` `casie-eb23a/` and `casie-multi/` | **RUNNING.** Both boxes launched 20:40 UTC. Effective batch 16. us-west avoided | in progress | `events/casie-eb23a.yaml`, `events/casie-multi.yaml`, `1c7f445` |
+
 ## merge/upstream-20261014 — November 2026
 
 | date | line | experiment | purpose | where | outcome | cost | refs |
