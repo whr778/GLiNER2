@@ -56,6 +56,9 @@ if [ "$NGPU" = "auto" ]; then
   NGPU=$(nvidia-smi -L 2>/dev/null | wc -l | tr -d ' ')
   [ "${NGPU:-0}" -ge 1 ] || NGPU=1
 fi
+if [ "${KEEP_BATCH_SHAPE:-0}" = "1" ]; then
+  echo "[base] KEEP_BATCH_SHAPE=1: keeping config batch_size/gradient_accumulation_steps as written"
+else
 $PY - "$CFG" "$NGPU" <<'PYS'
 import sys, torch, yaml
 cfg_path, ngpu = sys.argv[1], max(1, int(sys.argv[2]))
@@ -77,6 +80,7 @@ if torch.cuda.is_available():
     yaml.safe_dump(c, open(cfg_path, "w", encoding="utf-8"), sort_keys=False, allow_unicode=True)
     print(f"[base] GPU scaling: {name} ({vram_gb:.1f} GB x {ngpu}) -> batch_size={bs} grad_accum={acc} eval_batch_size={ebs} (effective {bs * acc * ngpu}, was {old_bs}x{old_acc})", flush=True)
 PYS
+fi
 
 # PROVENANCE, PUBLISHED AT MINUTE ZERO. Establishing whether a finished model predated the
 # bf16 consistency-loss fix had to be done by arithmetic on push timestamps, because nothing
@@ -153,7 +157,7 @@ echo "[base] train.py rc=$rc  $(date -u)"
 # 1. METRICS AND LOGS FIRST (kilobytes; published before the 600MB+ model pushes).
 cp "$OUTDIR/test_metrics.json" "$HOME/test_metrics.json" 2>/dev/null || echo "[base] no test_metrics.json"
 EXTRA=""
-for opt_f in eval_metrics.json eval_history.jsonl train_results.json; do
+for opt_f in eval_metrics.json eval_history.jsonl train_results.json threshold_sweep.json; do
   if [ -s "$OUTDIR/$opt_f" ]; then
     cp "$OUTDIR/$opt_f" "$HOME/$opt_f" 2>/dev/null && EXTRA="$EXTRA $HOME/$opt_f"
   fi

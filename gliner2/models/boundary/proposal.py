@@ -44,6 +44,7 @@ class ProposalSettings:
     boundary_top_k_alpha: float = 0.0
     boundary_top_k_max: int = 128
     boundary_top_k_bucket: int = 8
+    max_span_width: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -156,6 +157,7 @@ def _score_ends_blockwise(
     block_size: int,
     top_k: int,
     scale: float,
+    max_span_width: Optional[int] = None,
 ) -> Tuple[torch.Tensor, torch.LongTensor, int, int]:
     """Stream over end blocks, keeping running top-``top_k`` ends per start.
 
@@ -188,6 +190,8 @@ def _score_ends_blockwise(
         end_valid = boundary_mask[:, j0:j1].view(b, 1, 1, e)          # [B,1,1,e]
         q_valid = query_mask.view(b, q, 1, 1)
         after_start = end_index.view(1, 1, 1, e) > start_indices.unsqueeze(-1)
+        if max_span_width is not None:
+            after_start = after_start & ((end_index.view(1, 1, 1, e) - start_indices.unsqueeze(-1)) <= max_span_width)
         keep = end_valid & q_valid & after_start & start_valid.unsqueeze(-1)
         block = block.masked_fill(~keep, neg_inf)
 
@@ -212,6 +216,7 @@ def _score_starts_blockwise(
     block_size: int,
     top_k: int,
     scale: float,
+    max_span_width: Optional[int] = None,
 ) -> Tuple[torch.Tensor, torch.LongTensor, int, int]:
     """Bidirectional counterpart: top starts strictly before each selected end."""
     b, q, k, d = eq.shape
@@ -237,6 +242,8 @@ def _score_starts_blockwise(
         b_valid = boundary_mask[:, i0:i1].view(b, 1, 1, e)
         q_valid = query_mask.view(b, q, 1, 1)
         before_end = start_index.view(1, 1, 1, e) < end_indices.unsqueeze(-1)
+        if max_span_width is not None:
+            before_end = before_end & ((end_indices.unsqueeze(-1) - start_index.view(1, 1, 1, e)) <= max_span_width)
         # Symmetric to the forward direction: a dead end slot must not spawn
         # start candidates.
         keep = b_valid & q_valid & before_end & end_valid.unsqueeze(-1)
@@ -333,6 +340,7 @@ def assemble_candidates(
     gold_mask: Optional[torch.BoolTensor] = None,
     gold_injection_prob: float = 1.0,
     generator: Optional[torch.Generator] = None,
+    max_span_width: Optional[int] = None,
 ) -> Tuple[
     torch.LongTensor,
     torch.BoolTensor,
@@ -355,6 +363,8 @@ def assemble_candidates(
     invalid_start, invalid_end = n_boundaries, 0
 
     pre_valid = pair_valid & query_mask.unsqueeze(-1)
+    if max_span_width is not None:
+        pre_valid = pre_valid & ((pair_ends - pair_starts) <= max_span_width)
     starts = torch.where(pre_valid, pair_starts, torch.full_like(pair_starts, invalid_start))
     ends = torch.where(pre_valid, pair_ends, torch.full_like(pair_ends, invalid_end))
     # Reported for diagnostics only. Computed, never gathered -- see the note below.
@@ -369,6 +379,8 @@ def assemble_candidates(
         gvalid = gold_mask & query_mask.unsqueeze(-1)
         oob = (gold_pairs[..., 0] >= n_boundaries) | (gold_pairs[..., 1] >= n_boundaries) | (gold_pairs < 0).any(-1)
         gvalid = gvalid & ~oob
+        if max_span_width is not None:
+            gvalid = gvalid & ((gold_pairs[..., 1] - gold_pairs[..., 0]) <= max_span_width)
         if gold_injection_prob <= 0.0:
             gvalid = torch.zeros_like(gvalid)
         elif gold_injection_prob < 1.0:
@@ -603,20 +615,23 @@ class SparseBoundaryProposer(nn.Module):
             fwd_scores, fwd_end_idx, cond_e1, maxe1 = _score_ends_blockwise(
                 sq, select_end, st_idx, st_scores, st_valid,
                 boundary_mask, query_mask, select_end_logits, end_block,
-                s.ends_per_start, scale,
+                s.ends_per_start, scale, max_span_width=s.max_span_width,
             )
         # forward pairs: (start = st_idx[k], end = fwd_end_idx[k, :])
         fwd_start = st_idx.unsqueeze(-1).expand(-1, -1, -1, s.ends_per_start)  # [B,Q,Ks,eps]
         fwd_pairs_s = fwd_start.reshape(b, q, -1)
         fwd_pairs_e = fwd_end_idx.reshape(b, q, -1)
         fwd_pairs_sc = fwd_scores.reshape(b, q, -1)
+        fwd_order_ok = fwd_end_idx > fwd_start
+        if s.max_span_width is not None:
+            fwd_order_ok = fwd_order_ok & ((fwd_end_idx - fwd_start) <= s.max_span_width)
         fwd_pairs_valid = (
             st_valid.unsqueeze(-1)
             & query_mask.view(b, q, 1, 1)
             & boundary_mask.gather(
                 1, fwd_end_idx.reshape(b, -1).clamp(0, boundary_mask.shape[1] - 1)
             ).view_as(fwd_end_idx)
-            & (fwd_end_idx > fwd_start)
+            & fwd_order_ok
         ).reshape(b, q, -1)
 
         pair_starts = [fwd_pairs_s]
@@ -636,9 +651,12 @@ class SparseBoundaryProposer(nn.Module):
                 bwd_scores, bwd_start_idx, cond_e2, maxe2 = _score_starts_blockwise(
                     eq, select_start, en_idx, en_scores, en_valid,
                     boundary_mask, query_mask, select_start_logits, end_block,
-                    s.starts_per_end, scale,
+                    s.starts_per_end, scale, max_span_width=s.max_span_width,
                 )
             bwd_end = en_idx.unsqueeze(-1).expand(-1, -1, -1, s.starts_per_end)
+            bwd_order_ok = bwd_end > bwd_start_idx
+            if s.max_span_width is not None:
+                bwd_order_ok = bwd_order_ok & ((bwd_end - bwd_start_idx) <= s.max_span_width)
             pair_starts.append(bwd_start_idx.reshape(b, q, -1))
             pair_ends.append(bwd_end.reshape(b, q, -1))
             pair_scores.append(bwd_scores.reshape(b, q, -1))
@@ -649,7 +667,7 @@ class SparseBoundaryProposer(nn.Module):
                     & boundary_mask.gather(
                         1, bwd_start_idx.reshape(b, -1).clamp(0, boundary_mask.shape[1] - 1)
                     ).view_as(bwd_start_idx)
-                    & (bwd_end > bwd_start_idx)
+                    & bwd_order_ok
                 ).reshape(b, q, -1)
             )
 
@@ -676,6 +694,7 @@ class SparseBoundaryProposer(nn.Module):
                 gold_mask=gold_mask if training else None,
                 gold_injection_prob=gold_injection_prob,
                 generator=generator,
+                max_span_width=s.max_span_width,
             )
 
         # Differentiable proposal logits: recompute from the (detached) selected

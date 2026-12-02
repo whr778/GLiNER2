@@ -173,6 +173,11 @@ def proposal_settings_from_head(settings: BoundaryHeadSettings) -> ProposalSetti
         boundary_top_k_alpha=settings.boundary_top_k_alpha,
         boundary_top_k_max=settings.boundary_top_k_max,
         boundary_top_k_bucket=settings.boundary_top_k_bucket,
+        max_span_width=(
+            settings.proposal_max_span_width
+            if settings.proposal_max_span_width is not None
+            else settings.max_span_width
+        ),
     )
 
 
@@ -199,6 +204,10 @@ def resync_derived_settings(model, settings: BoundaryHeadSettings) -> int:
             continue
         module.settings = fresh
         n += 1
+    head = getattr(model, "boundary_head", None)
+    pool_builder = getattr(head, "shared_pool_builder", None)
+    if pool_builder is not None and hasattr(pool_builder, "max_span_width"):
+        pool_builder.max_span_width = fresh.max_span_width
     decoder = getattr(model, "record_decoder", None)
     if decoder is not None and hasattr(decoder, "max_field_tokens"):
         decoder.max_field_tokens = settings.record_field_max_tokens
@@ -337,6 +346,11 @@ class BoundaryHead(nn.Module):
             pool_boundary_top_k=settings.pool_boundary_top_k,
             pool_size=settings.pool_size,
             min_pool_per_query=settings.min_pool_per_query,
+            max_span_width=(
+                settings.proposal_max_span_width
+                if settings.proposal_max_span_width is not None
+                else settings.max_span_width
+            ),
         )
         self.shared_pool_scorer = SharedPoolScorer(
             d,
@@ -1092,10 +1106,14 @@ class BoundaryHead(nn.Module):
             selected = (rank.view_as(absent_queries) < n_keep) & absent_queries
             pair_query_mask = positive_queries | selected
             _note_negative_queries(absent_queries.sum(), selected.sum())
+        pair_loss_valid = loss_valid
+        if getattr(self.settings, "pair_query_mask_in_global", False) and reduction == "global":
+            q_mask_3d = pair_query_mask.unsqueeze(1) if pooled_loss else pair_query_mask.unsqueeze(-1)
+            pair_loss_valid = loss_valid & q_mask_3d
         pair_loss = candidate_pair_loss(
             loss_logits,
             labels,
-            loss_valid,
+            pair_loss_valid,
             hard_negative_mask=hard,
             query_mask=pair_query_mask,
             reduction=reduction,
@@ -1110,7 +1128,7 @@ class BoundaryHead(nn.Module):
         # overlaps, not 0/1, so "the positive term" is not a defined thing to scale.
         soft_iou_loss = loss_logits.new_zeros(())
         if soft_iou_targets is not None and self._soft_iou_scale > 0:
-            effective = loss_valid & ((labels > 0.5) | hard)
+            effective = pair_loss_valid & ((labels > 0.5) | hard)
             soft_iou_loss = candidate_pair_loss(
                 loss_logits,
                 soft_iou_targets,
@@ -2818,6 +2836,8 @@ class BoundaryExtractorModel(BaseExtractorModel):
                             ("column_siblings", self.boundary_settings.record_link_column_siblings),
                             ("drop_anchor_field", self.boundary_settings.record_drop_anchor_field_loss),
                         ) if v}
+                        if self.boundary_settings.record_empty_role_weight != 1.0:
+                            opts["empty_role_weight"] = self.boundary_settings.record_empty_role_weight
                         losses = compute_group_loss(group, recs, **opts)
                 except TargetCapacityError as err:
                     logger.warning(

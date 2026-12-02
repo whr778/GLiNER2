@@ -8,6 +8,7 @@ standard save/load contract and ``return_unused_kwargs`` behavior are intact.
 
 from __future__ import annotations
 
+import math
 import warnings
 from dataclasses import dataclass
 from typing import Any, Dict, Mapping, Optional
@@ -103,6 +104,13 @@ class BoundaryHeadSettings:
     # P 0.000-0.038 while the loss read 0.004-0.07. K > 0 averages over the gold candidates plus
     # the K highest-scoring WRONG ones, for gold and negative instances alike. 0 = historical.
     record_role_hard_negatives: int = 0
+    # Down-weight empty (unannotated, n_pos == 0) role rows on matched gold event instances
+    # in _instance_field_loss while keeping n_pos > 0 rows at 1.0x. 1.0 = historical identity.
+    record_empty_role_weight: float = 1.0
+    # Optional token-width cap (1 <= end - start <= cap) on candidate spans proposed by
+    # SparseBoundaryProposer / DocumentCandidatePool. None = unlimited (historical).
+    max_span_width: Optional[int] = None
+    proposal_max_span_width: Optional[int] = None
     # COREFERENT OWNERSHIP (COREFERENT_OWNERSHIP_SPEC.md, TODO #29). An event's trigger value carries
     # every coreferent mention as span alternatives, but the role loss trained only the FIRST seeded
     # mention (cols[0]): traced on cc_news_events_sonnet55_v2, 59 of 101 seeded mentions got no role
@@ -255,6 +263,7 @@ class BoundaryHeadSettings:
     classification_temperature: float = 1.0
     negative_query_ratio: float = 0.5
     max_negative_queries_per_batch: int = 64
+    pair_query_mask_in_global: bool = False
     # Split candidate_pair_loss into positive mean + hard-negative mean so positive
     # span gradients are not diluted by the negative pool size.
     pair_split_reduction: bool = False
@@ -499,6 +508,29 @@ def validate_boundary_head(values: Mapping[str, Any]) -> dict:
         "record_negative_instances": int(values.get("record_negative_instances", d.record_negative_instances)),
         "record_negative_weight": float(values.get("record_negative_weight", d.record_negative_weight)),
         "record_role_hard_negatives": int(values.get("record_role_hard_negatives", d.record_role_hard_negatives)),
+        "record_empty_role_weight": (
+            values["record_empty_role_weight"]
+            if isinstance(values.get("record_empty_role_weight"), bool)
+            else float(values.get("record_empty_role_weight", d.record_empty_role_weight))
+        ),
+        "max_span_width": (
+            values["max_span_width"]
+            if isinstance(values.get("max_span_width"), bool)
+            else (
+                int(values["max_span_width"])
+                if values.get("max_span_width") is not None
+                else d.max_span_width
+            )
+        ),
+        "proposal_max_span_width": (
+            values["proposal_max_span_width"]
+            if isinstance(values.get("proposal_max_span_width"), bool)
+            else (
+                int(values["proposal_max_span_width"])
+                if values.get("proposal_max_span_width") is not None
+                else d.proposal_max_span_width
+            )
+        ),
         "record_coreferent_ownership": bool(values.get("record_coreferent_ownership", d.record_coreferent_ownership)),
         "record_coref_link": bool(values.get("record_coref_link", d.record_coref_link)),
         "record_coref_link_weight": float(values.get("record_coref_link_weight", d.record_coref_link_weight)),
@@ -705,6 +737,9 @@ def validate_boundary_head(values: Mapping[str, Any]) -> dict:
                 d.max_negative_queries_per_batch,
             )
         ),
+        "pair_query_mask_in_global": bool(
+            values.get("pair_query_mask_in_global", d.pair_query_mask_in_global)
+        ),
         "pair_split_reduction": bool(
             values.get("pair_split_reduction", d.pair_split_reduction)
         ),
@@ -861,6 +896,18 @@ def validate_boundary_head(values: Mapping[str, Any]) -> dict:
                          "(the dense shared-pool loss would ignore it)")
     if result["record_role_hard_negatives"] < 0:
         raise ValueError("boundary_head.record_role_hard_negatives must be >= 0")
+    if (
+        isinstance(result["record_empty_role_weight"], bool)
+        or not math.isfinite(result["record_empty_role_weight"])
+        or result["record_empty_role_weight"] < 0
+    ):
+        raise ValueError(
+            f"boundary_head.record_empty_role_weight must be finite and >= 0, got {result['record_empty_role_weight']!r}"
+        )
+    for width_key in ("max_span_width", "proposal_max_span_width"):
+        wv = result[width_key]
+        if wv is not None and (isinstance(wv, bool) or wv < 1):
+            raise ValueError(f"boundary_head.{width_key} must be None or int >= 1, got {wv!r}")
     if result["record_merge_coreferent"] not in ("off", "args", "link"):
         raise ValueError(f"boundary_head.record_merge_coreferent must be off/args/link, got {result['record_merge_coreferent']!r}")
     if result["entity_coref_link_weight"] > 0 and not result["entity_coref_link"]:

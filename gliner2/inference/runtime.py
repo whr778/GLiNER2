@@ -322,6 +322,7 @@ class ExtractorRuntimeMixin:
         hidden_states: Optional[List[torch.Tensor]] = None,
         per_head_thresholds: Optional[Dict[str, float]] = None,
         head_spans: bool = False,
+        include_coref: bool = False,
     ) -> List[Dict[str, Any]]:
         """Extract from multiple texts with parallel preprocessing.
 
@@ -382,6 +383,9 @@ class ExtractorRuntimeMixin:
             }
             for metadata in metadata_list:
                 metadata["_per_head_thresholds"] = norm_per_head
+        if include_coref:
+            for metadata in metadata_list:
+                metadata["_include_coref"] = True
 
         dataset = list(zip(texts, schema_dicts))
 
@@ -538,6 +542,22 @@ class ExtractorRuntimeMixin:
                 }
             else:
                 schema_dict = schema
+                schema_wants_coref = bool(
+                    isinstance(schema_dict, dict)
+                    and (
+                        schema_dict.get("include_coref")
+                        or schema_dict.get("coref_clusters")
+                        or schema_dict.get("_coref_clusters")
+                    )
+                )
+                if isinstance(schema_dict, dict) and (
+                    "include_coref" in schema_dict or "coref_clusters" in schema_dict
+                ):
+                    schema_dict = {
+                        k: v
+                        for k, v in schema_dict.items()
+                        if k not in ("include_coref", "coref_clusters")
+                    }
                 entities = schema_dict.get("entities")
                 if entities is not None:
                     from gliner2.inference.schema import expand_entity_wildcards
@@ -646,6 +666,8 @@ class ExtractorRuntimeMixin:
                     },
                     "event_order": list((schema_dict.get("events") or {}).keys()),
                 }
+                if schema_wants_coref:
+                    metadata["_include_coref"] = True
 
             schema_dicts.append(schema_dict)
             metadata_list.append(metadata)
@@ -1959,6 +1981,7 @@ class ExtractorRuntimeMixin:
         overlap_policy: Optional[str] = None,
         per_head_thresholds: Optional[Dict[str, float]] = None,
         head_spans: bool = False,
+        include_coref: bool = False,
     ) -> Dict:
         """Extract from single text."""
         return self.batch_extract(
@@ -1974,6 +1997,7 @@ class ExtractorRuntimeMixin:
             overlap_policy=overlap_policy,
             per_head_thresholds=per_head_thresholds,
             head_spans=head_spans,
+            include_coref=include_coref,
         )[0]
 
     def extract_long(
@@ -1993,6 +2017,7 @@ class ExtractorRuntimeMixin:
         global_decode_config: Any = None,
         per_head_thresholds: Optional[Dict[str, float]] = None,
         head_spans: bool = False,
+        include_coref: bool = False,
     ) -> Dict:
         """Extract from a long document with overlapping word chunks."""
         return self.batch_extract_long(
@@ -2011,6 +2036,7 @@ class ExtractorRuntimeMixin:
             global_decode_config=global_decode_config,
             per_head_thresholds=per_head_thresholds,
             head_spans=head_spans,
+            include_coref=include_coref,
         )[0]
 
     def batch_extract_long(
@@ -2030,6 +2056,7 @@ class ExtractorRuntimeMixin:
         global_decode_config: Any = None,
         per_head_thresholds: Optional[Dict[str, float]] = None,
         head_spans: bool = False,
+        include_coref: bool = False,
     ) -> List[Dict[str, Any]]:
         """Extract from long documents by scanning overlapping word chunks.
 
@@ -2081,6 +2108,7 @@ class ExtractorRuntimeMixin:
             overlap_policy=overlap_policy,
             per_head_thresholds=per_head_thresholds,
             head_spans=False,
+            include_coref=include_coref,
         )
 
         merged_results: List[Dict[str, Any]] = []

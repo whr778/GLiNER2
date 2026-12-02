@@ -133,11 +133,13 @@ class DocumentCandidatePool(nn.Module):
         pool_boundary_top_k: int,
         pool_size: int,
         min_pool_per_query: int,
+        max_span_width: Optional[int] = None,
     ) -> None:
         super().__init__()
         self.pool_boundary_top_k = pool_boundary_top_k
         self.pool_size = pool_size
         self.min_pool_per_query = min_pool_per_query
+        self.max_span_width = max_span_width
         self.start_projection = nn.Linear(boundary_dim, boundary_dim)
         self.end_projection = nn.Linear(boundary_dim, boundary_dim)
 
@@ -180,10 +182,13 @@ class DocumentCandidatePool(nn.Module):
         ks, ke = starts.shape[1], ends.shape[1]
         pair_s = starts.unsqueeze(-1).expand(b, ks, ke).reshape(b, -1)
         pair_e = ends.unsqueeze(1).expand(b, ks, ke).reshape(b, -1)
+        order_ok = ends.unsqueeze(1) > starts.unsqueeze(-1)
+        if self.max_span_width is not None:
+            order_ok = order_ok & ((ends.unsqueeze(1) - starts.unsqueeze(-1)) <= self.max_span_width)
         pair_valid = (
             starts_valid.unsqueeze(-1)
             & ends_valid.unsqueeze(1)
-            & (ends.unsqueeze(1) > starts.unsqueeze(-1))
+            & order_ok
         ).reshape(b, -1)
 
         start_all = self.start_projection(boundary_states)
@@ -253,6 +258,8 @@ class DocumentCandidatePool(nn.Module):
             gvalid = gold_mask & query_mask.unsqueeze(-1)
             oob = (gold_pairs[..., 0] >= n) | (gold_pairs[..., 1] >= n) | (gold_pairs < 0).any(-1)
             gvalid = gvalid & ~oob
+            if self.max_span_width is not None:
+                gvalid = gvalid & ((gold_pairs[..., 1] - gold_pairs[..., 0]) <= self.max_span_width)
             if gold_injection_prob <= 0.0:
                 gvalid = torch.zeros_like(gvalid)
             elif gold_injection_prob < 1.0:

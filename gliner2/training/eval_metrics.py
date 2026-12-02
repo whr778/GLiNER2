@@ -1799,11 +1799,12 @@ _SWEEP_CATEGORIES = (
 )
 
 
-# One decode head per threshold. The three event categories are read off ONE ``event_extraction``
-# decode, so they share a threshold; the other four heads decode independently.
+# One decode head per threshold. ``event_argument`` is decoupled onto its own
+# ``per_head_thresholds['event_argument']`` pass conditioned on ``per_head['event']``,
+# so coupled argument recall at high thresholds cannot drag down the Stage-A trigger gate.
 HEAD_CATEGORIES: Dict[str, Tuple[str, ...]] = {
     "entity": ("entity",), "relation": ("relation",), "classification": ("classification",),
-    "structure": ("structure",), "event": ("event_type", "event_trigger", "event_argument"),
+    "structure": ("structure",), "event": ("event_type", "event_trigger"),
 }
 # The prediction key each span head writes; classification tasks and structures are keyed by their own names.
 _HEAD_KEYS = {"entity": "entities", "relation": "relation_extraction", "event": "event_extraction"}
@@ -1907,7 +1908,7 @@ def per_head_report(by_threshold: Dict[float, Dict[str, Any]], picks: Dict[str, 
     """Per head: its pick, its score at that pick and at the global threshold, and whether it was flat."""
     out = {}
     for head, t in picks.items():
-        cats = HEAD_CATEGORIES[head]
+        cats = HEAD_CATEGORIES.get(head, (head,))
         scores = {u: _selection_score(m, categories=cats) for u, m in by_threshold.items()}
         out[head] = {"threshold": t, "f1_at_own": round(scores[t], 4), "f1_at_global": round(scores[global_threshold], 4),
                      "flat": len(set(scores.values())) == 1}
@@ -1974,6 +1975,61 @@ def sweep_event_argument_threshold(
     scores = {t: _selection_score(m, categories=("event_argument",)) for t, m in results.items()}
     best = max(scores, key=scores.get)
     chosen = best if scores[best] > scores[event_threshold] else event_threshold
+    return chosen, results
+
+
+def sweep_min_field_pair_logit(
+    model,
+    eval_dataset,
+    candidates: Iterable[float],
+    *,
+    threshold: float = 0.5,
+    per_head: Optional[Dict[str, float]] = None,
+    baseline_metrics: Optional[Dict[str, Any]] = None,
+    batch_size: int = 8,
+    stopwords: frozenset = _DEFAULT_STOPWORDS,
+    chunk_size: int = None,
+    chunk_overlap: int = 128,
+    global_decode: bool = False,
+    global_decode_config=None,
+    menus: Optional[List[Dict]] = None,
+) -> Tuple[float, Dict[float, Dict[str, Any]]]:
+    """Sweep ``boundary_head.record_field_min_pair_logit`` on validation holding thresholds fixed.
+
+    Moves off the model's current ``record_field_min_pair_logit`` only on strict
+    ``eval_event_argument_strict_micro_f1`` improvement; restores the original setting on exit.
+    """
+    bh_settings = getattr(model, "boundary_settings", None)
+    orig_val = float(getattr(bh_settings, "record_field_min_pair_logit", -10.0))
+    grid: List[float] = []
+    for raw_v in candidates:
+        fv = float(raw_v)
+        if not any(abs(fv - existing) < 1e-9 for existing in grid):
+            grid.append(fv)
+    if not any(abs(orig_val - existing) < 1e-9 for existing in grid):
+        grid.append(orig_val)
+    orig_key = next(existing for existing in grid if abs(orig_val - existing) < 1e-9)
+
+    results: Dict[float, Dict[str, Any]] = {}
+    try:
+        for val in grid:
+            if abs(val - orig_val) < 1e-9 and baseline_metrics is not None:
+                results[val] = baseline_metrics
+                continue
+            apply_boundary_overrides(model, {"record_field_min_pair_logit": float(val)})
+            results[val] = compute_metrics(
+                model, eval_dataset, batch_size=batch_size, threshold=threshold,
+                stopwords=stopwords, chunk_size=chunk_size, chunk_overlap=chunk_overlap,
+                global_decode=global_decode, global_decode_config=global_decode_config,
+                menus=menus, per_head_thresholds=per_head, report=False,
+            ) or {}
+    finally:
+        if bh_settings is not None:
+            apply_boundary_overrides(model, {"record_field_min_pair_logit": orig_val})
+
+    scores = {v: _selection_score(m, categories=("event_argument",)) for v, m in results.items()}
+    best = max(scores, key=scores.get)
+    chosen = best if scores[best] > scores[orig_key] else orig_key
     return chosen, results
 
 

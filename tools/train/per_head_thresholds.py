@@ -53,8 +53,13 @@ def sample_per_corpus(records: list, per_corpus: int | None, seed: int = 0) -> l
 def splice_gate(per_head: dict, picks: dict, by_threshold: dict) -> list:
     """Per head, the per-head metrics for its categories vs the single-threshold run at its pick; [] passes."""
     bad = []
+    decoupled_arg = "event_argument" in picks and picks["event_argument"] != picks.get("event")
     for head, t in picks.items():
+        if head not in HEAD_CATEGORIES:
+            continue
         for cat in HEAD_CATEGORIES[head]:
+            if decoupled_arg and cat == "event_argument":
+                continue
             for metric in ("strict_micro_f1", "strict_support", "relaxed_micro_f1"):
                 key = f"eval_{cat}_{metric}"
                 a, b = per_head.get(key), by_threshold[t].get(key)
@@ -91,7 +96,7 @@ def main(argv=None) -> None:
     picks = pick_per_head_thresholds(by_t, global_t)
     for item in args.picks:
         head, _, t = item.partition("=")
-        assert head in HEAD_CATEGORIES, head
+        assert head in HEAD_CATEGORIES or head == "event_argument", head
         picks[head] = float(t)
     report = per_head_report(by_t, picks, global_t) if not args.picks else {}
     if args.picks:
@@ -114,7 +119,7 @@ def main(argv=None) -> None:
         for line in bad:
             print(f"[per-head]   {line}")
         print(f"{'category':16s} {'global@' + str(global_t):>14s} {'per-head':>10s}")
-        for cat in [c for cats in HEAD_CATEGORIES.values() for c in cats]:
+        for cat in list(dict.fromkeys([c for cats in HEAD_CATEGORIES.values() for c in cats] + ["event_argument"])):
             g, m = single[global_t].get(f"eval_{cat}_strict_micro_f1"), merged.get(f"eval_{cat}_strict_micro_f1")
             if g is not None or m is not None:
                 print(f"{cat:16s} {g if g is not None else float('nan'):14.4f} {m if m is not None else float('nan'):10.4f}")

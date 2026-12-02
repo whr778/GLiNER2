@@ -1439,13 +1439,15 @@ def _unresolved_overlap_cols(record: RecordTarget, fspec, span_to_idx) -> List[i
 
 
 def _instance_field_loss(group, inst: int, record: RecordTarget, span_indices, hard_k: int = 0,
-                         drop_anchor: bool = False) -> torch.Tensor:
+                         drop_anchor: bool = False, empty_role_weight: float = 1.0) -> torch.Tensor:
     """Mean over the record's fields of each field's assignment loss for instance ``inst``.
 
     ``drop_anchor`` (natural mode, `record_drop_anchor_field_loss`) leaves the ANCHOR field's own row out of the
     sum -- decode never reads it -- while the divisor still counts it, so every role term keeps its exact weight.
     A field whose gold spans missed the candidate pool is likewise left out of the sum and kept in the divisor:
     it is not trained as an empty role.
+    ``empty_role_weight`` scales empty (unannotated, ``n_pos == 0``) list-field rows on matched gold instances
+    while keeping ``n_pos > 0`` rows at ``1.0x``.
     """
     total = group.object_logits.new_zeros(())
     n_fields = 0
@@ -1460,10 +1462,13 @@ def _instance_field_loss(group, inst: int, record: RecordTarget, span_indices, h
             continue
         row = group.assign_logits[f_idx][inst]
         ignore = () if is_scalar else _unresolved_overlap_cols(record, fspec, span_indices[f_idx])
-        total = total + (
-            _scalar_field_nll(row, cols)
-            if is_scalar else _list_field_bce(row, cols, hard_k, ignore)
-        )
+        if is_scalar:
+            field_term = _scalar_field_nll(row, cols)
+        else:
+            field_term = _list_field_bce(row, cols, hard_k, ignore)
+            if empty_role_weight != 1.0 and not any(1 <= c <= row.shape[0] - 1 for c in cols):
+                field_term = field_term * empty_role_weight
+        total = total + field_term
         n_fields += 1
     return total / max(n_fields, 1)
 
@@ -2181,7 +2186,8 @@ def compute_group_loss(group: RecordGroupOutput, records: Sequence[RecordTarget]
                        negative_instances: int = 0, role_hard_negatives: int = 0,
                        column_negatives: int = 0, coreferent_ownership: bool = False,
                        coref_negatives: int = 0, column_siblings: bool = False,
-                       drop_anchor_field: bool = False) -> Dict[str, torch.Tensor]:
+                       drop_anchor_field: bool = False,
+                       empty_role_weight: float = 1.0) -> Dict[str, torch.Tensor]:
     """Compute object and field-assignment losses for one record group.
 
     ``negative_instances`` > 0 (natural mode) also trains that many of the highest-scoring
@@ -2236,8 +2242,9 @@ def compute_group_loss(group: RecordGroupOutput, records: Sequence[RecordTarget]
                         if alternatives and not _resolve_value_cols(alternatives, span_indices[f_idx]):
                             if any((int(s[1]) - int(s[0])) > max_toks for s in alternatives):
                                 _note_arg_max_tokens_drop(group.spec.task_type)
+            eff_empty_role_weight = empty_role_weight if group.spec.task_type == "events" else 1.0
             field_loss = field_loss + sum(_instance_field_loss(group, i, record, span_indices, role_hard_negatives,
-                                                               drop_anchor_field)
+                                                               drop_anchor_field, eff_empty_role_weight)
                                           for i in owners) / len(owners)
             n += 1
             trained.update(owners)

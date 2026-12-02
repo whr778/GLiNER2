@@ -87,11 +87,12 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import logging
 import sys
 import os
 from pathlib import Path
 from pprint import pprint
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 import yaml
 
@@ -904,6 +905,8 @@ def check_menus(cfg: Dict, config_path: str) -> None:
         mode = ev.get(key)
         if not mode:
             continue
+        if key == "calibration_menu" and mode == "gold_menu":
+            mode = "gold"
         kind, arg = parse_menu(mode)
         if kind == "model_schema" and key == "menu":
             raise SystemExit(
@@ -1102,7 +1105,8 @@ _EVAL_TIME_BOUNDARY_KEYS = ("decode_mode", "joint_beam_width", "abstention_thres
                             # validate_boundary_head enforces that, so decoding wider than
                             # the model trained is refused rather than silently allowed.
                             "candidate_budget", "start_top_k", "end_top_k",
-                            "boundary_top_k_alpha", "boundary_top_k_max")
+                            "boundary_top_k_alpha", "boundary_top_k_max",
+                            "max_span_width", "proposal_max_span_width")
 
 
 
@@ -1187,6 +1191,9 @@ def _apply_boundary_head_overrides(model, overrides: Dict) -> None:
             pair_cap=settings.relation_pair_cap,
             argument_threshold=settings.relation_argument_proposal_threshold,
         )
+    if hasattr(model, "modules"):
+        from gliner2.models.boundary.model import resync_derived_settings
+        resync_derived_settings(model, settings)
 
 
 def _auto_negative_pools(cfg: dict, config_path, output_dir: str) -> str:
@@ -1635,6 +1642,23 @@ def _parse_eval_settings(cfg: Dict, config_path: str, corpus_data, overrides: Di
                 f"installed. Install it or set `eval.eval_by_language: false`. Failing "
                 f"now rather than after training.")
 
+    raw_min_logit = overrides.get(
+        "calibrate_min_field_pair_logit",
+        eval_cfg.get("calibrate_min_field_pair_logit"),
+    )
+    cal_min_logit: Optional[List[float]] = None
+    if raw_min_logit:
+        import math as _math
+        if not isinstance(raw_min_logit, (list, tuple)):
+            raise ValueError(
+                f"eval.calibrate_min_field_pair_logit must be a list of floats, got {raw_min_logit!r}"
+            )
+        cal_min_logit = [float(x) for x in raw_min_logit]
+        if any(not _math.isfinite(x) for x in cal_min_logit):
+            raise ValueError(
+                f"eval.calibrate_min_field_pair_logit values must be finite, got {cal_min_logit!r}"
+            )
+
     return {
         "batch_size": overrides.get("batch_size", eval_cfg.get("batch_size", 8)),
         "threshold": overrides.get("threshold", eval_cfg.get("threshold", 0.5)),
@@ -1650,6 +1674,7 @@ def _parse_eval_settings(cfg: Dict, config_path: str, corpus_data, overrides: Di
         "global_decode": global_decode,
         "global_decode_config": global_decode_config,
         "model_schema": overrides.get("model_schema", eval_cfg.get("model_schema", "auto")),
+        "calibrate_min_field_pair_logit": cal_min_logit,
     }
 
 
@@ -1704,6 +1729,8 @@ def _ship_thresholds(
     threshold: float,
     per_head: Dict[str, float],
     calibration_menu: Optional[str] = None,
+    *,
+    chosen_min_field_pair_logit: Optional[float] = None,
 ) -> None:
     """Record the swept operating point in ``best/config.json`` ``inference_defaults``: the global
     threshold the model card quotes, and the per-head picks. Until this, ``inference_defaults`` kept
@@ -1717,22 +1744,178 @@ def _ship_thresholds(
     if calibration_menu:
         defaults["calibration_menu"] = calibration_menu
     cfg["inference_defaults"] = defaults
+    if chosen_min_field_pair_logit is not None:
+        bh = dict(cfg.get("boundary_head") or {})
+        if bh.get("record_field_min_pair_logit") != float(chosen_min_field_pair_logit):
+            bh["record_field_min_pair_logit"] = float(chosen_min_field_pair_logit)
+            cfg["boundary_head"] = bh
     path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"[threshold sweep] shipped inference_defaults {defaults} -> {path}")
 
 
-def _read_per_head_picks(best: Path) -> Dict[str, float]:
+def _read_per_head_picks(best: Path, menu: Optional[str] = None) -> Dict[str, float]:
     """The per-head thresholds training wrote beside the checkpoint, or {} when the sweep never ran."""
     path = best / "threshold_sweep.json"
     if not path.is_file():
         return {}
-    return dict(json.loads(path.read_text(encoding="utf-8")).get("per_head_thresholds") or {})
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if menu:
+        block_key = "gold_menu_calibration" if menu in ("gold", "gold_menu") else f"{menu}_calibration"
+        if isinstance(payload.get(block_key), dict):
+            return dict(payload[block_key].get("per_head_thresholds") or {})
+    return dict(payload.get("per_head_thresholds") or {})
+
+
+def _read_menu_calibration(best: Path, menu: str) -> Optional[Dict[str, Any]]:
+    """Return menu-specific calibration summary from ``threshold_sweep.json`` when present."""
+    path = best / "threshold_sweep.json"
+    if not path.is_file():
+        return None
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    block_key = "gold_menu_calibration" if menu in ("gold", "gold_menu") else f"{menu}_calibration"
+    block = payload.get(block_key)
+    if isinstance(block, dict) and "chosen_threshold" in block:
+        return block
+    cal_menu = payload.get("calibration_menu") or "gold"
+    if (menu in ("gold", "gold_menu") and cal_menu in ("gold", "gold_menu")) or cal_menu == menu:
+        if "chosen_threshold" in payload:
+            return {
+                "menu": cal_menu,
+                "chosen_threshold": payload["chosen_threshold"],
+                "per_head_thresholds": dict(payload.get("per_head_thresholds") or {}),
+                "chosen_min_field_pair_logit": payload.get("chosen_min_field_pair_logit"),
+            }
+    return None
+
+
+def _calibrate_threshold(
+    sweep_model,
+    sweep_ds,
+    *,
+    thresholds,
+    eval_bs: int,
+    eval_stopwords,
+    chunk_size,
+    chunk_overlap: int,
+    global_decode: bool,
+    global_decode_config=None,
+    menus=None,
+    menu_label: str = "gold",
+    threshold_per_head: bool = True,
+    calibrate_min_field_pair_logit: Optional[List[float]] = None,
+) -> Dict[str, Any]:
+    """Run 1D threshold sweep, decoupled event_argument 2D sweep, and optional min_pair_logit sweep."""
+    from gliner2.training.eval_metrics import (
+        per_head_report,
+        pick_per_head_thresholds,
+        sweep_event_argument_threshold,
+        sweep_min_field_pair_logit,
+        sweep_thresholds,
+    )
+
+    eval_thr, sweep_best_metrics, sweep_all = sweep_thresholds(
+        sweep_model, sweep_ds, thresholds=thresholds, batch_size=eval_bs, stopwords=eval_stopwords,
+        chunk_size=chunk_size, chunk_overlap=chunk_overlap,
+        global_decode=global_decode, global_decode_config=global_decode_config, menus=menus,
+    )
+    print(f"[threshold sweep:{menu_label}] Chose threshold={eval_thr} "
+          f"(support-weighted strict micro-F1={_selection_score(sweep_best_metrics):.4f}); "
+          f"this only recalibrates the decision cutoff, it does not retrain the model.")
+    per_head = pick_per_head_thresholds(sweep_all, eval_thr)
+    head_report = per_head_report(sweep_all, per_head, eval_thr)
+    arg_sweep_all = None
+    best_arg_metrics = None
+    has_arg_support = any(m.get("eval_event_argument_strict_support") for m in sweep_all.values())
+    if threshold_per_head and "event" in per_head and has_arg_support:
+        ev_t = per_head["event"]
+        reuse = sweep_all.get(ev_t) if per_head.get("entity", ev_t) == ev_t else None
+        arg_thr, arg_sweep_all = sweep_event_argument_threshold(
+            sweep_model, sweep_ds, ev_t, per_head, thresholds=thresholds,
+            batch_size=eval_bs, stopwords=eval_stopwords,
+            chunk_size=chunk_size, chunk_overlap=chunk_overlap,
+            global_decode=global_decode, global_decode_config=global_decode_config,
+            menus=menus, coupled_metrics=reuse,
+        )
+        arg_scores = {
+            t: _selection_score(m, categories=("event_argument",))
+            for t, m in arg_sweep_all.items()
+        }
+        head_report["event_argument"] = {
+            "threshold": arg_thr,
+            "f1_at_own": round(arg_scores[arg_thr], 4),
+            "f1_at_event": round(arg_scores[ev_t], 4),
+            "f1_at_global": round(_selection_score(sweep_all[eval_thr], categories=("event_argument",)), 4),
+            "flat": len(set(arg_scores.values())) == 1,
+        }
+        per_head["event_argument"] = arg_thr
+        best_arg_metrics = arg_sweep_all.get(arg_thr)
+
+    for head, row in head_report.items():
+        ref = (
+            f"vs {row['f1_at_event']:.4f} at event={per_head['event']}"
+            if "f1_at_event" in row
+            else f"vs {row['f1_at_global']:.4f} at the global {eval_thr}"
+        )
+        print(f"[threshold sweep:{menu_label}] per-head {head}: {row['threshold']} "
+              f"(strict micro-F1 {row['f1_at_own']:.4f} {ref}{'; flat across the grid' if row['flat'] else ''})")
+
+    chosen_min_logit: Optional[float] = None
+    min_logit_by_val: Optional[Dict[str, Any]] = None
+    if calibrate_min_field_pair_logit and has_arg_support:
+        eff_ph = per_head if threshold_per_head and per_head else None
+        base_m = best_arg_metrics if eff_ph is not None else sweep_all.get(eval_thr)
+        chosen_min_logit, raw_min_by_val = sweep_min_field_pair_logit(
+            sweep_model, sweep_ds, calibrate_min_field_pair_logit,
+            threshold=eval_thr, per_head=eff_ph, baseline_metrics=base_m,
+            batch_size=eval_bs, stopwords=eval_stopwords,
+            chunk_size=chunk_size, chunk_overlap=chunk_overlap,
+            global_decode=global_decode, global_decode_config=global_decode_config,
+            menus=menus,
+        )
+        min_logit_by_val = {str(k): m for k, m in raw_min_by_val.items()}
+        logit_scores = {
+            k: round(_selection_score(m, categories=("event_argument",)), 4)
+            for k, m in raw_min_by_val.items()
+        }
+        print(f"[threshold sweep:{menu_label}] record_field_min_pair_logit={chosen_min_logit} "
+              f"(event_argument strict micro-F1 by candidate={logit_scores})")
+
+    out: Dict[str, Any] = {
+        "menu": menu_label,
+        "chosen_threshold": eval_thr,
+        "per_head_thresholds": dict(per_head),
+        "per_head_report": head_report,
+        "by_threshold": {str(t): m for t, m in sweep_all.items()},
+    }
+    if arg_sweep_all is not None:
+        out["event_argument_by_threshold"] = {str(t): m for t, m in arg_sweep_all.items()}
+    if chosen_min_logit is not None:
+        out["chosen_min_field_pair_logit"] = chosen_min_logit
+        out["min_field_pair_logit_by_value"] = min_logit_by_val
+    return out
+
+
+def _calibration_summary(cal: Dict[str, Any]) -> Dict[str, Any]:
+    """Compact summary block safe to embed in test_metrics.json beside full threshold_sweep.json."""
+    summary: Dict[str, Any] = {
+        "menu": cal["menu"],
+        "chosen_threshold": cal["chosen_threshold"],
+        "per_head_thresholds": dict(cal.get("per_head_thresholds") or {}),
+        "per_head_report": cal.get("per_head_report") or {},
+    }
+    if "chosen_min_field_pair_logit" in cal:
+        summary["chosen_min_field_pair_logit"] = cal["chosen_min_field_pair_logit"]
+    return summary
 
 
 def _per_head_pass(best: Path, records, ev: Dict, picks: Dict[str, float], gd_kwargs: Dict) -> Dict:
     """Score the blind test at ONE val-picked threshold per decode head (combined, plus per-language
     slicing when ``ev["by_language"]`` is True) without extra decodes, stored under ``test_metrics["per_head"]``."""
-    from gliner2.training.eval_metrics import _splice_dataset_predictions, score_predictions
+    from gliner2.training.eval_metrics import (
+        _splice_dataset_predictions,
+        load_with_overrides,
+        score_predictions,
+    )
     from gliner2.training.metrics import _print_micro_report
     from gliner2.training.trainer import ExtractorDataset
     if set(picks.values()) == {ev["threshold"]}:
@@ -1744,7 +1927,7 @@ def _per_head_pass(best: Path, records, ev: Dict, picks: Dict[str, float], gd_kw
     scope = "per-language + combined" if ev.get("by_language") else "combined, all languages"
     print(f"\n[blind test] scoring again at per-head thresholds {picks} (default {ev['threshold']}; {scope})")
     golds, merged, kept_idx = _splice_dataset_predictions(
-        AutoExtractor.from_pretrained(str(best)),
+        load_with_overrides(best, gd_kwargs.get("boundary_overrides")),
         ExtractorDataset(records, shuffle=False, validate=False, expand_argument_coref=False),
         picks, ev["threshold"], batch_size=ev["batch_size"], **gd,
     )
@@ -1810,16 +1993,33 @@ def _model_schema_pass(
     setting = ev.get("model_schema", "auto")
     if setting is False or setting is None:
         return None
-    model = load_with_overrides(best, gd_kwargs.get("boundary_overrides"))
+    ms_cal = None if threshold_overridden else _read_menu_calibration(Path(best), "model_schema")
+    eff_overrides = dict(gd_kwargs.get("boundary_overrides") or {})
+    user_boundary_overrides = bool(eff_overrides)
+    if (
+        not user_boundary_overrides
+        and ms_cal is not None
+        and ms_cal.get("chosen_min_field_pair_logit") is not None
+    ):
+        eff_overrides["record_field_min_pair_logit"] = float(ms_cal["chosen_min_field_pair_logit"])
+    model = load_with_overrides(best, eff_overrides or None)
     if not should_score_model_schema(setting, model.config):
         return None
     if records and isinstance(records[0], str):
         records = _read_records(records)
     stored = getattr(model.config, "inference_defaults", None) or {}
-    thr = ev["threshold"] if threshold_overridden else stored.get("threshold", ev["threshold"])
+    if threshold_overridden:
+        thr = ev["threshold"]
+    elif ms_cal is not None:
+        thr = ms_cal["chosen_threshold"]
+    else:
+        thr = stored.get("threshold", ev["threshold"])
     ph = None
-    if not threshold_overridden and ev.get("threshold_per_head", True) and "boundary_overrides" not in gd_kwargs:
-        ph = per_head or stored.get("per_head_thresholds") or None
+    if not threshold_overridden and ev.get("threshold_per_head", True) and not user_boundary_overrides:
+        if ms_cal is not None:
+            ph = ms_cal.get("per_head_thresholds") or None
+        else:
+            ph = per_head or stored.get("per_head_thresholds") or None
     gd = {k: gd_kwargs[k] for k in ("chunk_size", "chunk_overlap", "global_decode", "global_decode_config") if k in gd_kwargs}
     schema = prepare_model_schema(model.config)
     summary = ", ".join(f"{k}={len(v)}" for k, v in schema.items() if v)
@@ -1940,7 +2140,20 @@ def evaluate_config(config_path: str, split: str = "test", checkpoint: str = Non
     # nothing about location, and reads identically to one that does.
     _log_composition(None, split_data if split == "val" else None,
                      split_data if split != "val" else None, streaming=False)
-    metrics = _run_blind_test(best, split_data, ev["batch_size"], ev["threshold"], ev["by_language"], gd_kwargs)
+    gold_cal_eval = (
+        None if "threshold" in (overrides or {}) else _read_menu_calibration(Path(best), "gold_menu")
+    )
+    gold_eval_thr = gold_cal_eval["chosen_threshold"] if gold_cal_eval is not None else ev["threshold"]
+    gold_gd_kwargs = dict(gd_kwargs)
+    if (
+        "boundary_overrides" not in gd_kwargs
+        and gold_cal_eval is not None
+        and gold_cal_eval.get("chosen_min_field_pair_logit") is not None
+    ):
+        gold_gd_kwargs["boundary_overrides"] = {
+            "record_field_min_pair_logit": float(gold_cal_eval["chosen_min_field_pair_logit"])
+        }
+    metrics = _run_blind_test(best, split_data, ev["batch_size"], gold_eval_thr, ev["by_language"], gold_gd_kwargs)
     menu_mode = (overrides or {}).get("menu") or "gold"
     if metrics and menu_mode != "gold":
         from gliner2.training.eval_metrics import load_with_overrides
@@ -1948,15 +2161,22 @@ def evaluate_config(config_path: str, split: str = "test", checkpoint: str = Non
         metrics["by_menu"] = {menu_mode: score_under_menu(
             load_with_overrides(best, gd_kwargs.get("boundary_overrides")), cfg, config_path, menu_mode, split,
             ev["batch_size"], ev["threshold"], gd)}
-    per_head = _read_per_head_picks(Path(best))
+    per_head = (
+        dict(gold_cal_eval.get("per_head_thresholds") or {})
+        if gold_cal_eval is not None
+        else _read_per_head_picks(Path(best))
+    )
     if metrics and per_head and ev["threshold_per_head"]:
         if "boundary_overrides" in gd_kwargs:
             print(f"[eval] per-head thresholds {per_head} not scored: boundary overrides change the decode they were picked under")
         else:
-            metrics["per_head"] = _per_head_pass(Path(best), split_data, ev, per_head, gd_kwargs)
+            metrics["per_head"] = _per_head_pass(
+                Path(best), split_data, dict(ev, threshold=gold_eval_thr), per_head, gold_gd_kwargs
+            )
     if metrics:
+        ms_ph = _read_per_head_picks(Path(best), menu="model_schema") or per_head
         ms = _model_schema_pass(
-            Path(best), split_data, ev, per_head, gd_kwargs,
+            Path(best), split_data, ev, ms_ph, gd_kwargs,
             threshold_overridden=("threshold" in (overrides or {})),
             split_label="eval",
         )
@@ -2160,6 +2380,46 @@ def resolve_default_schema(
     return schema or None
 
 
+def _build_training_config(cfg: Dict) -> TrainingConfig:
+    """Build ``TrainingConfig`` bridging top-level ``data.coref_clusters`` and
+    ``negative_sampling.k_sampling`` aliases into ``TrainingConfig`` without conflict."""
+    training_dict = dict(cfg.get("training") or {})
+    training_dict.pop("split_hygiene", None)
+    training_dict.pop("abstention_phase", None)
+
+    data_cfg = cfg.get("data") or {}
+    if "coref_clusters" in data_cfg and data_cfg["coref_clusters"] is not None:
+        dc = str(data_cfg["coref_clusters"])
+        if "coref_clusters" in training_dict and str(training_dict["coref_clusters"]) != dc:
+            raise ValueError(
+                f"Conflicting coref_clusters settings: data.coref_clusters={dc!r} vs "
+                f"training.coref_clusters={training_dict['coref_clusters']!r}"
+            )
+        training_dict["coref_clusters"] = dc
+
+    neg_cfg = cfg.get("negative_sampling") or {}
+    if "k_sampling" in neg_cfg and neg_cfg["k_sampling"] is not None:
+        ks = str(neg_cfg["k_sampling"])
+        if "negative_k_sampling" in training_dict and str(training_dict["negative_k_sampling"]) != ks:
+            raise ValueError(
+                f"Conflicting k_sampling settings: negative_sampling.k_sampling={ks!r} vs "
+                f"training.negative_k_sampling={training_dict['negative_k_sampling']!r}"
+            )
+        training_dict["negative_k_sampling"] = ks
+    if "k_sampling" in training_dict:
+        ks2 = str(training_dict.pop("k_sampling"))
+        if "negative_k_sampling" in training_dict and str(training_dict["negative_k_sampling"]) != ks2:
+            raise ValueError(
+                f"Conflicting k_sampling settings: training.k_sampling={ks2!r} vs "
+                f"training.negative_k_sampling={training_dict['negative_k_sampling']!r}"
+            )
+        training_dict["negative_k_sampling"] = ks2
+
+    config = TrainingConfig(**training_dict)
+    config._explicit_boundary_head_keys = frozenset(((cfg.get("model") or {}).get("boundary_head") or {}).keys())
+    return config
+
+
 def main(config_path: str) -> None:
     # Under torchrun (DDP) only rank 0 estimates ETA and writes results/blind-test;
     # all ranks run trainer.train(). LOCAL_RANK is unset (-> -1) for single-process.
@@ -2190,11 +2450,10 @@ def main(config_path: str) -> None:
     base_default_schema = copy.deepcopy(getattr(model.config, "default_schema", None))
 
     # Popped before TrainingConfig: it is a data-pipeline gate, not a trainer field.
-    split_hygiene = str((cfg.get("training") or {}).pop("split_hygiene", "drop"))
-    abstention = (cfg.get("training") or {}).pop("abstention_phase", None)
+    split_hygiene = str((cfg.get("training") or {}).get("split_hygiene", "drop"))
+    abstention = (cfg.get("training") or {}).get("abstention_phase", None)
 
-    config = TrainingConfig(**cfg["training"])
-    config._explicit_boundary_head_keys = frozenset(((cfg.get("model") or {}).get("boundary_head") or {}).keys())
+    config = _build_training_config(cfg)
     if getattr(config, "coref_clusters", "enable") == "ignore":
         from gliner2.training.trainer import apply_coref_clusters_mode
         applied_coref = apply_coref_clusters_mode(model, config)
@@ -2383,6 +2642,11 @@ def main(config_path: str) -> None:
         eval_data=eval_data,
         compute_metrics=compute_metrics_hook,
     )
+    if is_main:
+        from gliner2.training.trainer import format_treatment_gate
+        gate_msg = format_treatment_gate(trainer.model, trainer.config)
+        logging.getLogger(__name__).info(gate_msg)
+        print(gate_msg, flush=True)
     if is_main and not streaming:
         # ETA counts records up front; a streaming source has no length.
         from gliner2.training.eta import _count_records as _eta_count
@@ -2448,87 +2712,120 @@ def main(config_path: str) -> None:
         print(f"\n[blind test] No 'best' checkpoint at {best}; skipping.")
         return
 
-    cal_menu = (cfg.get("eval") or {}).get("calibration_menu") or "gold"
+    raw_cal_menu = (cfg.get("eval") or {}).get("calibration_menu") or "gold"
+    cal_menu = "gold" if raw_cal_menu == "gold_menu" else raw_cal_menu
+    cal_min_logit_cfg = ev.get("calibrate_min_field_pair_logit")
+    gold_cal: Optional[Dict[str, Any]] = None
+    ms_cal: Optional[Dict[str, Any]] = None
     if threshold_sweep_cfg and not eval_data:
         print("\n[threshold sweep] No val data; skipping, keeping threshold="
               f"{eval_thr}.")
     elif threshold_sweep_cfg:
+        from gliner2.training.eval_metrics import (
+            model_schema_summary,
+            prepare_model_schema,
+            should_score_model_schema,
+        )
         thresholds = DEFAULT_THRESHOLD_GRID if threshold_sweep_cfg is True else list(threshold_sweep_cfg)
         print(f"\n[threshold sweep] Loading {best} to calibrate against "
               f"{len(eval_data)} val samples over {thresholds}...")
         sweep_model = AutoExtractor.from_pretrained(str(best))
-        eval_records = _read_records(eval_data) if eval_data and isinstance(eval_data[0], str) else eval_data
-        sweep_menus = None
+        base_records = _read_records(eval_data) if eval_data and isinstance(eval_data[0], str) else eval_data
+        gold_ds = ExtractorDataset(base_records, shuffle=False, validate=False, expand_argument_coref=False)
+
+        primary_ds = gold_ds
+        primary_menus = None
         if cal_menu != "gold" and cal_menu != "model_schema":
             # MENU_SPEC.md: pick the threshold under the menu production will send, not the gold menu.
-            eval_records, sweep_menus, report = menu_split(cfg, config_path, cal_menu, "val")
+            menu_records, primary_menus, report = menu_split(cfg, config_path, cal_menu, "val")
             print(f"[threshold sweep] calibrating under menu {cal_menu}: {report}")
-        sweep_ds = ExtractorDataset(eval_records, shuffle=False, validate=False, expand_argument_coref=False)
-        if cal_menu == "model_schema":
-            from gliner2.training.eval_metrics import model_schema_summary, prepare_model_schema
+            primary_ds = ExtractorDataset(menu_records, shuffle=False, validate=False, expand_argument_coref=False)
+        elif cal_menu == "model_schema":
             schema = prepare_model_schema(sweep_model.config)
             if not schema:
                 raise SystemExit(
                     "[threshold sweep] eval.calibration_menu=model_schema requires a non-empty "
                     "checkpoint default_schema (e.g. training.default_schema_mode: dataset)."
                 )
-            sweep_menus = [schema] * len(sweep_ds)
+            primary_menus = [schema] * len(primary_ds)
             print(
                 f"[threshold sweep] calibrating under menu model_schema: "
-                f"{model_schema_summary(schema)} over {len(sweep_ds)} val records"
+                f"{model_schema_summary(schema)} over {len(primary_ds)} val records"
             )
-        eval_thr, sweep_best_metrics, sweep_all = sweep_thresholds(
-            sweep_model, sweep_ds, thresholds=thresholds, batch_size=eval_bs, stopwords=eval_stopwords,
+
+        primary_cal = _calibrate_threshold(
+            sweep_model, primary_ds,
+            thresholds=thresholds, eval_bs=eval_bs, eval_stopwords=eval_stopwords,
             chunk_size=chunk_size, chunk_overlap=chunk_overlap,
-            global_decode=global_decode, global_decode_config=global_decode_config, menus=sweep_menus,
+            global_decode=global_decode, global_decode_config=global_decode_config,
+            menus=primary_menus, menu_label=cal_menu,
+            threshold_per_head=bool(ev["threshold_per_head"]),
+            calibrate_min_field_pair_logit=cal_min_logit_cfg,
         )
-        print(f"[threshold sweep] Chose threshold={eval_thr} "
-              f"(support-weighted strict micro-F1={_selection_score(sweep_best_metrics):.4f}); "
-              f"this only recalibrates the decision cutoff, it does not retrain the model.")
-        per_head = pick_per_head_thresholds(sweep_all, eval_thr)
-        head_report = per_head_report(sweep_all, per_head, eval_thr)
-        arg_sweep_all = None
-        if ev["threshold_per_head"] and "event" in per_head and any(
-            m.get("eval_event_argument_strict_support") for m in sweep_all.values()
-        ):
-            from gliner2.training.eval_metrics import sweep_event_argument_threshold
-            ev_t = per_head["event"]
-            reuse = sweep_all.get(ev_t) if per_head.get("entity", ev_t) == ev_t else None
-            arg_thr, arg_sweep_all = sweep_event_argument_threshold(
-                sweep_model, sweep_ds, ev_t, per_head, thresholds=thresholds,
-                batch_size=eval_bs, stopwords=eval_stopwords,
+        eval_thr = primary_cal["chosen_threshold"]
+        per_head = dict(primary_cal["per_head_thresholds"])
+
+        if cal_menu == "model_schema":
+            ms_cal = primary_cal
+            print(
+                f"[threshold sweep] calibrating menu-matched gold_menu thresholds on "
+                f"{len(gold_ds)} val records for gold_menu blind-test passes..."
+            )
+            gold_cal = _calibrate_threshold(
+                sweep_model, gold_ds,
+                thresholds=thresholds, eval_bs=eval_bs, eval_stopwords=eval_stopwords,
                 chunk_size=chunk_size, chunk_overlap=chunk_overlap,
                 global_decode=global_decode, global_decode_config=global_decode_config,
-                menus=sweep_menus, coupled_metrics=reuse,
+                menus=None, menu_label="gold",
+                threshold_per_head=bool(ev["threshold_per_head"]),
+                calibrate_min_field_pair_logit=cal_min_logit_cfg,
             )
-            arg_scores = {
-                t: _selection_score(m, categories=("event_argument",))
-                for t, m in arg_sweep_all.items()
-            }
-            head_report["event_argument"] = {
-                "threshold": arg_thr,
-                "f1_at_own": round(arg_scores[arg_thr], 4),
-                "f1_at_event": round(arg_scores[ev_t], 4),
-                "f1_at_global": round(_selection_score(sweep_all[eval_thr], categories=("event_argument",)), 4),
-                "flat": len(set(arg_scores.values())) == 1,
-            }
-            if arg_thr != ev_t:
-                per_head["event_argument"] = arg_thr
-        for head, row in head_report.items():
-            ref = f"vs {row['f1_at_event']:.4f} at event={per_head['event']}" if "f1_at_event" in row else f"vs {row['f1_at_global']:.4f} at the global {eval_thr}"
-            print(f"[threshold sweep] per-head {head}: {row['threshold']} (strict micro-F1 {row['f1_at_own']:.4f}"
-                  f" {ref}{'; flat across the grid' if row['flat'] else ''})")
+        elif cal_menu == "gold":
+            gold_cal = primary_cal
+            if (
+                ev.get("model_schema") not in (False, None)
+                and should_score_model_schema(ev.get("model_schema", "auto"), sweep_model.config)
+            ):
+                schema = prepare_model_schema(sweep_model.config)
+                if schema:
+                    print(
+                        f"[threshold sweep] calibrating menu-matched model_schema thresholds "
+                        f"({model_schema_summary(schema)}) on {len(gold_ds)} val records..."
+                    )
+                    ms_cal = _calibrate_threshold(
+                        sweep_model, gold_ds,
+                        thresholds=thresholds, eval_bs=eval_bs, eval_stopwords=eval_stopwords,
+                        chunk_size=chunk_size, chunk_overlap=chunk_overlap,
+                        global_decode=global_decode, global_decode_config=global_decode_config,
+                        menus=[schema] * len(gold_ds), menu_label="model_schema",
+                        threshold_per_head=bool(ev["threshold_per_head"]),
+                        calibrate_min_field_pair_logit=cal_min_logit_cfg,
+                    )
+
         sweep_path = best / "threshold_sweep.json"
-        sweep_payload = {
-            "chosen_threshold": eval_thr, "calibration_menu": cal_menu,
-            "per_head_thresholds": per_head, "per_head_report": head_report,
-            "by_threshold": {str(t): m for t, m in sweep_all.items()},
+        sweep_payload: Dict[str, Any] = {
+            "chosen_threshold": eval_thr,
+            "calibration_menu": cal_menu,
+            "per_head_thresholds": per_head,
+            "per_head_report": primary_cal["per_head_report"],
+            "by_threshold": primary_cal["by_threshold"],
         }
-        if arg_sweep_all is not None:
-            sweep_payload["event_argument_by_threshold"] = {str(t): m for t, m in arg_sweep_all.items()}
+        if "event_argument_by_threshold" in primary_cal:
+            sweep_payload["event_argument_by_threshold"] = primary_cal["event_argument_by_threshold"]
+        if "chosen_min_field_pair_logit" in primary_cal:
+            sweep_payload["chosen_min_field_pair_logit"] = primary_cal["chosen_min_field_pair_logit"]
+            sweep_payload["min_field_pair_logit_by_value"] = primary_cal["min_field_pair_logit_by_value"]
+        if gold_cal is not None:
+            sweep_payload["gold_menu_calibration"] = gold_cal
+        if ms_cal is not None:
+            sweep_payload["model_schema_calibration"] = ms_cal
         sweep_path.write_text(json.dumps(sweep_payload, indent=2, ensure_ascii=False))
         print(f"[threshold sweep] Wrote {sweep_path}")
-        _ship_thresholds(best, eval_thr, per_head, calibration_menu=cal_menu if cal_menu != "gold" else None)
+        _ship_thresholds(
+            best, eval_thr, per_head,
+            calibration_menu=cal_menu if cal_menu != "gold" else None,
+            chosen_min_field_pair_logit=primary_cal.get("chosen_min_field_pair_logit"),
+        )
         del sweep_model
 
     gd_kwargs = dict(
@@ -2538,7 +2835,18 @@ def main(config_path: str) -> None:
     # BEFORE the blind test, so the test scores the merge setting that ships in config.json.
     if (cfg.get("eval") or {}).get("coref_calibration"):
         calibrate_coref(best, cfg, config_path, eval_bs, dict(threshold=eval_thr, **gd_kwargs))
-    test_metrics = _run_blind_test(best, test_data, eval_bs, eval_thr, eval_by_language, gd_kwargs)
+
+    gold_test_thr = gold_cal["chosen_threshold"] if gold_cal is not None else eval_thr
+    gold_test_per_head = (
+        dict(gold_cal["per_head_thresholds"]) if gold_cal is not None else _read_per_head_picks(best)
+    )
+    gold_gd_kwargs = dict(gd_kwargs)
+    if gold_cal is not None and gold_cal.get("chosen_min_field_pair_logit") is not None:
+        gold_gd_kwargs["boundary_overrides"] = {
+            "record_field_min_pair_logit": float(gold_cal["chosen_min_field_pair_logit"])
+        }
+
+    test_metrics = _run_blind_test(best, test_data, eval_bs, gold_test_thr, eval_by_language, gold_gd_kwargs)
     menu_mode = (cfg.get("eval") or {}).get("menu") or "gold"
     if test_metrics and menu_mode != "gold":
         # MENU_SPEC.md: the gold keys stay (every published number is gold-menu); the configured menu's
@@ -2550,25 +2858,39 @@ def main(config_path: str) -> None:
         # The shipped merge changes event identity, so these numbers are not comparable with a base that
         # decoded one event per mention. Score the SAME test once more with the merge off, beside them.
         print("\n[blind test] coreference merge ships in config.json: scoring again with it OFF (comparable to eb19)")
+        off_overrides = dict(gold_gd_kwargs.get("boundary_overrides") or {})
+        off_overrides["record_merge_coreferent"] = "off"
         test_metrics["coref_merge_off"] = _run_blind_test(
-            best, test_data, eval_bs, eval_thr, eval_by_language,
-            dict(gd_kwargs, boundary_overrides={"record_merge_coreferent": "off"}))
-    per_head = _read_per_head_picks(best)
-    if test_metrics and per_head and ev["threshold_per_head"]:
-        test_metrics["per_head"] = _per_head_pass(best, test_data, dict(ev, threshold=eval_thr), per_head, gd_kwargs)
+            best, test_data, eval_bs, gold_test_thr, eval_by_language,
+            dict(gd_kwargs, boundary_overrides=off_overrides))
+    if test_metrics and gold_test_per_head and ev["threshold_per_head"]:
+        test_metrics["per_head"] = _per_head_pass(
+            best, test_data, dict(ev, threshold=gold_test_thr), gold_test_per_head, gold_gd_kwargs
+        )
     if test_metrics:
+        ms_test_thr = ms_cal["chosen_threshold"] if ms_cal is not None else eval_thr
+        ms_test_per_head = (
+            dict(ms_cal["per_head_thresholds"])
+            if ms_cal is not None
+            else (_read_per_head_picks(best, menu="model_schema") or gold_test_per_head)
+        )
         ms_test = _model_schema_pass(
-            best, test_data, dict(ev, threshold=eval_thr), per_head, gd_kwargs,
+            best, test_data, dict(ev, threshold=ms_test_thr), ms_test_per_head, gd_kwargs,
             threshold_overridden=False, split_label="blind test",
         )
         if ms_test:
             test_metrics["model_schema"] = ms_test
+        if gold_cal is not None:
+            test_metrics["gold_menu_calibration"] = _calibration_summary(gold_cal)
+        if ms_cal is not None:
+            test_metrics["model_schema_calibration"] = _calibration_summary(ms_cal)
 
     if test_metrics:
         # The runners publish THIS file, so it is the one an A/B verdict is read from.
         test_metrics["eval_provenance"] = _eval_provenance(
-            threshold=eval_thr, full_menu=False, menu_negatives=0, split="test",
-            records=len(test_data), checkpoint=best, config_path=config_path, per_head_thresholds=per_head or None,
+            threshold=gold_test_thr, full_menu=False, menu_negatives=0, split="test",
+            records=len(test_data), checkpoint=best, config_path=config_path,
+            per_head_thresholds=gold_test_per_head or None,
             model_schema=bool(test_metrics.get("model_schema")),
             calibration_menu=cal_menu,
         )

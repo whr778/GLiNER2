@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 from collections import OrderedDict
 from typing import Any, Dict, List, Optional, Tuple
@@ -324,10 +325,7 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
             overlap_policy = self._resolved_overlap_policy(
                 metadata_list[i].get("_overlap_policy")
             )
-            need_coref_spans = (
-                getattr(self.boundary_settings, "entity_coref_threshold", None) is not None
-                and getattr(self, "mention_link", None) is not None
-            )
+            need_coref_spans = self._should_run_in_engine_entity_coref(metadata_list[i])
             decode_spans = include_spans or need_coref_spans
             specs = core["ext_specs"][i] if has_queries else []
             layout = _layout_from_ext_specs(specs)
@@ -2373,6 +2371,26 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
         )
         return float(probabilities.max())
 
+    def _should_run_in_engine_entity_coref(
+        self, metadata: Optional[Dict[str, Any]] = None
+    ) -> bool:
+        """Whether in-engine ``MentionLink`` clustering can affect outputs or was requested."""
+        settings = self.boundary_settings
+        if (
+            getattr(settings, "entity_coref_threshold", None) is None
+            or getattr(self, "mention_link", None) is None
+        ):
+            return False
+        copy_mode = getattr(settings, "record_argument_coref_copy", "all")
+        boost = float(getattr(settings, "record_argument_coref_boost", 0.0) or 0.0)
+        merge_mode = getattr(settings, "record_merge_coreferent", "off")
+        if copy_mode != "none" or boost > 0.0 or merge_mode == "link":
+            return True
+        meta = metadata or {}
+        if meta.get("_include_coref") or os.environ.get("COREF_READOUT") == "1":
+            return True
+        return False
+
     def _attach_in_engine_entity_coref(
         self,
         sample: Dict[str, Any],
@@ -2391,10 +2409,10 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
         include_spans: bool,
     ) -> None:
         """Cluster candidate mentions from ``core["text_states"]`` and attach to event arguments."""
+        if not self._should_run_in_engine_entity_coref(metadata):
+            return
         settings = self.boundary_settings
         coref_thr = getattr(settings, "entity_coref_threshold", None)
-        if coref_thr is None or getattr(self, "mention_link", None) is None:
-            return
         from gliner2.inference.argument_coref import attach_argument_clusters
         from gliner2.inference.entity_coref import candidate_mentions, resolve_from_states
 

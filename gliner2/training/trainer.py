@@ -593,6 +593,9 @@ def apply_coref_clusters_mode(model: nn.Module, config: TrainingConfig) -> Dict[
             unwrap.boundary_settings = settings
             if getattr(unwrap, "boundary_head", None) is not None:
                 unwrap.boundary_head.settings = settings
+            if hasattr(unwrap, "modules"):
+                from gliner2.models.boundary.model import resync_derived_settings
+                resync_derived_settings(unwrap, settings)
     bs = getattr(unwrap, "boundary_settings", None)
     if (
         bs is not None
@@ -602,6 +605,41 @@ def apply_coref_clusters_mode(model: nn.Module, config: TrainingConfig) -> Dict[
         for p in unwrap.mention_link.parameters():
             p.requires_grad_(False)
     return applied
+
+
+def format_treatment_gate(
+    model: nn.Module,
+    config: TrainingConfig,
+    train_dataset: Any = None,
+) -> str:
+    """Deterministic post-logging gate reading live boundary-head, proposer, and dataset settings."""
+    unwrap = model.module if hasattr(model, "module") else model
+    get_base = getattr(unwrap, "get_base_model", None)
+    if callable(get_base):
+        base = get_base()
+        if base is not None:
+            unwrap = base
+    head = getattr(unwrap, "boundary_head", None)
+    bh = getattr(head, "settings", None) or getattr(unwrap, "boundary_settings", None)
+    prop = getattr(getattr(head, "boundary_proposer", None), "settings", None)
+    neg = getattr(train_dataset, "negatives", None)
+    k_samp = getattr(neg, "k_sampling", None) or getattr(config, "negative_k_sampling", "fixed")
+    use_coref = getattr(train_dataset, "use_coref_clusters", None)
+    return (
+        "[treatment-gate] "
+        f"max_negative_queries_per_batch={getattr(bh, 'max_negative_queries_per_batch', None)} "
+        f"(pair_query_mask_in_global={getattr(bh, 'pair_query_mask_in_global', False)}) | "
+        f"k_sampling={k_samp} | "
+        f"record_empty_role_weight={getattr(bh, 'record_empty_role_weight', None)} | "
+        f"proposer_max_span_width={getattr(prop, 'max_span_width', None)} "
+        f"(cfg_max_span_width={getattr(bh, 'max_span_width', None)}, "
+        f"cfg_proposal_max_span_width={getattr(bh, 'proposal_max_span_width', None)}) | "
+        f"record_field_min_pair_logit={getattr(bh, 'record_field_min_pair_logit', None)} | "
+        f"coref_clusters={getattr(config, 'coref_clusters', 'enable')} "
+        f"(dataset_use_coref_clusters={use_coref}) | "
+        f"entity_coref_link_weight={getattr(bh, 'entity_coref_link_weight', None)} | "
+        f"entity_coref_threshold={getattr(bh, 'entity_coref_threshold', None)}"
+    )
 
 
 class ExtractorTrainer:
@@ -2238,6 +2276,8 @@ class ExtractorTrainer:
 
         # Fix Bug #7: Validate training setup
         self._validate_training_setup(train_dataset, eval_dataset)
+        if self.is_main_process:
+            logger.info(format_treatment_gate(self.model, self.config, train_dataset))
 
         train_loader = self._create_dataloader(train_dataset, self.config.batch_size, shuffle=True, is_training=True)
 
