@@ -16,6 +16,9 @@ model:
     record_argument_coref_boost: 0.0
     report_task_losses: true
 
+negative_sampling:
+  k_sampling: loguniform
+
 training:
   checkpoint_restart: null
   output_dir: ./out/ace2005-coref-ignore
@@ -72,6 +75,7 @@ eval:
   threshold: 0.3
   threshold_sweep: true
   calibration_menu: model_schema
+  calibrate_min_field_pair_logit: [-10.0, -4.0, -2.0]
   global_decode: true
   eval_by_language: true
   metric_sweep: true
