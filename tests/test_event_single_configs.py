@@ -54,7 +54,9 @@ def test_each_event_corpus_has_an_eb23a_arm_and_a_multi_control():
         mu_head.pop("record_coref_link_weight")
         assert eb_head == mu_head
         assert eb_head["loss_reduction"] == "global"
+        assert eb["negative_sampling"] == mu["negative_sampling"] == {"k_sampling": "loguniform"}
         assert eb["eval"] == mu["eval"]
+        assert eb["eval"]["calibrate_min_field_pair_logit"] == [-10.0, -4.0, -2.0]
         # One trigger per event, so TriggerLink has no positives. Mendeley is the exception.
         eb_w = eb["model"]["boundary_head"]["record_coref_link_weight"]
         mu_w = mu["model"]["boundary_head"]["record_coref_link_weight"]

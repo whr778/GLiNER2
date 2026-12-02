@@ -14,6 +14,9 @@ model:
     report_task_losses: true
     loss_reduction: global  # checkpoint ships sum; the task-loss report rejects it
 
+negative_sampling:
+  k_sampling: loguniform
+
 training:
   checkpoint_restart: null
   output_dir: ./out/events/wikievents-multi
@@ -68,6 +71,7 @@ eval:
   threshold: 0.3
   threshold_sweep: true
   calibration_menu: model_schema
+  calibrate_min_field_pair_logit: [-10.0, -4.0, -2.0]
   global_decode: true
   eval_by_language: false
   metric_sweep: true
