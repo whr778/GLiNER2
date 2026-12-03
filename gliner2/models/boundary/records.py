@@ -458,7 +458,9 @@ class ClusterContextResidual(nn.Module):
         self.gate = nn.Parameter(torch.zeros(1))
 
     def forward(self, states: torch.Tensor, ctx: torch.Tensor) -> torch.Tensor:
-        return states + torch.tanh(self.gate) * self.proj(ctx)
+        proj_out = self.proj(ctx.to(dtype=self.proj.weight.dtype))
+        gate = torch.tanh(self.gate.to(dtype=states.dtype))
+        return (states + gate * proj_out.to(dtype=states.dtype)).to(dtype=states.dtype)
 
 
 def build_cluster_context(
@@ -958,7 +960,7 @@ class RecordHead(nn.Module):
                 ctx_t = torch.stack([h[1] for h in hits], dim=0).to(
                     device=states_f.device, dtype=states_f.dtype
                 )
-                states_f[hit_idx] = self.cluster_ctx(states_f[hit_idx], ctx_t)
+                states_f[hit_idx] = self.cluster_ctx(states_f[hit_idx], ctx_t).to(dtype=states_f.dtype)
                 field_cand_states[f_idx] = states_f
             if matched_cands and not getattr(self, "_cluster_ctx_logged", False):
                 self._cluster_ctx_logged = True

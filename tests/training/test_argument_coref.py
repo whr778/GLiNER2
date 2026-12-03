@@ -480,6 +480,16 @@ def test_record_cluster_context_step0_bit_identical_and_trains():
     m_ctx(batch).loss.backward()
     assert float(m_ctx.record_decoder.cluster_ctx.proj.weight.grad.abs().sum().item()) > 0.0
 
+    # Mixed-precision bf16 dtype invariance (fp32 gate/proj with bf16 candidate states).
+    from gliner2.models.boundary.records import ClusterContextResidual
+
+    ccr = ClusterContextResidual(16)
+    s_bf16 = torch.randn(4, 16, dtype=torch.bfloat16)
+    c_bf16 = torch.randn(4, 16, dtype=torch.bfloat16)
+    out_bf16 = ccr(s_bf16, c_bf16)
+    assert out_bf16.dtype == torch.bfloat16
+    s_bf16[torch.tensor([0, 2])] = out_bf16[torch.tensor([0, 2])]
+
 
 def test_eval_time_boundary_keys_include_new_coref_knobs():
     from tools.train.train import _EVAL_TIME_BOUNDARY_KEYS
