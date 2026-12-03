@@ -138,7 +138,10 @@ class BoundaryHeadSettings:
     record_argument_coref_min_score: float = 0.0      # minimum RecordHead prob when copy="gated"
     record_argument_coref_boost: float = 0.0          # Lever 2A: cluster co-evidence boost on role candidates
     record_argument_coref_emit: str = "all"           # "all" | "best" (keep one accepted span per role and cluster)
-    record_argument_coref_pool: str = "off"           # "off" | "logsumexp" (rescue a below-threshold cluster mate)
+    record_argument_coref_pool: str = "off"           # "off" | "noisy_or" | "logsumexp" (rescue unfilled role-cluster)
+    record_argument_coref_canonical: bool = False     # attach non-destructive canonical_mention metadata on linked args
+    entity_coref_candidates: str = "default"          # "default" | "multilingual" | "proposer"
+    record_cluster_context: bool = False              # zero-init cluster-context residual on RecordHead candidates
     # THE TRIGGER x ARGUMENT JUNCTION (JUNCTION_LAYER_SPEC.md). "additive" (default, historical): the
     # assignment is P (trigger x candidate) + R (role x candidate, the SAME for every trigger) -- measured
     # role fit with no join (junction AUC 0.56-0.61, pair term below chance in-row). "junction" adds a
@@ -569,8 +572,19 @@ def validate_boundary_head(values: Mapping[str, Any]) -> dict:
         ),
         "record_argument_coref_pool": _one_of(
             values.get("record_argument_coref_pool", d.record_argument_coref_pool),
-            ("off", "logsumexp"),
+            ("off", "noisy_or", "logsumexp"),
             "record_argument_coref_pool",
+        ),
+        "record_argument_coref_canonical": bool(
+            values.get("record_argument_coref_canonical", d.record_argument_coref_canonical)
+        ),
+        "entity_coref_candidates": _one_of(
+            values.get("entity_coref_candidates", d.entity_coref_candidates),
+            ("default", "multilingual", "proposer"),
+            "entity_coref_candidates",
+        ),
+        "record_cluster_context": bool(
+            values.get("record_cluster_context", d.record_cluster_context)
         ),
         "record_link_mode": str(values.get("record_link_mode", d.record_link_mode)),
         "record_link_column_weight": float(values.get("record_link_column_weight", d.record_link_column_weight)),
@@ -906,6 +920,8 @@ def validate_boundary_head(values: Mapping[str, Any]) -> dict:
     if result["record_drop_anchor_field_loss"] and result.get("candidate_pool") == "shared":
         raise ValueError("boundary_head.record_drop_anchor_field_loss is implemented for candidate_pool: per_query only "
                          "(the dense shared-pool loss would ignore it)")
+    if result["record_cluster_context"] and result.get("candidate_pool") == "shared":
+        raise ValueError("boundary_head.record_cluster_context is implemented for candidate_pool: per_query only")
     if result["record_role_hard_negatives"] < 0:
         raise ValueError("boundary_head.record_role_hard_negatives must be >= 0")
     if (

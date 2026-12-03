@@ -1095,6 +1095,8 @@ _EVAL_TIME_BOUNDARY_KEYS = ("decode_mode", "joint_beam_width", "abstention_thres
                             "entity_coref_threshold",
                             "record_argument_coref_match", "record_argument_coref_copy",
                             "record_argument_coref_min_score", "record_argument_coref_boost",
+                            "record_argument_coref_emit", "record_argument_coref_pool",
+                            "record_argument_coref_canonical", "entity_coref_candidates",
                             # PROPOSAL WIDTH is an operating point: it adds and removes no
                             # tensors and is read at decode. It is also the binding
                             # constraint on long documents -- gold coverage at a 4096
@@ -1180,6 +1182,8 @@ def _apply_boundary_head_overrides(model, overrides: Dict) -> None:
     # inst_proj, before the optimizer exists. Nothing else reads it, so every other score is unchanged.
     if decoder is not None and settings.record_coref_link:
         decoder.enable_coref_link()
+    if decoder is not None and settings.record_cluster_context:
+        decoder.enable_cluster_context()
     if settings.entity_coref_link:
         model.enable_mention_link()
     rel_gen = getattr(model, "relation_pair_generator", None)

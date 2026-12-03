@@ -28,6 +28,7 @@ def attach_argument_clusters(
     copy_mode: str = "all",
     min_member_score: float = 0.0,
     role_scores: Optional[RoleScoreMap] = None,
+    include_canonical: bool = False,
 ) -> Dict[str, int]:
     """Write ``coref_cluster`` and copy the cluster's mentions onto the event.
 
@@ -94,6 +95,7 @@ def attach_argument_clusters(
             for arg in originals:
                 arg.pop("coref_cluster", None)
                 arg.pop("coref_match", None)
+                arg.pop("canonical_mention", None)
                 span = _entity_span(arg.get("entity"))
                 hits, matched_how = (
                     _hits_with_mode(span, clusters, match_mode)
@@ -104,6 +106,14 @@ def attach_argument_clusters(
                     arg["coref_cluster"] = index
                     if match_mode == "relaxed" and matched_how is not None:
                         arg["coref_match"] = matched_how
+                    if include_canonical:
+                        canon_span, canon_text = _canonical_mention(clusters[index])
+                        if canon_span is not None and canon_text is not None:
+                            arg["canonical_mention"] = {
+                                "text": canon_text,
+                                "start": canon_span[0],
+                                "end": canon_span[1],
+                            }
                     counts["linked"] += 1
                     role = arg.get("role")
                     if isinstance(role, str) and role.strip() and copy_mode != "none":
@@ -214,18 +224,27 @@ def score_argument_clusters(golds: Sequence[Dict[str, Any]],
 def score_argument_cluster_identity(
     golds: Sequence[Dict[str, Any]],
     preds: Sequence[Dict[str, Any]],
+    *,
+    candidate_pools: Optional[Sequence[Set[Span]]] = None,
 ) -> Dict[str, Any]:
-    """Strict micro precision, recall and F1 of predicted cluster span-sets.
+    """Strict exact-set and B3 micro P/R/F1 of predicted argument mention clusters.
 
-    A gold argument whose surface sits in exactly one gold cluster is support.
-    A hit is a predicted argument of the same type and role whose span is in
-    that cluster and whose predicted cluster has the same span set. A surface
-    in zero clusters or in two is ungraded and counted. When every gold
-    document with clusters was decoded without clusters, the rates are omitted.
+    Gold and predicted arguments are keyed by ``(event_type, trigger_key, role)``
+    to match ``event_argument`` strict micro-F1. Documents with no gold clusters
+    are ignored (returning ``{}`` when no gold document carries clusters).
+    ``"coref_clusters" not in pred`` counts as skipped (clustering did not run);
+    ``pred["coref_clusters"] == []`` is graded with zero predicted clusters.
+    When ``candidate_pools`` is provided, also reports in-pool B3 P/R/F1
+    restricting each gold cluster to spans present in the candidate pool.
     """
     tp = fp = fn = ungraded = 0
     graded = skipped = 0
-    for gold, pred in zip(golds, preds):
+    b3_prec_sum = b3_rec_sum = 0.0
+    in_pool_prec_sum = in_pool_rec_sum = 0.0
+    in_pool_gold = in_pool_pred = 0
+    total_gold = total_pred = 0
+    canon_hits = canon_support = 0
+    for idx, (gold, pred) in enumerate(zip(golds, preds)):
         gold = gold if isinstance(gold, dict) else {}
         pred = pred if isinstance(pred, dict) else {}
         raw = gold.get("_coref_clusters")
@@ -233,82 +252,161 @@ def score_argument_cluster_identity(
             raw = gold.get("coref_clusters")
         if not (isinstance(raw, list) and any(isinstance(c, list) and c for c in raw)):
             continue
-        pred_clusters = pred.get("coref_clusters")
-        if not isinstance(pred_clusters, list) or not pred_clusters:
+        if "coref_clusters" not in pred or pred.get("coref_clusters") is None:
+            skipped += 1
+            continue
+        pred_clusters = pred["coref_clusters"]
+        if not isinstance(pred_clusters, list):
             skipped += 1
             continue
         graded += 1
-        required, by_span = _required_sets(gold, raw)
-        got = _predicted_cluster_sets(pred, pred_clusters)
-        claimed: Set[Tuple[str, str, Span]] = set()
-        for etype, role, spans in required:
-            hits = [
-                item for item in got
-                if item[0] == etype and item[1] == role and item[2] in spans
-            ]
-            claimed.update((etype, role, item[2]) for item in hits)
-            if any(item[3] == spans for item in hits):
-                tp += 1
-            elif hits:
-                fp += 1
-                fn += 1
-            else:
-                fn += 1
-        for etype, role, span, _pred_set in got:
-            if (etype, role, span) not in claimed:
-                fp += 1
-        ungraded += _ungraded_arguments(gold, raw)
+        pool = (
+            candidate_pools[idx]
+            if candidate_pools is not None and idx < len(candidate_pools)
+            else None
+        )
+        gold_by_key, doc_ungraded = _gold_cluster_items(gold, raw)
+        pred_by_key = _pred_cluster_items(pred, pred_clusters)
+        ungraded += doc_ungraded
+        for key in set(gold_by_key) | set(pred_by_key):
+            g_items = gold_by_key.get(key, [])
+            p_items = pred_by_key.get(key, [])
+            total_gold += len(g_items)
+            total_pred += len(p_items)
+            if pool is not None:
+                in_pool_gold += sum(1 for g_item in g_items if g_item[0] & pool)
+                in_pool_pred += sum(1 for p_item in p_items if p_item[2] & pool)
+            pairs = []
+            for gi, g_item in enumerate(g_items):
+                g_set, g_texts, _cs, _ct, _is_pro = g_item
+                for pi, p_item in enumerate(p_items):
+                    p_span, p_surf, p_set, _p_texts = p_item
+                    eligible = (
+                        (p_span is not None and p_span in g_set)
+                        or (p_span is None and p_surf is not None and p_surf in g_texts)
+                    )
+                    if not eligible:
+                        continue
+                    exact = 1 if p_set == g_set else 0
+                    inter = len(p_set & g_set)
+                    pairs.append((exact, inter, -gi, -pi, gi, pi))
+            pairs.sort(reverse=True)
+            matched_g: Set[int] = set()
+            matched_p: Set[int] = set()
+            for exact, inter, _, _, gi, pi in pairs:
+                if gi in matched_g or pi in matched_p:
+                    continue
+                matched_g.add(gi)
+                matched_p.add(pi)
+                g_set, _g_texts, canon_span, canon_text, is_pro = g_items[gi]
+                _p_span, _p_surf, p_set, p_texts = p_items[pi]
+                if exact:
+                    tp += 1
+                else:
+                    fp += 1
+                    fn += 1
+                if p_set:
+                    b3_prec_sum += inter / len(p_set)
+                if g_set:
+                    b3_rec_sum += inter / len(g_set)
+                if pool is not None:
+                    g_in = g_set & pool
+                    p_in = p_set & pool
+                    inter_in = len(p_in & g_in)
+                    if p_in:
+                        in_pool_prec_sum += inter_in / len(p_in)
+                    if g_in:
+                        in_pool_rec_sum += inter_in / len(g_in)
+                if is_pro and canon_span is not None:
+                    canon_support += 1
+                    if canon_span in p_set or (canon_text and canon_text in p_texts):
+                        canon_hits += 1
+            for gi, g_item in enumerate(g_items):
+                if gi not in matched_g:
+                    fn += 1
+                    if g_item[4] and g_item[2] is not None:
+                        canon_support += 1
+            fp += len(p_items) - len(matched_p)
+
+    if graded == 0 and skipped == 0:
+        return {}
     out: Dict[str, Any] = {
         "eval_argument_mention_cluster_ungraded": ungraded,
         "eval_argument_mention_cluster_graded_documents": graded,
         "eval_argument_mention_cluster_skipped_documents": skipped,
     }
-    if not graded or tp + fp + fn == 0:
+    if not graded or total_gold + total_pred == 0:
         return out
     precision = tp / (tp + fp) if tp + fp else 0.0
     recall = tp / (tp + fn) if tp + fn else 0.0
     f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+    b3_p = b3_prec_sum / total_pred if total_pred else 0.0
+    b3_r = b3_rec_sum / total_gold if total_gold else 0.0
+    b3_f1 = 2 * b3_p * b3_r / (b3_p + b3_r) if b3_p + b3_r else 0.0
     out.update({
         "eval_argument_mention_cluster_strict_micro_precision": precision,
         "eval_argument_mention_cluster_strict_micro_recall": recall,
         "eval_argument_mention_cluster_strict_micro_f1": f1,
-        "eval_argument_mention_cluster_support": tp + fn,
+        "eval_argument_mention_cluster_b3_precision": b3_p,
+        "eval_argument_mention_cluster_b3_recall": b3_r,
+        "eval_argument_mention_cluster_b3_f1": b3_f1,
+        "eval_argument_mention_cluster_support": total_gold,
         "eval_argument_mention_cluster_tp": tp,
         "eval_argument_mention_cluster_fp": fp,
         "eval_argument_mention_cluster_fn": fn,
     })
+    if candidate_pools is not None and (in_pool_gold or in_pool_pred):
+        ip_p = in_pool_prec_sum / in_pool_pred if in_pool_pred else 0.0
+        ip_r = in_pool_rec_sum / in_pool_gold if in_pool_gold else 0.0
+        ip_f1 = 2 * ip_p * ip_r / (ip_p + ip_r) if ip_p + ip_r else 0.0
+        out.update({
+            "eval_argument_mention_cluster_in_pool_b3_precision": ip_p,
+            "eval_argument_mention_cluster_in_pool_b3_recall": ip_r,
+            "eval_argument_mention_cluster_in_pool_b3_f1": ip_f1,
+        })
+    if canon_support:
+        out["eval_argument_mention_cluster_canonical_accuracy"] = canon_hits / canon_support
+        out["eval_argument_mention_cluster_canonical_support"] = canon_support
     return out
 
 
-def dedupe_cluster_arguments(pred: Dict[str, Any]) -> int:
+def dedupe_cluster_arguments(
+    pred: Dict[str, Any],
+    role_scores: Optional[RoleScoreMap] = None,
+) -> int:
     """Keep the highest-scoring accepted span for each role and cluster.
 
-    Arguments with no cluster stay. Ties keep the earlier span. Returns how
+    Uses ``role_scores`` when provided, falling back to ``entity["confidence"]``,
+    then the earlier span offset. Arguments with no cluster stay. Returns how
     many arguments were removed.
     """
     dropped = 0
     block = pred.get("event_extraction") if isinstance(pred, dict) else None
     if not isinstance(block, dict):
         return 0
-    for mentions in block.values():
+    for etype, mentions in block.items():
         if not isinstance(mentions, list):
             continue
+        et_key = str(etype).strip()
         for event in mentions:
             if not isinstance(event, dict) or not isinstance(event.get("arguments"), list):
                 continue
+            trig_span = _first_trigger_span(event.get("triggers"))
             args = event["arguments"]
             best: Dict[Tuple[str, int], Tuple[Tuple[float, int], Dict[str, Any]]] = {}
             for arg in args:
                 key = _cluster_key(arg)
                 if key is None:
                     continue
-                rank = (_arg_score(arg), -_entity_span(arg.get("entity"))[0])
+                span = _entity_span(arg.get("entity"))
+                score = _arg_role_score(arg, et_key, trig_span, key[0], span, role_scores)
+                rank = (score, -span[0])
                 current = best.get(key)
                 if current is None or rank > current[0]:
                     best[key] = (rank, arg)
             if not best:
                 continue
-            kept: Set[int] = set()
+            kept: Set[Tuple[str, int]] = set()
             rebuilt: List[Any] = []
             for arg in args:
                 key = _cluster_key(arg)
@@ -328,13 +426,19 @@ def pool_cluster_logits(
     pred: Dict[str, Any],
     role_scores: RoleScoreMap,
     field_threshold: float,
+    *,
+    method: str = "noisy_or",
+    include_confidence: bool = False,
 ) -> int:
-    """Append a cluster mate whose own score was below the threshold.
+    """Rescue at most one member of an unfilled ``(event, role, cluster)``.
 
-    Each member's logit is replaced by the logsumexp of the cluster for that
-    trigger and role. A member already on the role is left as it is. Returns
-    how many spans were added.
+    Fires only when no member of the cluster cleared ``field_threshold`` and no
+    member is already present on ``role``. Combines the top-2 member scores via
+    ``"noisy_or"`` (``1 - (1 - p1)(1 - p2)``) or ``"logsumexp"`` and appends
+    only the highest-scoring member if the pooled score clears ``field_threshold``.
     """
+    if method not in ("noisy_or", "logsumexp"):
+        raise ValueError(f"unknown pool method {method!r}; expected 'noisy_or' or 'logsumexp'")
     added = 0
     if not isinstance(pred, dict) or not role_scores:
         return 0
@@ -361,10 +465,18 @@ def pool_cluster_logits(
     if not isinstance(block, dict):
         return 0
     for (etype, trig, role, index), members in groups.items():
-        if len(members) < 2:
+        if len(members) < 2 or any(p >= field_threshold for _, p in members):
             continue
-        pooled = _logsumexp_prob([p for _, p in members])
+        ranked = sorted(members, key=lambda item: (-item[1], item[0][0]))
+        top_probs = [ranked[0][1], ranked[1][1]]
+        if method == "noisy_or":
+            pooled = 1.0 - (1.0 - top_probs[0]) * (1.0 - top_probs[1])
+        else:
+            pooled = _logsumexp_prob(top_probs)
         if pooled < field_threshold:
+            continue
+        best_span, _best_prob = ranked[0]
+        if best_span not in mention_text:
             continue
         events = block.get(etype)
         if not isinstance(events, list):
@@ -374,21 +486,28 @@ def pool_cluster_logits(
                 continue
             arguments = event.setdefault("arguments", [])
             present = {
-                _entity_span(a.get("entity"))
+                (a["role"].strip(), sp)
                 for a in arguments
                 if isinstance(a, dict)
+                and isinstance(a.get("role"), str)
+                and a["role"].strip()
+                and (sp := _entity_span(a.get("entity"))) is not None
             }
-            for span, prob in members:
-                if prob >= field_threshold or span in present or span not in mention_text:
-                    continue
-                arguments.append({
-                    "role": role,
-                    "entity": {"text": mention_text[span], "start": span[0], "end": span[1], "confidence": pooled},
-                    "coref_cluster": index,
-                    "_pooled_from_cluster": True,
-                })
-                present.add(span)
-                added += 1
+            if any((role, sp) in present for sp, _ in members):
+                continue
+            ent_dict: Dict[str, Any] = {
+                "text": mention_text[best_span],
+                "start": best_span[0],
+                "end": best_span[1],
+            }
+            if include_confidence:
+                ent_dict["confidence"] = pooled
+            arguments.append({
+                "role": role,
+                "entity": ent_dict,
+                "coref_cluster": index,
+            })
+            added += 1
     return added
 
 
@@ -402,19 +521,50 @@ def _logsumexp_prob(probs: Sequence[float]) -> float:
     return 1.0 / (1.0 + math.exp(-pooled))
 
 
-def _required_sets(gold: Dict[str, Any], clusters: Sequence[Any]):
+def _trigger_key(triggers: Any) -> Tuple[str, ...]:
+    if not isinstance(triggers, list):
+        return ()
+    texts = []
+    for trig in triggers:
+        text = trig.get("text") if isinstance(trig, dict) else trig
+        if isinstance(text, str) and text.strip():
+            texts.append(text.strip())
+    return tuple(sorted(texts))
+
+
+def _canonical_mention(cluster: Any) -> Tuple[Optional[Span], Optional[str]]:
+    if not isinstance(cluster, list):
+        return None, None
+    non_pronouns = [
+        m for m in cluster
+        if isinstance(m, dict)
+        and _span(m) is not None
+        and isinstance(m.get("text"), str)
+        and m["text"].strip()
+        and m["text"].strip().casefold() not in PRONOUNS
+    ]
+    if not non_pronouns:
+        return None, None
+    best = max(non_pronouns, key=lambda m: (len(m["text"].strip()), -_span(m)[0]))
+    return _span(best), best["text"].strip()
+
+
+def _gold_cluster_items(gold: Dict[str, Any], clusters: Sequence[Any]):
     sets, texts = _pack(clusters)
+    canons = [_canonical_mention(c) for c in clusters]
     by_span: Dict[Span, List[int]] = {}
     for index, spans in enumerate(sets):
         for span in spans:
             by_span.setdefault(span, []).append(index)
-    required: List[Tuple[str, str, frozenset]] = []
+    by_key: Dict[Tuple[str, Tuple[str, ...], str], List[Tuple[frozenset, set, Optional[Span], Optional[str], bool]]] = {}
+    ungraded = 0
     events = gold.get("events") if isinstance(gold.get("events"), list) else []
     for event in events:
         if not isinstance(event, dict) or not isinstance(event.get("event_type"), str):
             continue
         etype = event["event_type"].strip()
-        if not etype:
+        tkey = _trigger_key(event.get("triggers"))
+        if not etype or not tkey:
             continue
         for arg in event.get("arguments") or []:
             if not isinstance(arg, dict) or not isinstance(arg.get("role"), str):
@@ -424,9 +574,16 @@ def _required_sets(gold: Dict[str, Any], clusters: Sequence[Any]):
                 continue
             owners = _owners(arg.get("entity"), texts, by_span)
             if len(owners) != 1:
+                ungraded += 1
                 continue
-            required.append((etype, role, sets[owners[0]]))
-    return required, by_span
+            ci = owners[0]
+            surf = _surface(arg.get("entity"))
+            is_pro = bool(surf and surf.casefold() in PRONOUNS)
+            c_span, c_text = canons[ci]
+            by_key.setdefault((etype, tkey, role), []).append(
+                (sets[ci], texts[ci], c_span, c_text, is_pro)
+            )
+    return by_key, ungraded
 
 
 def _owners(entity: Any, texts: Sequence[set], by_span: Dict[Span, List[int]]) -> List[int]:
@@ -439,50 +596,37 @@ def _owners(entity: Any, texts: Sequence[set], by_span: Dict[Span, List[int]]) -
     return [i for i, names in enumerate(texts) if surface in names]
 
 
-def _ungraded_arguments(gold: Dict[str, Any], clusters: Sequence[Any]) -> int:
+def _pred_cluster_items(pred: Dict[str, Any], clusters: Sequence[Any]):
     sets, texts = _pack(clusters)
-    by_span: Dict[Span, List[int]] = {}
-    for index, spans in enumerate(sets):
-        for span in spans:
-            by_span.setdefault(span, []).append(index)
-    n = 0
-    events = gold.get("events") if isinstance(gold.get("events"), list) else []
-    for event in events:
-        if not isinstance(event, dict):
-            continue
-        for arg in event.get("arguments") or []:
-            if not isinstance(arg, dict) or not isinstance(arg.get("role"), str) or not arg["role"].strip():
-                continue
-            if len(_owners(arg.get("entity"), texts, by_span)) != 1:
-                n += 1
-    return n
-
-
-def _predicted_cluster_sets(pred: Dict[str, Any], clusters: Sequence[Any]):
-    sets, _texts = _pack(clusters)
-    found = []
+    by_key: Dict[Tuple[str, Tuple[str, ...], str], List[Tuple[Optional[Span], Optional[str], frozenset, set]]] = {}
     block = pred.get("event_extraction")
     if not isinstance(block, dict):
-        return found
+        return by_key
     for etype, mentions in block.items():
         if not isinstance(etype, str) or not etype.strip() or not isinstance(mentions, list):
             continue
+        et = etype.strip()
         for event in mentions:
             if not isinstance(event, dict):
+                continue
+            tkey = _trigger_key(event.get("triggers"))
+            if not tkey:
                 continue
             for arg in event.get("arguments") or []:
                 if not isinstance(arg, dict) or not isinstance(arg.get("role"), str):
                     continue
-                span = _entity_span(arg.get("entity"))
-                index = arg.get("coref_cluster")
-                if span is None or isinstance(index, bool) or not isinstance(index, int):
-                    continue
-                if not 0 <= index < len(sets):
-                    continue
                 role = arg["role"].strip()
-                if role:
-                    found.append((etype.strip(), role, span, sets[index]))
-    return found
+                if not role:
+                    continue
+                index = arg.get("coref_cluster")
+                if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(sets):
+                    continue
+                span = _entity_span(arg.get("entity"))
+                surf = _surface(arg.get("entity"))
+                if span is None and surf is None:
+                    continue
+                by_key.setdefault((et, tkey, role), []).append((span, surf, sets[index], texts[index]))
+    return by_key
 
 
 def _cluster_key(arg: Any) -> Optional[Tuple[str, int]]:
@@ -500,6 +644,21 @@ def _arg_score(arg: Dict[str, Any]) -> float:
     if isinstance(entity, dict) and isinstance(entity.get("confidence"), (int, float)) and not isinstance(entity.get("confidence"), bool):
         return float(entity["confidence"])
     return 0.0
+
+
+def _arg_role_score(
+    arg: Dict[str, Any],
+    etype: str,
+    trig_span: Optional[Span],
+    role: str,
+    span: Optional[Span],
+    role_scores: Optional[RoleScoreMap],
+) -> float:
+    if role_scores is not None and trig_span is not None and span is not None:
+        key = (etype, trig_span, role, span)
+        if key in role_scores:
+            return float(role_scores[key])
+    return _arg_score(arg)
 
 
 def _clusters(pred: Dict[str, Any]) -> List[Any]:

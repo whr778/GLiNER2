@@ -59,7 +59,12 @@ def test_a_string_in_two_clusters_is_not_expanded():
 
 
 def test_getitem_expands_a_copy_and_a_second_read_does_not_stack():
-    dataset = ExtractorDataset([_record()], shuffle=False, validate=False)
+    default_ds = ExtractorDataset([_record()], shuffle=False, validate=False)
+    assert default_ds.expand_argument_coref is False
+    _, default_schema = default_ds[0]
+    assert default_schema["events"][0]["arguments"] == [{"role": "Person", "entity": "Paul"}]
+
+    dataset = ExtractorDataset([_record()], shuffle=False, validate=False, expand_argument_coref=True)
     _, schema = dataset[0]
     _, again = dataset[0]
     assert schema["events"][0]["arguments"][1]["entity"]["text"] == "he"
@@ -325,9 +330,9 @@ def test_sliding_window_and_wired_gate_honour_expand_argument_coref_false(tmp_pa
 
 
 def test_compute_metrics_and_splice_never_expand_coref_into_eval_gold():
-    """Standalone ExtractorDataset(records) defaults to expand_argument_coref=True;
-    compute_metrics / score_model_schema / _splice_dataset_predictions must still
-    grade against unexpanded local gold while preserving _argument_coref_opportunities."""
+    """Even when a dataset opts into expand_argument_coref=True, compute_metrics /
+    score_model_schema / _splice_dataset_predictions must still grade against
+    unexpanded local gold while preserving _argument_coref_opportunities."""
     from types import SimpleNamespace
 
     from gliner2.training.eval_metrics import (
@@ -346,7 +351,7 @@ def test_compute_metrics_and_splice_never_expand_coref_into_eval_gold():
         def batch_extract(self, texts, schemas, **kwargs):
             return [_leave([{"role": "Person", "entity": "Paul"}]) for _ in texts]
 
-    bare_ds = ExtractorDataset([_record()], shuffle=False, validate=False)
+    bare_ds = ExtractorDataset([_record()], shuffle=False, validate=False, expand_argument_coref=True)
     assert bare_ds.expand_argument_coref is True
 
     m = compute_metrics(_ExactLocalStub(), bare_ds, threshold=0.5, report=False)
@@ -397,6 +402,10 @@ def test_coref_clusters_ignore_disables_training_and_decode_coref(tmp_path):
             "entity_coref_threshold": 0.5,
             "record_argument_coref_copy": "canonical",
             "record_argument_coref_boost": 0.25,
+            "record_argument_coref_emit": "best",
+            "record_argument_coref_pool": "noisy_or",
+            "record_argument_coref_canonical": True,
+            "entity_coref_candidates": "proposer",
         }
         model.enable_mention_link()
         cfg = TrainingConfig(
@@ -417,6 +426,10 @@ def test_coref_clusters_ignore_disables_training_and_decode_coref(tmp_path):
         assert model.boundary_settings.entity_coref_threshold is None
         assert model.boundary_settings.record_argument_coref_copy == "none"
         assert model.boundary_settings.record_argument_coref_boost == 0.0
+        assert model.boundary_settings.record_argument_coref_emit == "all"
+        assert model.boundary_settings.record_argument_coref_pool == "off"
+        assert model.boundary_settings.record_argument_coref_canonical is False
+        assert model.boundary_settings.entity_coref_candidates == "default"
         assert model.config.boundary_head["entity_coref_threshold"] is None
         assert not any(p.requires_grad for p in model.mention_link.parameters())
 
@@ -432,5 +445,52 @@ def test_coref_clusters_ignore_disables_training_and_decode_coref(tmp_path):
         ds_train.use_coref_clusters = True
         with pytest.raises(SystemExit, match="use_coref_clusters"):
             trainer._wired(ds_train, is_train=True)
+
+
+def test_record_cluster_context_step0_bit_identical_and_trains():
+    """Alternative 5: zero-initialized cluster-context residual is bit-identical
+    at step 0 and receives non-zero gradients on gate and proj once trained."""
+    m_ctrl = _build_tiny_records_model()
+    m_ctx = _build_tiny_records_model()
+    m_ctx.load_state_dict(m_ctrl.state_dict(), strict=True)
+    m_ctx.record_decoder.enable_cluster_context()
+
+    ds = ExtractorDataset([_record()], shuffle=False, validate=False, expand_argument_coref=False)
+    batch = m_ctrl.processor.collate_fn_train(
+        [ds[0]], architecture="boundary", max_len=128, event_records=True, ignore_missing_entities=True
+    )
+    assert len(batch.coref_mentions[0]) >= 2
+
+    m_ctrl.train()
+    m_ctx.train()
+    torch.manual_seed(0)
+    with torch.no_grad():
+        loss_ctrl = m_ctrl(batch).loss
+    torch.manual_seed(0)
+    with torch.no_grad():
+        loss_ctx = m_ctx(batch).loss
+    assert float((loss_ctrl - loss_ctx).abs().item()) == 0.0
+
+    m_ctx(batch).loss.backward()
+    assert float(m_ctx.record_decoder.cluster_ctx.gate.grad.abs().item()) > 0.0
+
+    m_ctx.zero_grad()
+    with torch.no_grad():
+        m_ctx.record_decoder.cluster_ctx.gate.fill_(0.05)
+    m_ctx(batch).loss.backward()
+    assert float(m_ctx.record_decoder.cluster_ctx.proj.weight.grad.abs().sum().item()) > 0.0
+
+
+def test_eval_time_boundary_keys_include_new_coref_knobs():
+    from tools.train.train import _EVAL_TIME_BOUNDARY_KEYS
+
+    for key in (
+        "record_argument_coref_emit",
+        "record_argument_coref_pool",
+        "record_argument_coref_canonical",
+        "entity_coref_candidates",
+    ):
+        assert key in _EVAL_TIME_BOUNDARY_KEYS
+
 
 

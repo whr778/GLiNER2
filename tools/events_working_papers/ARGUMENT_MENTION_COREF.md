@@ -78,10 +78,10 @@ On frozen `whr778/gliner2-eb22g`, `casie_off.val` `event_argument` strict micro-
 
 | config | expansion | copy | boost | match | threshold |
 |---|---|---|---|---|---|
-| `base/eb23a.yaml` | on, by default: the key is absent and `TrainingConfig.expand_argument_coref` is `True` | `canonical` | `0.25` | `relaxed` | `0.5` |
-| event fine-tunes, ACE configs, `eb24a` | `false`, written in the YAML | `none` | `0.0` | inherited | `0.5` where the base set it |
+| `base/eb23a.yaml` | `true`, explicitly set in YAML to preserve the published checkpoint recipe | `canonical` | `0.25` | `relaxed` | `0.5` |
+| event fine-tunes, ACE configs, `eb24a`, and new defaults | `false` (`TrainingConfig.expand_argument_coref` and `ExtractorDataset` both default to `False`) | `none` | `0.0` | inherited | `0.5` where the base set it |
 
-`base/eb23a.yaml` still copies gold cluster mates onto role targets, because the dataclass default is true and the file never sets the key. That is the recipe the published `whr778/gliner2-eb23a` checkpoint was trained with. Its decode still appends a canonical name when the predicted argument is an English pronoun, and it can still rescue a below-threshold span. The event fine-tunes, the ACE configs, and `eb24a` set `expand_argument_coref: false` in the YAML, write a cluster id, and leave the argument list as the role head emitted it. Eval reads force expansion off (`_eval_item` in `gliner2/training/eval_metrics.py`), so a training run can inflate its targets while the answer key stays local.
+`TrainingConfig.expand_argument_coref` and `ExtractorDataset.__init__` now default to `False`, so new configs cannot accidentally inflate role targets by omission. `base/eb23a.yaml` sets `expand_argument_coref: true` explicitly to keep the published `whr778/gliner2-eb23a` recipe reproducible. The event fine-tunes, the ACE configs, and `eb24a` keep `expand_argument_coref: false` and `copy: none`, and eval reads always force expansion off (`_eval_item` in `gliner2/training/eval_metrics.py`).
 
 `tools/train/make_eb24a_config.py` says the `0.5` threshold stays live so predictions still emit clusters. The engine does not do that on the config alone. Copy `none` and boost `0` take the skip branch. `tools/lambda/eb24a_launch.sh` sets `COREF_READOUT=1`, which forces clustering for that job. A local `train.py` eval or an inference call without that variable and without `include_coref` omits `coref_clusters` and `coref_cluster`.
 
@@ -122,3 +122,41 @@ Three changes would make the link do work the current metrics can see. None of t
 3. **One role decision per cluster, unmeasured.** The junction could tie the candidates that `MentionLink` has already put in one cluster, so a pronoun and a name share a filler score, and still emit only the span that cleared the threshold. That is a different mechanism from copying gold mentions into the target and from appending them at decode. Both of those were measured, and both either collapsed strict micro-F1 or moved it by `0.0006`.
 
 Until (1) exists, training `MentionLink` harder, sweeping `entity_coref_threshold`, or turning `COREF_READOUT` on will not change the `event_argument` number, because that number does not read `coref_cluster`.
+
+## 6. Implemented alternatives and measured local arms (2026-12-03)
+
+All five design alternatives were implemented, traced on real WikiEvents documents, verified with 46 unit and end-to-end pytest checks, and evaluated on all 20 documents of `data/wikievents.dev.jsonl` (`whr778/gliner2-wikievents-eb23a`, WITH `entities` in every schema via `_schema_from_gold`, whole-doc single-pass; single-run floor ±0.02 strict micro-F1). An earlier local check (`bc98850`) was marked **CONFOUNDED** in `EXPERIMENT_CATALOG.md` after code review caught an omitted `entities` block in the eval script (halving candidate coverage from 42.6% to 24.5%), a `pool_cluster_logits` presence-key/flood bug, and `score_argument_cluster_identity` trigger-keying and `include_spans=False` defects.
+
+1. **Alternative 1 — Graded cluster metrics (`score_argument_cluster_identity`).** Keys by `(event_type, trigger_key, role)` with 1-to-1 matching, handles both `include_spans=True` and `False`, distinguishes missing `coref_clusters` (skipped) from `coref_clusters=[]` (graded), returns `{}` on non-coref corpora, and emits exact-set micro P/R/F1, **B³ cluster P/R/F1**, **in-pool B³ P/R/F1** (separating mention-detection recall from `MentionLink` quality), and **canonical-mention accuracy** on pronouns.
+2. **Alternative 2 — Bounded decode (`record_argument_coref_emit="best"`, `record_argument_coref_pool="noisy_or" | "logsumexp"`).** Dedupe keeps one highest-scoring span per `(event, role, cluster)` ranked by `role_scores` (so it works when `include_confidence=False`). Pooling fires only on unfilled `(event, role, cluster)` pairs, combines only the top-2 candidate scores, filters by `record_field_min_pair_logit`, and emits at most one span with no leaked `confidence` or private keys.
+3. **Alternative 3 — Non-destructive `canonical_mention` metadata (`record_argument_coref_canonical=True`).** Attaches `"canonical_mention": {"text", "start", "end"}` (the cluster's longest non-pronoun mention) directly onto linked arguments while keeping `copy="none"`, leaving `event_argument` strict micro-F1 100% invariant.
+4. **Alternative 4 — Wider candidate pool (`entity_coref_candidates="multilingual" | "proposer"`).** Adds Chinese and Arabic pronouns (`ZH_PRONOUNS`, `AR_PRONOUNS`) and, under `"proposer"`, harvests top-64 non-prefix proposer spans from `candidates` (zero extra encoding) followed by `prune_unanchored_clusters` to drop clusters touching no predicted entity or argument.
+5. **Alternative 5 — Zero-initialized cluster-context residual (`record_cluster_context=True`).** `ClusterContextResidual` on `RecordHead` (`enable_cluster_context()`) adds `tanh(gate) * proj(mean_mate_state)` to non-anchor candidate states using gold `coref_clusters` in training and `MentionLink` clusters at inference. Verified bit-identical at step 0 (`abs_diff = 0.00e+00`) with non-zero gradients (`|grad(gate)| = 2.78e-3`, `|grad(proj.weight)| = 5.30e-2`) on real WikiEvents data; single-axis Lambda A/B config staged at `tools/train/config/ab/wikievents-eb23a-clusterctx.yaml`.
+
+### Calibrated `per_head` whole-doc (`entity=0.9, event=0.3, event_argument=0.1, min_pair_logit=-4.0`)
+
+| arm | `event_argument` strict micro-F1 (P / R) | B³ F1 | in-pool B³ F1 | exact-cluster F1 | pool cov | notes |
+|---|---:|---:|---:|---:|---:|---|
+| `L0_control` (`copy=none, thr=0.5`) | `0.2360` (`0.2215 / 0.2524`) | `0.0747` | `0.0976` | `0.0038` | `42.6%` | baseline (`116` clusters) |
+| `shipped_eb23a` (`copy=canonical, boost=0.25`) | `0.2333` (`0.2169 / 0.2524`) | `0.0731` | `0.0948` | `0.0037` | `42.6%` | `-0.0027` (+13 FP, 0 TP) |
+| `L1_thr_0.3` / `L1_thr_0.7` / `L1_thr_0.9` | `0.2360` (unchanged) | `0.0764` / `0.0748` / `0.0744` | `0.0980` / `0.1005` / `0.0999` | `0.0075` / `0.0120` / `0.0122` | `42.6%` | B³ peaks at `0.3`; in-pool B³ at `0.7` |
+| `Alt2a_dedupe_L0` (`emit=best`) | **`0.2397`** (`0.2345 / 0.2452`) | **`0.0827`** | **`0.1110`** | `0.0044` | `42.6%` | `+0.0037` arg F1, `73` dupes dropped |
+| `Alt2b_dedupe_eb23a` | **`0.2397`** (`0.2345 / 0.2452`) | **`0.0827`** | **`0.1110`** | `0.0044` | `42.6%` | `86` dropped; erases `copy=canonical` FPs |
+| `Alt2c_pool_noisy_or` / `Alt2d_pool_logsumexp` | `0.2346` (`0.2192 / 0.2524`) | `0.0737` | `0.0959` | `0.0038` | `42.6%` | `-0.0014` (`8` rescued, 0 TP / 8 FP) |
+| `Alt3_canonical_meta` (`canonical=True`) | `0.2360` (`0.2215 / 0.2524`) | `0.0747` | `0.0976` | `0.0038` | `42.6%` | `0.0000` delta; **`277/529`** args linked; **`17/19` (`89.5%`)** pronouns exact-match gold canonical |
+| `Alt4a_multilingual` | `0.2360` (`0.2215 / 0.2524`) | `0.0747` | `0.0976` | `0.0038` | `42.6%` | bit-identical on English; adds `zh`/`ar` pronouns |
+| `Alt4b_proposer` (`thr=0.5`) / `Alt4c` (`thr=0.3`) | `0.2360` (`0.2215 / 0.2524`) | `0.0777` / `0.0800` | `0.0986` / `0.0996` | `0.0074` / `0.0109` | **`44.7%`** | `+2.1pp` pool cov; `+0.0053` B³; `291/539` canon links |
+
+### Fixed `threshold=0.5` single-pass (`min_pair_logit=-10.0`)
+
+| arm | `event_argument` strict micro-F1 (P / R) | B³ F1 | in-pool B³ F1 | exact-cluster F1 | pool cov | notes |
+|---|---:|---:|---:|---:|---:|---|
+| `L0_control` | `0.1968` (`0.3660 / 0.1346`) | `0.0703` | `0.1048` | `0.0118` | `44.1%` | baseline (`125` clusters) |
+| `shipped_eb23a` | `0.1958` (`0.3590 / 0.1346`) | `0.0697` | `0.1035` | `0.0117` | `44.1%` | `-0.0010` |
+| `L1_thr_0.3` / `L1_thr_0.7` | `0.1968` (unchanged) | `0.0726` / `0.0595` | `0.1067` / `0.0919` | `0.0173` / `0.0123` | `44.1%` | `0.3` wins B³ and exact-cluster |
+| `Alt2a_dedupe_L0` | `0.1929` (`0.3750 / 0.1298`) | `0.0653` | `0.1007` | `0.0126` | `44.1%` | `-0.0039` (`22` dropped; low-recall regime) |
+| `Alt2c_noisy_or` / `Alt2d_logsumexp` | `0.1958` / `0.1961` | `0.0697` / `0.0699` | `0.1035` / `0.1040` | `0.0117` / `0.0117` | `44.1%` | `3` / `2` rescues (0 TP) |
+| `Alt3_canonical_meta` | `0.1968` (`0.3660 / 0.1346`) | `0.0703` | `0.1048` | `0.0118` | `44.1%` | `0.0000` delta; `95/173` args linked |
+| `Alt4b_proposer` | `0.1968` (`0.3660 / 0.1346`) | `0.0681` | `0.0987` | `0.0119` | **`45.2%`** | `+1.1pp` pool coverage |
+
+**Verdict.** Frozen decode changes sit inside the ±0.02 single-run floor on `event_argument` strict micro-F1: pooling rescue adds FPs at both operating points, whereas **Alternative 3 (`canonical_mention`)** delivers concrete downstream utility (`89.5%` exact pronoun-to-canonical resolution on `19` resolved pronouns with zero F1 penalty), **Alternative 2 (`emit=best`)** improves calibrated precision (`+0.0130` P, `+0.0037` F1, `+0.0080` B³), and **Alternative 4 (`proposer`)** raises candidate coverage (`+2.1pp`) and B³ (`+0.0053`). Any >±0.02 gain on `event_argument` itself requires **Alternative 5 (`record_cluster_context`)** training (`ab/wikievents-eb23a-clusterctx.yaml`), where cluster context enters `RecordHead` directly while keeping local gold targets intact.

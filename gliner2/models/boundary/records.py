@@ -444,6 +444,54 @@ def packed_record_group_to_ragged(
     )
 
 
+class ClusterContextResidual(nn.Module):
+    """Zero-initialized cluster-context residual on RecordHead candidate states.
+
+    At step 0 ``gate == 0``, so ``forward`` returns ``states`` bit-identically.
+    During training/inference, each candidate belonging to a coreference cluster
+    of size >= 2 receives ``tanh(gate) * proj(mean_mate_state)``.
+    """
+
+    def __init__(self, hidden_size: int) -> None:
+        super().__init__()
+        self.proj = nn.Linear(hidden_size, hidden_size)
+        self.gate = nn.Parameter(torch.zeros(1))
+
+    def forward(self, states: torch.Tensor, ctx: torch.Tensor) -> torch.Tensor:
+        return states + torch.tanh(self.gate) * self.proj(ctx)
+
+
+def build_cluster_context(
+    doc_states: torch.Tensor,
+    word_mentions: Sequence[Tuple[int, int, int]],
+    offset: int = 0,
+) -> Dict[Tuple[int, int], torch.Tensor]:
+    """Leave-one-out cluster mate mean word states keyed by candidate ``(start, end)``.
+
+    ``doc_states`` is ``[W, H]`` for one document (with any choice prefix already
+    stripped); ``word_mentions`` holds inclusive 0-based ``(ws, we, cluster_id)``
+    tuples. Output keys are half-open candidate spans ``(offset + ws, offset + we + 1)``.
+    """
+    n_words = doc_states.shape[0]
+    if n_words <= 0 or len(word_mentions) < 2:
+        return {}
+    by_cluster: Dict[int, List[Tuple[int, int, torch.Tensor]]] = {}
+    for ws, we, ci in word_mentions:
+        if 0 <= ws <= we < n_words:
+            state = doc_states[ws : we + 1].mean(dim=0)
+            by_cluster.setdefault(ci, []).append((ws, we, state))
+    out: Dict[Tuple[int, int], torch.Tensor] = {}
+    for members in by_cluster.values():
+        if len(members) < 2:
+            continue
+        stacked = torch.stack([m[2] for m in members], dim=0)
+        total = stacked.sum(dim=0)
+        denom = float(len(members) - 1)
+        for (ws, we, state) in members:
+            out[(offset + ws, offset + we + 1)] = (total - state) / denom
+    return out
+
+
 class RecordHead(nn.Module):
     """Unified natural / latent / anchorless instance formation head.
 
@@ -455,7 +503,7 @@ class RecordHead(nn.Module):
     def __init__(self, hidden_size: int, record_dim: int, instance_queries: int, link: bool = False,
                  coref: bool = False, link_geom_dim: int = 16, link_geom_activation: str = "none",
                  coref_distance: str = "scalar", coref_distance_dim: int = 16,
-                 max_field_tokens: int = 48) -> None:
+                 max_field_tokens: int = 48, cluster_context: bool = False) -> None:
         super().__init__()
         self.hidden_size = hidden_size
         self.record_dim = record_dim
@@ -466,6 +514,7 @@ class RecordHead(nn.Module):
         # The trigger x argument junction (record_link_mode: junction). Built only when on, so
         # every existing checkpoint still loads strictly; `enable_link` adds it to a loaded model.
         self.link = LinkJunction(hidden_size, record_dim, link_geom_dim, link_geom_activation) if link else None
+        self.cluster_ctx = ClusterContextResidual(hidden_size) if cluster_context else None
 
         self.inst_proj = nn.Linear(hidden_size, record_dim)
         self.field_proj = nn.Linear(hidden_size, record_dim)
@@ -504,6 +553,15 @@ class RecordHead(nn.Module):
             self.coref = TriggerLink(self.hidden_size, self.record_dim, self.coref_distance,
                                      self.coref_distance_dim).to(device=ref.device, dtype=ref.dtype)
             self.coref.init_from(self.inst_proj)
+
+    def enable_cluster_context(self) -> None:
+        """Add the zero-initialized cluster-context residual on a warm start.
+        Call before the optimizer is built, or its parameters are never updated."""
+        if self.cluster_ctx is None:
+            ref = next(self.parameters())
+            self.cluster_ctx = ClusterContextResidual(self.hidden_size).to(
+                device=ref.device, dtype=ref.dtype
+            )
 
     # ------------------------------------------------------------------ utils
     def _assign_logits(
@@ -810,6 +868,7 @@ class RecordHead(nn.Module):
         query_states: torch.Tensor,       # [Q, H] this sample's query states
         candidates,                        # CandidateTensorBatch (sample slice via index)
         sample_index: int,
+        cluster_context: Optional[Dict[Tuple[int, int], torch.Tensor]] = None,
     ) -> RecordGroupOutput:
         """Decode one record group for one sample."""
         device = query_states.device
@@ -880,6 +939,34 @@ class RecordHead(nn.Module):
             field_cand_mask.append(torch.ones(len(keep_list), dtype=torch.bool, device=device))
             field_cand_logits.append(logits)
             field_spans_list.append(span_pairs)
+
+        if self.cluster_ctx is not None and cluster_context:
+            matched_cands = 0
+            for f_idx, span_pairs in enumerate(field_spans_list):
+                if f_idx == anchor_f_idx or not span_pairs:
+                    continue
+                hits = [
+                    (c_i, cluster_context[(int(s), int(e))])
+                    for c_i, (s, e) in enumerate(span_pairs)
+                    if (int(s), int(e)) in cluster_context
+                ]
+                if not hits:
+                    continue
+                matched_cands += len(hits)
+                states_f = field_cand_states[f_idx].clone()
+                hit_idx = torch.tensor([h[0] for h in hits], dtype=torch.long, device=device)
+                ctx_t = torch.stack([h[1] for h in hits], dim=0).to(
+                    device=states_f.device, dtype=states_f.dtype
+                )
+                states_f[hit_idx] = self.cluster_ctx(states_f[hit_idx], ctx_t)
+                field_cand_states[f_idx] = states_f
+            if matched_cands and not getattr(self, "_cluster_ctx_logged", False):
+                self._cluster_ctx_logged = True
+                logger.info(
+                    "[treatment-gate] record_cluster_context active: enriched %d candidate spans (gate=%.6f)",
+                    matched_cands,
+                    float(self.cluster_ctx.gate.detach().cpu().item()),
+                )
 
         fq = query_states[safe_field_query_ids]                    # [F, H]
 

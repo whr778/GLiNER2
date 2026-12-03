@@ -22,6 +22,12 @@ PRONOUNS = {"he", "she", "they", "him", "her", "them", "his", "their", "hers", "
             "us", "our", "i", "me", "my", "you", "your", "who", "whom", "whose", "himself", "herself",
             "themselves", "itself"}
 
+ZH_PRONOUNS = {"他", "她", "它", "他们", "她们", "它们", "我", "我们", "你", "你们", "其", "自己", "该"}
+
+AR_PRONOUNS = {"هو", "هي", "هم", "هن", "هما", "أنا", "نحن", "أنت", "أنتم", "نفسه", "نفسها", "أنفسهم"}
+
+MULTILINGUAL_PRONOUNS = PRONOUNS | ZH_PRONOUNS | AR_PRONOUNS
+
 
 def _iter_event_argument_spans(events: dict[str, list] | None) -> list[tuple[int, int]]:
     if not isinstance(events, dict):
@@ -53,10 +59,13 @@ def candidate_mentions(
     text: str,
     entities: dict[str, list] | list[dict[str, list]] | None = None,
     events: dict[str, list] | None = None,
+    *,
+    extra_spans: Sequence[tuple[int, int]] | None = None,
+    multilingual_pronouns: bool = False,
 ) -> list[dict]:
-    """Predicted entity spans, then non-overlapping event argument spans, then pronouns, by offset.
+    """Predicted entity spans, event argument spans, optional proposer spans, then pronouns.
 
-    An entity span wins over an overlapping event argument span, and both win over a pronoun inside them.
+    Priority order: entity > event argument > ``extra_spans`` > pronoun.
     """
     if isinstance(entities, list):
         entities = entities[0] if entities and isinstance(entities[0], dict) else {}
@@ -74,11 +83,41 @@ def candidate_mentions(
     for s, e in _iter_event_argument_spans(events):
         if not any(a < e and s < b for a, b in taken):
             taken.append((s, e))
+    if extra_spans:
+        for s, e in extra_spans:
+            if isinstance(s, int) and isinstance(e, int) and 0 <= s < e <= len(text):
+                if not any(a < e and s < b for a, b in taken):
+                    taken.append((s, e))
     forms = PRONOUNS | {p.capitalize() for p in PRONOUNS}
+    if multilingual_pronouns:
+        forms = forms | AR_PRONOUNS
     for m in re.finditer(r"(?<!\w)(" + "|".join(sorted(forms, key=len, reverse=True)) + r")(?!\w)", text):
         if not any(a < m.end() and m.start() < b for a, b in taken):
             taken.append((m.start(), m.end()))
+    if multilingual_pronouns:
+        zh_pat = "|".join(sorted(ZH_PRONOUNS, key=len, reverse=True))
+        for m in re.finditer(zh_pat, text):
+            if not any(a < m.end() and m.start() < b for a, b in taken):
+                taken.append((m.start(), m.end()))
     return [{"text": text[s:e], "start": s, "end": e} for s, e in sorted(taken)]
+
+
+def prune_unanchored_clusters(
+    clusters: list[list[dict]],
+    anchor_spans: Sequence[tuple[int, int]],
+) -> list[list[dict]]:
+    """Keep only clusters containing at least one mention overlapping ``anchor_spans``."""
+    if not clusters or not anchor_spans:
+        return []
+    kept: list[list[dict]] = []
+    for cluster in clusters:
+        if any(
+            isinstance(m.get("start"), int) and isinstance(m.get("end"), int)
+            and any(a < m["end"] and m["start"] < b for a, b in anchor_spans)
+            for m in cluster if isinstance(m, dict)
+        ):
+            kept.append(cluster)
+    return kept
 
 
 @torch.no_grad()

@@ -371,6 +371,10 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
                         threshold=threshold,
                         metadata=metadata_list[i],
                         overlap_policy=overlap_policy,
+                        cluster_context=self._build_inference_cluster_context(
+                            i, core, candidates, offset, start_map, end_map,
+                            text, text_len, sample.get("entities"),
+                        ),
                     )
                     for name, instances in record_results.items():
                         owner = owned.get(name)
@@ -395,6 +399,10 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
                 threshold=threshold,
                 metadata=metadata_list[i],
                 overlap_policy=overlap_policy,
+                cluster_context=self._build_inference_cluster_context(
+                    i, core, candidates, offset, start_map, end_map,
+                    text, text_len, None,
+                ),
             )
             event_owned_names = {
                 spec.task_name: spec for spec in event_owners.values()
@@ -1990,6 +1998,7 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
         threshold: Optional[float] = None,
         metadata: Optional[Dict[str, Any]] = None,
         overlap_policy: Optional[str] = None,
+        cluster_context: Optional[Dict[Tuple[int, int], torch.Tensor]] = None,
     ) -> Dict[str, Any]:
         """Decode record/event groups into public structure output shapes."""
         if not getattr(self, "enable_records", False):
@@ -2281,9 +2290,15 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
                 else record_threshold
             )
             field_threshold = resolve_record_field_threshold(settings, field_base)
-            group = self.record_decoder.forward_group(
-                spec, query_states_i, candidates, sample_index
-            )
+            if cluster_context:
+                group = self.record_decoder.forward_group(
+                    spec, query_states_i, candidates, sample_index,
+                    cluster_context=cluster_context,
+                )
+            else:
+                group = self.record_decoder.forward_group(
+                    spec, query_states_i, candidates, sample_index
+                )
             decoded = decode_group(
                 group,
                 anchor_threshold=record_threshold,
@@ -2386,18 +2401,113 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
         merge_mode = getattr(settings, "record_merge_coreferent", "off")
         emit_mode = getattr(settings, "record_argument_coref_emit", "all")
         pool_mode = getattr(settings, "record_argument_coref_pool", "off")
+        canon_mode = bool(getattr(settings, "record_argument_coref_canonical", False))
+        cand_mode = getattr(settings, "entity_coref_candidates", "default")
         if (
             copy_mode != "none"
             or boost > 0.0
             or merge_mode == "link"
             or emit_mode != "all"
             or pool_mode != "off"
+            or canon_mode
+            or cand_mode != "default"
         ):
             return True
         meta = metadata or {}
         if meta.get("_include_coref") or os.environ.get("COREF_READOUT") == "1":
             return True
         return False
+
+    def _extract_proposer_spans(
+        self,
+        candidates,
+        sample_index: int,
+        offset: int,
+        start_map,
+        end_map,
+        text_len: int,
+        max_toks: int,
+        min_pair_logit: float,
+        limit: int = 64,
+    ) -> List[Tuple[int, int]]:
+        """Top-K non-prefix proposer spans from ``candidates`` sorted by descending pair_logit."""
+        if candidates is None:
+            return []
+        valid = candidates.valid_mask[sample_index]
+        logits = candidates.pair_logits[sample_index]
+        indices = candidates.indices[sample_index]
+        mask = valid & (logits >= min_pair_logit)
+        if not bool(mask.any()):
+            return []
+        flat_logits = logits[mask].detach().float().cpu().tolist()
+        flat_spans = indices[mask].detach().cpu().tolist()
+        best: Dict[Tuple[int, int], float] = {}
+        for lg, (ts_raw, te_raw) in zip(flat_logits, flat_spans):
+            ts, te = ts_raw - offset, te_raw - offset
+            if not (0 <= ts < te <= text_len):
+                continue
+            if max_toks > 0 and (te - ts) > max_toks:
+                continue
+            cs, ce = token_boundaries_to_character_offsets(ts, te, start_map, end_map)
+            if cs < ce and lg > best.get((cs, ce), float("-inf")):
+                best[(cs, ce)] = lg
+        ranked = sorted(best.items(), key=lambda item: (-item[1], item[0][0], -item[0][1]))
+        return [sp for sp, _ in ranked[:limit]]
+
+    def _build_inference_cluster_context(
+        self,
+        sample_index: int,
+        core: Dict[str, Any],
+        candidates,
+        offset: int,
+        start_map,
+        end_map,
+        text: str,
+        text_len: int,
+        entities: Any,
+    ) -> Optional[Dict[Tuple[int, int], torch.Tensor]]:
+        """Build predicted cluster context for ``RecordHead`` when ``cluster_ctx`` is active."""
+        if (
+            self.record_decoder is None
+            or getattr(self.record_decoder, "cluster_ctx", None) is None
+            or getattr(self, "mention_link", None) is None
+        ):
+            return None
+        settings = self.boundary_settings
+        coref_thr = getattr(settings, "entity_coref_threshold", None)
+        if coref_thr is None:
+            return None
+        from gliner2.inference.entity_coref import candidate_mentions, resolve_from_states
+        from gliner2.models.boundary.records import build_cluster_context
+        from gliner2.processing import coref
+
+        cand_mode = getattr(settings, "entity_coref_candidates", "default")
+        extra_spans = None
+        if cand_mode == "proposer":
+            max_toks = int(getattr(settings, "record_field_max_tokens", 48) or 0)
+            min_pair_logit = float(getattr(settings, "record_field_min_pair_logit", -10.0))
+            extra_spans = self._extract_proposer_spans(
+                candidates, sample_index, offset, start_map, end_map, text_len, max_toks, min_pair_logit
+            )
+        mentions = candidate_mentions(
+            text,
+            entities,
+            None,
+            extra_spans=extra_spans,
+            multilingual_pronouns=(cand_mode in ("multilingual", "proposer")),
+        )
+        doc_states = core["text_states"][sample_index, offset : offset + text_len]
+        clusters = [
+            c
+            for c in resolve_from_states(
+                self.mention_link, doc_states, start_map, end_map, mentions, float(coref_thr)
+            )
+            if len(c) > 1
+        ]
+        if not clusters:
+            return None
+        wm = coref.word_mentions(clusters, start_map, end_map, text_len)
+        return build_cluster_context(doc_states, wm, offset) or None
 
     def _attach_in_engine_entity_coref(
         self,
@@ -2426,7 +2536,11 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
             dedupe_cluster_arguments,
             pool_cluster_logits,
         )
-        from gliner2.inference.entity_coref import candidate_mentions, resolve_from_states
+        from gliner2.inference.entity_coref import (
+            candidate_mentions,
+            prune_unanchored_clusters,
+            resolve_from_states,
+        )
 
         metadata = metadata or {}
         per_head = metadata.get("_per_head_thresholds") or {}
@@ -2440,7 +2554,21 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
             ):
                 event_block[k] = v
 
-        mentions = candidate_mentions(text, sample.get("entities"), event_block)
+        cand_mode = getattr(settings, "entity_coref_candidates", "default")
+        max_toks = int(getattr(settings, "record_field_max_tokens", 48) or 0)
+        min_pair_logit = float(getattr(settings, "record_field_min_pair_logit", -10.0))
+        extra_spans = None
+        if cand_mode == "proposer":
+            extra_spans = self._extract_proposer_spans(
+                candidates, sample_index, offset, start_map, end_map, text_len, max_toks, min_pair_logit
+            )
+        mentions = candidate_mentions(
+            text,
+            sample.get("entities"),
+            event_block,
+            extra_spans=extra_spans,
+            multilingual_pronouns=(cand_mode in ("multilingual", "proposer")),
+        )
         doc_states = core["text_states"][sample_index, offset : offset + text_len]
         clusters = [
             c
@@ -2449,6 +2577,26 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
             )
             if len(c) > 1
         ]
+        if cand_mode == "proposer" and clusters:
+            # Anchors = predicted entities + predicted event arguments (exclude bare pronouns).
+            anchor_spans: List[Tuple[int, int]] = []
+            ents = sample.get("entities")
+            if isinstance(ents, list):
+                ents = ents[0] if ents and isinstance(ents[0], dict) else {}
+            if isinstance(ents, dict):
+                for vals in ents.values():
+                    if isinstance(vals, list):
+                        for sp in vals:
+                            if isinstance(sp, dict) and isinstance(sp.get("start"), int) and isinstance(sp.get("end"), int):
+                                anchor_spans.append((sp["start"], sp["end"]))
+            for evs in event_block.values():
+                for ev in evs:
+                    if isinstance(ev, dict) and isinstance(ev.get("arguments"), list):
+                        for arg in ev["arguments"]:
+                            ent = arg.get("entity") if isinstance(arg, dict) else None
+                            if isinstance(ent, dict) and isinstance(ent.get("start"), int) and isinstance(ent.get("end"), int):
+                                anchor_spans.append((ent["start"], ent["end"]))
+            clusters = prune_unanchored_clusters(clusters, anchor_spans)
         sample["coref_clusters"] = clusters
         if not event_block or not clusters:
             if not include_spans:
@@ -2461,14 +2609,14 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
         boost = float(getattr(settings, "record_argument_coref_boost", 0.0) or 0.0)
         emit_mode = getattr(settings, "record_argument_coref_emit", "all")
         pool_mode = getattr(settings, "record_argument_coref_pool", "off")
-        max_toks = int(getattr(settings, "record_field_max_tokens", 48) or 0)
+        canon_mode = bool(getattr(settings, "record_argument_coref_canonical", False))
 
         role_scores: Dict[Tuple[str, Tuple[int, int], str, Tuple[int, int]], float] = {}
         role_cands: Dict[Tuple[str, Tuple[int, int], str], Dict[Tuple[int, int], float]] = {}
         record_specs = getattr(batch, "record_specs", ())
         fld_thr = threshold
         if (
-            (copy_mode == "gated" or boost > 0.0 or emit_mode == "best" or pool_mode == "logsumexp")
+            (copy_mode == "gated" or boost > 0.0 or emit_mode == "best" or pool_mode != "off")
             and candidates is not None
             and sample_index < len(record_specs)
             and record_specs[sample_index]
@@ -2492,6 +2640,9 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
                     group.object_logits / settings.record_temperature
                 ).cpu().tolist()
                 f_spans = [sp.cpu().tolist() for sp in group.field_spans]
+                f_pair_logits = [
+                    lg.detach().cpu().tolist() for lg in (group.field_cand_logits or ())
+                ]
                 for inst_idx, obj_p in enumerate(obj_probs):
                     if obj_p < rec_thr:
                         continue
@@ -2513,11 +2664,20 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
                         c_probs = torch.sigmoid(
                             c_logits / settings.record_temperature
                         ).tolist()
+                        pair_logits_f = (
+                            f_pair_logits[f_idx] if f_idx < len(f_pair_logits) else None
+                        )
                         for c_i, (ts_raw, te_raw) in enumerate(f_spans[f_idx]):
                             ts, te = ts_raw - offset, te_raw - offset
                             if not (0 <= ts < te <= text_len):
                                 continue
                             if max_toks > 0 and (te - ts) > max_toks:
+                                continue
+                            if (
+                                pair_logits_f is not None
+                                and te_raw > offset
+                                and pair_logits_f[c_i] < min_pair_logit
+                            ):
                                 continue
                             cs, ce = token_boundaries_to_character_offsets(
                                 ts, te, start_map, end_map
@@ -2601,15 +2761,42 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
             copy_mode=copy_mode,
             min_member_score=min_score,
             role_scores=role_scores if role_scores else None,
+            include_canonical=canon_mode,
         )
-        dropped = dedupe_cluster_arguments(wrapper) if emit_mode == "best" else 0
-        rescued = pool_cluster_logits(wrapper, role_scores, fld_thr) if pool_mode == "logsumexp" else 0
-        if emit_mode == "best" or pool_mode == "logsumexp":
-            print(
-                f"argument-cluster-emit={emit_mode} dropped={dropped} "
-                f"argument-cluster-pool={pool_mode} rescued={rescued}",
-                flush=True,
+        dropped = (
+            dedupe_cluster_arguments(wrapper, role_scores=role_scores if role_scores else None)
+            if emit_mode == "best"
+            else 0
+        )
+        rescued = (
+            pool_cluster_logits(
+                wrapper,
+                role_scores,
+                fld_thr,
+                method=pool_mode,
+                include_confidence=include_confidence,
             )
+            if pool_mode != "off"
+            else 0
+        )
+        if emit_mode != "all" or pool_mode != "off":
+            stats = getattr(self, "_argument_coref_stats", None)
+            if stats is None:
+                stats = {"samples": 0, "dropped": 0, "rescued": 0, "logged_mode": None}
+                self._argument_coref_stats = stats
+            stats["samples"] += 1
+            stats["dropped"] += dropped
+            stats["rescued"] += rescued
+            mode_key = (emit_mode, pool_mode)
+            if stats["logged_mode"] != mode_key:
+                stats["logged_mode"] = mode_key
+                logger.info(
+                    "[argument-coref-decode] emit=%s pool=%s (first active sample: dropped=%d rescued=%d)",
+                    emit_mode,
+                    pool_mode,
+                    dropped,
+                    rescued,
+                )
         if not include_spans:
             self._strip_temporary_spans(sample, include_confidence)
 

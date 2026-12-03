@@ -189,10 +189,58 @@ def test_cluster_identity_scores_the_span_set_and_leaves_event_argument_alone():
     wrong["event_extraction"]["Leave"][0]["arguments"][0]["coref_cluster"] = 0
     miss = score_argument_cluster_identity([gold], [wrong])
     assert miss["eval_argument_mention_cluster_strict_micro_f1"] == 0.0
+    assert 0.0 < miss["eval_argument_mention_cluster_b3_f1"] < 1.0
 
-    skipped = score_argument_cluster_identity([gold], [_pred(paul, clusters=[])])
+    # Empty coref_clusters list is graded (not skipped); missing key is skipped.
+    empty_pred = _pred(paul, clusters=[])
+    graded_empty = score_argument_cluster_identity([gold], [empty_pred])
+    assert graded_empty["eval_argument_mention_cluster_graded_documents"] == 1
+    assert graded_empty["eval_argument_mention_cluster_skipped_documents"] == 0
+    assert graded_empty["eval_argument_mention_cluster_strict_micro_f1"] == 0.0
+
+    no_key_pred = _pred(paul)
+    no_key_pred.pop("coref_clusters", None)
+    skipped = score_argument_cluster_identity([gold], [no_key_pred])
     assert "eval_argument_mention_cluster_strict_micro_f1" not in skipped
     assert skipped["eval_argument_mention_cluster_skipped_documents"] == 1
+
+    # Non-coref gold documents return {} (no zero-valued keys).
+    assert score_argument_cluster_identity([{"events": gold["events"]}], [right]) == {}
+
+    # Surface fallback when include_spans=False (entity is a bare string).
+    no_span_pred = {
+        "event_extraction": {"Leave": [{"triggers": ["left"], "arguments": [{"role": "Person", "entity": "Paul", "coref_cluster": 0}]}]},
+        "coref_clusters": [[_sp("Paul", 0), _sp("he", 5)]],
+    }
+    no_span_hit = score_argument_cluster_identity([gold], [no_span_pred])
+    assert no_span_hit["eval_argument_mention_cluster_strict_micro_f1"] == 1.0
+    assert no_span_hit["eval_argument_mention_cluster_b3_f1"] == 1.0
+
+    # Multi-instance trigger separation: wrong trigger cannot claim another trigger's TP.
+    multi_gold = {
+        "events": [
+            {"event_type": "Leave", "triggers": [_sp("left", 10)], "arguments": [{"role": "Person", "entity": _sp("Paul", 0)}]},
+            {"event_type": "Leave", "triggers": [_sp("fled", 30)], "arguments": [{"role": "Person", "entity": _sp("Paul", 0)}]},
+        ],
+        "coref_clusters": [[_sp("Paul", 0), _sp("he", 5)]],
+    }
+    single_trig_pred = {
+        "event_extraction": {
+            "Leave": [
+                {"triggers": [_sp("left", 10)], "arguments": [{"role": "Person", "entity": _sp("Paul", 0), "coref_cluster": 0}]},
+            ]
+        },
+        "coref_clusters": [[_sp("Paul", 0), _sp("he", 5)]],
+    }
+    multi_score = score_argument_cluster_identity([multi_gold], [single_trig_pred])
+    assert multi_score["eval_argument_mention_cluster_tp"] == 1
+    assert multi_score["eval_argument_mention_cluster_fn"] == 1
+
+    # In-pool B3 restricts gold cluster to spans present in candidate_pools.
+    in_pool = score_argument_cluster_identity(
+        [gold], [wrong], candidate_pools=[{(0, 4)}]
+    )
+    assert in_pool["eval_argument_mention_cluster_in_pool_b3_f1"] == 1.0
 
     wrong["entities"] = {"person": ["Paul"]}
     scored = M.score_predictions([dict(gold, entities={"person": ["Paul"]})], [wrong], report=False)
@@ -200,26 +248,137 @@ def test_cluster_identity_scores_the_span_set_and_leaves_event_argument_alone():
     assert scored["eval_argument_mention_cluster_strict_micro_f1"] == 0.0
 
 
-def test_dedupe_keeps_the_higher_score_and_pool_rescues_the_mate():
-    from gliner2.inference.argument_coref import dedupe_cluster_arguments, pool_cluster_logits
+def test_dedupe_keeps_the_higher_score_and_pool_rescues_unfilled_role_cluster():
+    from gliner2.inference.argument_coref import (
+        attach_argument_clusters,
+        dedupe_cluster_arguments,
+        pool_cluster_logits,
+    )
 
+    # Dedupe ranks by role_scores even when include_confidence=False.
     pred = _pred()
     pred["event_extraction"]["Leave"][0]["arguments"] = [
-        {"role": "Person", "entity": {**_sp("Paul", 0), "confidence": 0.4}, "coref_cluster": 0},
-        {"role": "Person", "entity": {**_sp("he", 5), "confidence": 0.9}, "coref_cluster": 0},
+        {"role": "Person", "entity": _sp("Paul", 0), "coref_cluster": 0},
+        {"role": "Person", "entity": _sp("he", 5), "coref_cluster": 0},
     ]
-    assert dedupe_cluster_arguments(pred) == 1
+    rs = {("Leave", (10, 14), "Person", (0, 4)): 0.4, ("Leave", (10, 14), "Person", (5, 7)): 0.9}
+    assert dedupe_cluster_arguments(pred, role_scores=rs) == 1
     assert [a["entity"]["text"] for a in pred["event_extraction"]["Leave"][0]["arguments"]] == ["he"]
 
-    pooled = _pred()
-    pooled["event_extraction"]["Leave"][0]["arguments"][0]["coref_cluster"] = 0
-    added = pool_cluster_logits(pooled, {
-        ("Leave", (10, 14), "Person", (0, 4)): 0.2,
+    # Pool rescues at most ONE member when unfilled, without leaking confidence or private keys.
+    unfilled = {
+        "event_extraction": {"Leave": [{"triggers": [_sp("left", 10)], "arguments": []}]},
+        "coref_clusters": [[_sp("Paul", 0), _sp("he", 5)]],
+    }
+    scores = {
+        ("Leave", (10, 14), "Person", (0, 4)): 0.25,
+        ("Leave", (10, 14), "Person", (5, 7)): 0.20,
+    }
+    assert pool_cluster_logits(unfilled, scores, 0.35, method="noisy_or", include_confidence=False) == 1
+    args = unfilled["event_extraction"]["Leave"][0]["arguments"]
+    assert len(args) == 1
+    assert args[0]["entity"]["text"] == "Paul"
+    assert "confidence" not in args[0]["entity"]
+    assert "_pooled_from_cluster" not in args[0]
+    # Second call does not double-emit (cluster already fills role).
+    assert pool_cluster_logits(unfilled, scores, 0.35, method="noisy_or") == 0
+
+    # Pool does NOT fire when a member already cleared field_threshold.
+    already_high = {
+        "event_extraction": {"Leave": [{"triggers": [_sp("left", 10)], "arguments": []}]},
+        "coref_clusters": [[_sp("Paul", 0), _sp("he", 5)]],
+    }
+    assert pool_cluster_logits(already_high, {
+        ("Leave", (10, 14), "Person", (0, 4)): 0.5,
         ("Leave", (10, 14), "Person", (5, 7)): 0.2,
-    }, 0.3)
-    assert added == 1
-    assert [a["entity"]["text"] for a in pooled["event_extraction"]["Leave"][0]["arguments"]] == ["Paul", "he"]
-    assert pool_cluster_logits(pooled, {
-        ("Leave", (10, 14), "Person", (0, 4)): 0.2,
-        ("Leave", (10, 14), "Person", (5, 7)): 0.2,
-    }, 0.9) == 0
+    }, 0.4, method="logsumexp") == 0
+
+    # Alternative 3: non-destructive canonical_mention metadata (including pronoun-only clusters).
+    canon_pred = _pred(_sp("he", 5))
+    attach_argument_clusters(canon_pred, copy_mode="none", include_canonical=True)
+    c_args = canon_pred["event_extraction"]["Leave"][0]["arguments"]
+    assert len(c_args) == 1
+    assert c_args[0]["canonical_mention"] == {"text": "Paul", "start": 0, "end": 4}
+    # Pronoun-only cluster must not crash and must not attach canonical_mention.
+    pro_only = _pred(_sp("he", 5), clusters=[[_sp("he", 5), _sp("him", 12)]])
+    attach_argument_clusters(pro_only, copy_mode="none", include_canonical=True)
+    assert "canonical_mention" not in pro_only["event_extraction"]["Leave"][0]["arguments"][0]
+    # Idempotent on second call.
+    attach_argument_clusters(canon_pred, copy_mode="none", include_canonical=False)
+    assert "canonical_mention" not in c_args[0]
+
+
+def test_multilingual_pronouns_and_proposer_candidate_pruning():
+    from gliner2.inference.entity_coref import candidate_mentions, prune_unanchored_clusters
+
+    zh_text = "王明离开了。他去了北京。"
+    zh_cands = candidate_mentions(zh_text, multilingual_pronouns=True)
+    assert any(c["text"] == "他" for c in zh_cands)
+
+    ar_text = "غادر علي. هو ذهب."
+    ar_cands = candidate_mentions(ar_text, multilingual_pronouns=True)
+    assert any(c["text"] == "هو" for c in ar_cands)
+
+    en_text = "The suspect fled. The gunman escaped."
+    extra = [(0, 11), (18, 28)]
+    cands = candidate_mentions(en_text, extra_spans=extra)
+    assert [(c["start"], c["end"]) for c in cands] == extra
+
+    clusters = [
+        [{"text": "The suspect", "start": 0, "end": 11}, {"text": "The gunman", "start": 18, "end": 28}],
+        [{"text": "background", "start": 40, "end": 50}, {"text": "noise", "start": 60, "end": 65}],
+    ]
+    pruned = prune_unanchored_clusters(clusters, anchor_spans=[(0, 11)])
+    assert len(pruned) == 1
+    assert pruned[0][0]["text"] == "The suspect"
+
+
+def test_end_to_end_engine_argument_coref_modes_and_span_confidence_flags():
+    import dataclasses
+    import torch
+    from tests.inference.test_in_engine_entity_coref import _build_tiny_records_model
+
+    model = _build_tiny_records_model()
+    model.enable_mention_link()
+    with torch.no_grad():
+        model.mention_link.w.weight.zero_()
+        model.mention_link.w.bias.fill_(5.0)
+    text = "Alice met Bob. She left."
+    schema = {"entities": ["Person"], "events": {"Leave": ["Person"]}}
+
+    for emit, pool, canon, cands in [
+        ("best", "off", False, "default"),
+        ("all", "noisy_or", False, "default"),
+        ("all", "logsumexp", False, "default"),
+        ("all", "off", True, "default"),
+        ("all", "off", False, "proposer"),
+    ]:
+        model.boundary_settings = dataclasses.replace(
+            model.boundary_settings,
+            entity_coref_threshold=0.0,
+            record_argument_coref_copy="none",
+            record_argument_coref_emit=emit,
+            record_argument_coref_pool=pool,
+            record_argument_coref_canonical=canon,
+            entity_coref_candidates=cands,
+        )
+        for inc_spans in (False, True):
+            for inc_conf in (False, True):
+                out = model.batch_extract(
+                    [text],
+                    [schema],
+                    threshold=0.01,
+                    include_spans=inc_spans,
+                    include_confidence=inc_conf,
+                )[0]
+                assert "coref_clusters" in out
+                for evs in (out.get("event_extraction") or {}).values():
+                    for ev in evs:
+                        for arg in ev.get("arguments", []):
+                            assert "_pooled_from_cluster" not in arg
+                            ent = arg.get("entity")
+                            if not inc_spans and not inc_conf:
+                                assert isinstance(ent, str)
+                            elif isinstance(ent, dict):
+                                assert ("confidence" in ent) == inc_conf
+                                assert ("start" in ent) == inc_spans

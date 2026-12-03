@@ -221,7 +221,7 @@ class ExtractorDataset(Dataset):
             guide_scores=None,
             rivals_per_record: int = 3,
             negatives=None,
-            expand_argument_coref: bool = True,
+            expand_argument_coref: bool = False,
             use_coref_clusters: bool = True,
     ):
         """
@@ -576,6 +576,10 @@ def apply_coref_clusters_mode(model: nn.Module, config: TrainingConfig) -> Dict[
         "entity_coref_threshold": None,
         "record_argument_coref_copy": "none",
         "record_argument_coref_boost": 0.0,
+        "record_argument_coref_emit": "all",
+        "record_argument_coref_pool": "off",
+        "record_argument_coref_canonical": False,
+        "entity_coref_candidates": "default",
     }
     overrides = {k: v for k, v in defaults.items() if k not in explicit}
     applied: Dict[str, Any] = {}

@@ -1733,6 +1733,7 @@ class BoundaryExtractorModel(BaseExtractorModel):
                 coref_distance=settings.coref_link_distance,
                 coref_distance_dim=settings.coref_link_distance_dim,
                 max_field_tokens=settings.record_field_max_tokens,
+                cluster_context=settings.record_cluster_context,
             )
         # The entity-mention coreference link (entity_coref_link). Built only when on.
         self.mention_link = None
@@ -2789,6 +2790,23 @@ class BoundaryExtractorModel(BaseExtractorModel):
                 per_sample_records[i] if i < len(per_sample_records) else []
             )
             query_states_i = core["query_states"][i]
+            sample_cluster_ctx = None
+            if (
+                getattr(self.record_decoder, "cluster_ctx", None) is not None
+                and getattr(batch, "coref_mentions", ())
+                and i < len(batch.coref_mentions)
+                and batch.coref_mentions[i]
+            ):
+                from gliner2.models.boundary.records import build_cluster_context
+
+                offset_i = core["word_offsets"][i]
+                text_len_i = len(batch.start_mappings[i]) if i < len(batch.start_mappings) else (
+                    core["text_states"].shape[1] - offset_i
+                )
+                doc_states_i = core["text_states"][i, offset_i : offset_i + text_len_i]
+                sample_cluster_ctx = build_cluster_context(
+                    doc_states_i, batch.coref_mentions[i], offset_i
+                )
             for group_index, (task_index, spec) in enumerate(specs.items()):
                 recs = [r for r in sample_records if r.task_index == task_index]
                 try:
@@ -2820,9 +2838,15 @@ class BoundaryExtractorModel(BaseExtractorModel):
                             group, recs, gold_indicator=gold_indicator
                         )
                     else:
-                        group = self.record_decoder.forward_group(
-                            spec, query_states_i, candidates, i
-                        )
+                        if sample_cluster_ctx:
+                            group = self.record_decoder.forward_group(
+                                spec, query_states_i, candidates, i,
+                                cluster_context=sample_cluster_ctx,
+                            )
+                        else:
+                            group = self.record_decoder.forward_group(
+                                spec, query_states_i, candidates, i
+                            )
                         # The keyword only when ON, so the default call is exactly the historical
                         # (group, recs) -- spies and contracts written against it keep working.
                         opts = {k: v for k, v in (
