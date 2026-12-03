@@ -1740,7 +1740,7 @@ class ExtractorTrainer:
             return dataset
         mode = getattr(self.config, "coref_clusters", "enable")
         want_coref = mode == "enable"
-        want_expand = is_train and want_coref and bool(getattr(self.config, "expand_argument_coref", True))
+        want_expand = is_train and want_coref and bool(getattr(self.config, "expand_argument_coref", False))
         if getattr(dataset, "use_coref_clusters", None) != want_coref:
             raise SystemExit(
                 f"[argument-coref] dataset.use_coref_clusters={getattr(dataset, 'use_coref_clusters', None)!r} "
@@ -1752,7 +1752,7 @@ class ExtractorTrainer:
                 f"[argument-coref] dataset.expand_argument_coref={getattr(dataset, 'expand_argument_coref', None)!r} "
                 f"disagrees with expected {want_expand!r} (is_train={is_train}, "
                 f"coref_clusters={mode!r}, "
-                f"config.expand_argument_coref={getattr(self.config, 'expand_argument_coref', True)!r}). "
+                f"config.expand_argument_coref={getattr(self.config, 'expand_argument_coref', False)!r}). "
                 "Refusing to start."
             )
         if not is_train:
@@ -1798,7 +1798,7 @@ class ExtractorTrainer:
         guide_scores = self._guide_scores() if is_train else None
         negatives = self._negative_labels() if is_train else None
         use_coref = getattr(self.config, "coref_clusters", "enable") == "enable"
-        expand_coref = is_train and use_coref and bool(getattr(self.config, "expand_argument_coref", True))
+        expand_coref = is_train and use_coref and bool(getattr(self.config, "expand_argument_coref", False))
 
         if not self.config.sliding_window:
             dataset = ExtractorDataset(

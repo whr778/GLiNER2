@@ -30,7 +30,7 @@ assert head["hard_negative_keep_all_when_absent"] is False
 assert head["record_drop_anchor_field_loss"] is True
 assert head["record_field_max_tokens"] == 48
 assert head["entity_coref_threshold"] == 0.5
-assert "expand_argument_coref" not in src["training"]
+assert src["training"]["expand_argument_coref"] is True
 
 head["record_argument_coref_copy"] = "none"
 head["record_argument_coref_boost"] = 0.0

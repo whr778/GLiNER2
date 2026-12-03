@@ -281,6 +281,13 @@ def test_argument_coref_recall_counts_an_emitted_mention_and_is_not_a_head():
     assert "event_argument" in block and "argument_coref" not in block
 
 
+def test_omitted_expand_argument_coref_is_false():
+    from gliner2.training.config import TrainingConfig
+
+    cfg = TrainingConfig(output_dir="out", bf16=False, fp16=False)
+    assert cfg.expand_argument_coref is False
+
+
 def test_sliding_window_and_wired_gate_honour_expand_argument_coref_false(tmp_path):
     """Regression for ACE 2005 collapse: sliding_window=True previously hardcoded
     expand_argument_coref=is_train, ignoring TrainingConfig(expand_argument_coref=False)."""

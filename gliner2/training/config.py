@@ -289,7 +289,8 @@ class TrainingConfig:
     # only the closest pair (see boundary_preprocessing._pair_gap).
     relation_gold_pairs: str = "all"
     # Expand gold event arguments with coreferent mentions from coref_clusters (argument_coref.py).
-    expand_argument_coref: bool = True
+    # Omitted means false. base/eb23a.yaml writes true so that recipe still expands.
+    expand_argument_coref: bool = False
     # "enable": attach/train MentionLink on coref_clusters and keep decode entity_coref settings;
     # "ignore": strip coref_clusters from training (dropping coref-only records/chunks, disabling
     # MentionLink loss and expand_argument_coref) and disable inherited in-engine entity-coref decode

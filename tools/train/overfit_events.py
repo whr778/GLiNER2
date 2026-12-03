@@ -279,7 +279,7 @@ def main(argv=None) -> None:
     ds = ExtractorDataset(
         data=records, max_samples=-1, shuffle=False, seed=42, validate=False,
         negatives=negatives,
-        expand_argument_coref=use_coref and bool(tr.get("expand_argument_coref", True)),
+        expand_argument_coref=use_coref and bool(tr.get("expand_argument_coref", False)),
         use_coref_clusters=use_coref,
     )
     coll = ExtractorCollator(model.processor, is_training=True, max_len=tr.get("max_len"), architecture="boundary",

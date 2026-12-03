@@ -2384,7 +2384,15 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
         copy_mode = getattr(settings, "record_argument_coref_copy", "all")
         boost = float(getattr(settings, "record_argument_coref_boost", 0.0) or 0.0)
         merge_mode = getattr(settings, "record_merge_coreferent", "off")
-        if copy_mode != "none" or boost > 0.0 or merge_mode == "link":
+        emit_mode = getattr(settings, "record_argument_coref_emit", "all")
+        pool_mode = getattr(settings, "record_argument_coref_pool", "off")
+        if (
+            copy_mode != "none"
+            or boost > 0.0
+            or merge_mode == "link"
+            or emit_mode != "all"
+            or pool_mode != "off"
+        ):
             return True
         meta = metadata or {}
         if meta.get("_include_coref") or os.environ.get("COREF_READOUT") == "1":
@@ -2413,7 +2421,11 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
             return
         settings = self.boundary_settings
         coref_thr = getattr(settings, "entity_coref_threshold", None)
-        from gliner2.inference.argument_coref import attach_argument_clusters
+        from gliner2.inference.argument_coref import (
+            attach_argument_clusters,
+            dedupe_cluster_arguments,
+            pool_cluster_logits,
+        )
         from gliner2.inference.entity_coref import candidate_mentions, resolve_from_states
 
         metadata = metadata or {}
@@ -2447,13 +2459,16 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
         match_mode = getattr(settings, "record_argument_coref_match", "strict")
         min_score = float(getattr(settings, "record_argument_coref_min_score", 0.0) or 0.0)
         boost = float(getattr(settings, "record_argument_coref_boost", 0.0) or 0.0)
+        emit_mode = getattr(settings, "record_argument_coref_emit", "all")
+        pool_mode = getattr(settings, "record_argument_coref_pool", "off")
         max_toks = int(getattr(settings, "record_field_max_tokens", 48) or 0)
 
         role_scores: Dict[Tuple[str, Tuple[int, int], str, Tuple[int, int]], float] = {}
         role_cands: Dict[Tuple[str, Tuple[int, int], str], Dict[Tuple[int, int], float]] = {}
         record_specs = getattr(batch, "record_specs", ())
+        fld_thr = threshold
         if (
-            (copy_mode == "gated" or boost > 0.0)
+            (copy_mode == "gated" or boost > 0.0 or emit_mode == "best" or pool_mode == "logsumexp")
             and candidates is not None
             and sample_index < len(record_specs)
             and record_specs[sample_index]
@@ -2587,6 +2602,14 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
             min_member_score=min_score,
             role_scores=role_scores if role_scores else None,
         )
+        dropped = dedupe_cluster_arguments(wrapper) if emit_mode == "best" else 0
+        rescued = pool_cluster_logits(wrapper, role_scores, fld_thr) if pool_mode == "logsumexp" else 0
+        if emit_mode == "best" or pool_mode == "logsumexp":
+            print(
+                f"argument-cluster-emit={emit_mode} dropped={dropped} "
+                f"argument-cluster-pool={pool_mode} rescued={rescued}",
+                flush=True,
+            )
         if not include_spans:
             self._strip_temporary_spans(sample, include_confidence)
 

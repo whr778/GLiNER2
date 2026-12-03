@@ -137,6 +137,8 @@ class BoundaryHeadSettings:
     record_argument_coref_copy: str = "all"           # "all" | "canonical" | "gated" | "none"
     record_argument_coref_min_score: float = 0.0      # minimum RecordHead prob when copy="gated"
     record_argument_coref_boost: float = 0.0          # Lever 2A: cluster co-evidence boost on role candidates
+    record_argument_coref_emit: str = "all"           # "all" | "best" (keep one accepted span per role and cluster)
+    record_argument_coref_pool: str = "off"           # "off" | "logsumexp" (rescue a below-threshold cluster mate)
     # THE TRIGGER x ARGUMENT JUNCTION (JUNCTION_LAYER_SPEC.md). "additive" (default, historical): the
     # assignment is P (trigger x candidate) + R (role x candidate, the SAME for every trigger) -- measured
     # role fit with no join (junction AUC 0.56-0.61, pair term below chance in-row). "junction" adds a
@@ -559,6 +561,16 @@ def validate_boundary_head(values: Mapping[str, Any]) -> dict:
         ),
         "record_argument_coref_boost": float(
             values.get("record_argument_coref_boost", d.record_argument_coref_boost)
+        ),
+        "record_argument_coref_emit": _one_of(
+            values.get("record_argument_coref_emit", d.record_argument_coref_emit),
+            ("all", "best"),
+            "record_argument_coref_emit",
+        ),
+        "record_argument_coref_pool": _one_of(
+            values.get("record_argument_coref_pool", d.record_argument_coref_pool),
+            ("off", "logsumexp"),
+            "record_argument_coref_pool",
         ),
         "record_link_mode": str(values.get("record_link_mode", d.record_link_mode)),
         "record_link_column_weight": float(values.get("record_link_column_weight", d.record_link_column_weight)),

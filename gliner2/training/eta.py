@@ -355,7 +355,7 @@ def estimate_eta(
             shuffle=False,
             validate=False,
             negatives=negatives,
-            expand_argument_coref=use_coref and bool(getattr(config, "expand_argument_coref", True)),
+            expand_argument_coref=use_coref and bool(getattr(config, "expand_argument_coref", False)),
             use_coref_clusters=use_coref,
         )
         if len(sample_ds) == 0:

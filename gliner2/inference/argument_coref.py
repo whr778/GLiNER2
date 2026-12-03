@@ -11,6 +11,7 @@ score.
 from __future__ import annotations
 
 import copy
+import math
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from gliner2.inference.entity_coref import PRONOUNS
@@ -208,6 +209,297 @@ def score_argument_clusters(golds: Sequence[Dict[str, Any]],
         out["eval_argument_cluster_link_relaxed_micro_recall"] = r_r
         out["eval_argument_cluster_link_relaxed_micro_f1"] = f1_r
     return out
+
+
+def score_argument_cluster_identity(
+    golds: Sequence[Dict[str, Any]],
+    preds: Sequence[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Strict micro precision, recall and F1 of predicted cluster span-sets.
+
+    A gold argument whose surface sits in exactly one gold cluster is support.
+    A hit is a predicted argument of the same type and role whose span is in
+    that cluster and whose predicted cluster has the same span set. A surface
+    in zero clusters or in two is ungraded and counted. When every gold
+    document with clusters was decoded without clusters, the rates are omitted.
+    """
+    tp = fp = fn = ungraded = 0
+    graded = skipped = 0
+    for gold, pred in zip(golds, preds):
+        gold = gold if isinstance(gold, dict) else {}
+        pred = pred if isinstance(pred, dict) else {}
+        raw = gold.get("_coref_clusters")
+        if not (isinstance(raw, list) and any(isinstance(c, list) and c for c in raw)):
+            raw = gold.get("coref_clusters")
+        if not (isinstance(raw, list) and any(isinstance(c, list) and c for c in raw)):
+            continue
+        pred_clusters = pred.get("coref_clusters")
+        if not isinstance(pred_clusters, list) or not pred_clusters:
+            skipped += 1
+            continue
+        graded += 1
+        required, by_span = _required_sets(gold, raw)
+        got = _predicted_cluster_sets(pred, pred_clusters)
+        claimed: Set[Tuple[str, str, Span]] = set()
+        for etype, role, spans in required:
+            hits = [
+                item for item in got
+                if item[0] == etype and item[1] == role and item[2] in spans
+            ]
+            claimed.update((etype, role, item[2]) for item in hits)
+            if any(item[3] == spans for item in hits):
+                tp += 1
+            elif hits:
+                fp += 1
+                fn += 1
+            else:
+                fn += 1
+        for etype, role, span, _pred_set in got:
+            if (etype, role, span) not in claimed:
+                fp += 1
+        ungraded += _ungraded_arguments(gold, raw)
+    out: Dict[str, Any] = {
+        "eval_argument_mention_cluster_ungraded": ungraded,
+        "eval_argument_mention_cluster_graded_documents": graded,
+        "eval_argument_mention_cluster_skipped_documents": skipped,
+    }
+    if not graded or tp + fp + fn == 0:
+        return out
+    precision = tp / (tp + fp) if tp + fp else 0.0
+    recall = tp / (tp + fn) if tp + fn else 0.0
+    f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+    out.update({
+        "eval_argument_mention_cluster_strict_micro_precision": precision,
+        "eval_argument_mention_cluster_strict_micro_recall": recall,
+        "eval_argument_mention_cluster_strict_micro_f1": f1,
+        "eval_argument_mention_cluster_support": tp + fn,
+        "eval_argument_mention_cluster_tp": tp,
+        "eval_argument_mention_cluster_fp": fp,
+        "eval_argument_mention_cluster_fn": fn,
+    })
+    return out
+
+
+def dedupe_cluster_arguments(pred: Dict[str, Any]) -> int:
+    """Keep the highest-scoring accepted span for each role and cluster.
+
+    Arguments with no cluster stay. Ties keep the earlier span. Returns how
+    many arguments were removed.
+    """
+    dropped = 0
+    block = pred.get("event_extraction") if isinstance(pred, dict) else None
+    if not isinstance(block, dict):
+        return 0
+    for mentions in block.values():
+        if not isinstance(mentions, list):
+            continue
+        for event in mentions:
+            if not isinstance(event, dict) or not isinstance(event.get("arguments"), list):
+                continue
+            args = event["arguments"]
+            best: Dict[Tuple[str, int], Tuple[Tuple[float, int], Dict[str, Any]]] = {}
+            for arg in args:
+                key = _cluster_key(arg)
+                if key is None:
+                    continue
+                rank = (_arg_score(arg), -_entity_span(arg.get("entity"))[0])
+                current = best.get(key)
+                if current is None or rank > current[0]:
+                    best[key] = (rank, arg)
+            if not best:
+                continue
+            kept: Set[int] = set()
+            rebuilt: List[Any] = []
+            for arg in args:
+                key = _cluster_key(arg)
+                if key is None:
+                    rebuilt.append(arg)
+                    continue
+                if id(best[key][1]) == id(arg) and key not in kept:
+                    rebuilt.append(arg)
+                    kept.add(key)
+                else:
+                    dropped += 1
+            event["arguments"] = rebuilt
+    return dropped
+
+
+def pool_cluster_logits(
+    pred: Dict[str, Any],
+    role_scores: RoleScoreMap,
+    field_threshold: float,
+) -> int:
+    """Append a cluster mate whose own score was below the threshold.
+
+    Each member's logit is replaced by the logsumexp of the cluster for that
+    trigger and role. A member already on the role is left as it is. Returns
+    how many spans were added.
+    """
+    added = 0
+    if not isinstance(pred, dict) or not role_scores:
+        return 0
+    clusters = _clusters(pred)
+    span_cluster: Dict[Span, int] = {}
+    mention_text: Dict[Span, str] = {}
+    for index, cluster in enumerate(clusters):
+        if not isinstance(cluster, list):
+            continue
+        for mention in cluster:
+            span = _span(mention)
+            if span is None:
+                continue
+            span_cluster[span] = index
+            if isinstance(mention, dict) and isinstance(mention.get("text"), str):
+                mention_text[span] = mention["text"]
+    groups: Dict[Tuple[str, Span, str, int], List[Tuple[Span, float]]] = {}
+    for (etype, trig, role, span), prob in role_scores.items():
+        index = span_cluster.get(span)
+        if index is None or not isinstance(prob, (int, float)):
+            continue
+        groups.setdefault((etype, trig, role, index), []).append((span, float(prob)))
+    block = pred.get("event_extraction")
+    if not isinstance(block, dict):
+        return 0
+    for (etype, trig, role, index), members in groups.items():
+        if len(members) < 2:
+            continue
+        pooled = _logsumexp_prob([p for _, p in members])
+        if pooled < field_threshold:
+            continue
+        events = block.get(etype)
+        if not isinstance(events, list):
+            continue
+        for event in events:
+            if not isinstance(event, dict) or _first_trigger_span(event.get("triggers")) != trig:
+                continue
+            arguments = event.setdefault("arguments", [])
+            present = {
+                _entity_span(a.get("entity"))
+                for a in arguments
+                if isinstance(a, dict)
+            }
+            for span, prob in members:
+                if prob >= field_threshold or span in present or span not in mention_text:
+                    continue
+                arguments.append({
+                    "role": role,
+                    "entity": {"text": mention_text[span], "start": span[0], "end": span[1], "confidence": pooled},
+                    "coref_cluster": index,
+                    "_pooled_from_cluster": True,
+                })
+                present.add(span)
+                added += 1
+    return added
+
+
+def _logsumexp_prob(probs: Sequence[float]) -> float:
+    logits = []
+    for prob in probs:
+        p = min(max(float(prob), 1e-6), 1.0 - 1e-6)
+        logits.append(math.log(p / (1.0 - p)))
+    peak = max(logits)
+    pooled = peak + math.log(sum(math.exp(x - peak) for x in logits))
+    return 1.0 / (1.0 + math.exp(-pooled))
+
+
+def _required_sets(gold: Dict[str, Any], clusters: Sequence[Any]):
+    sets, texts = _pack(clusters)
+    by_span: Dict[Span, List[int]] = {}
+    for index, spans in enumerate(sets):
+        for span in spans:
+            by_span.setdefault(span, []).append(index)
+    required: List[Tuple[str, str, frozenset]] = []
+    events = gold.get("events") if isinstance(gold.get("events"), list) else []
+    for event in events:
+        if not isinstance(event, dict) or not isinstance(event.get("event_type"), str):
+            continue
+        etype = event["event_type"].strip()
+        if not etype:
+            continue
+        for arg in event.get("arguments") or []:
+            if not isinstance(arg, dict) or not isinstance(arg.get("role"), str):
+                continue
+            role = arg["role"].strip()
+            if not role:
+                continue
+            owners = _owners(arg.get("entity"), texts, by_span)
+            if len(owners) != 1:
+                continue
+            required.append((etype, role, sets[owners[0]]))
+    return required, by_span
+
+
+def _owners(entity: Any, texts: Sequence[set], by_span: Dict[Span, List[int]]) -> List[int]:
+    span = _entity_span(entity)
+    if span is not None:
+        return list(by_span.get(span, ()))
+    surface = _surface(entity)
+    if surface is None:
+        return []
+    return [i for i, names in enumerate(texts) if surface in names]
+
+
+def _ungraded_arguments(gold: Dict[str, Any], clusters: Sequence[Any]) -> int:
+    sets, texts = _pack(clusters)
+    by_span: Dict[Span, List[int]] = {}
+    for index, spans in enumerate(sets):
+        for span in spans:
+            by_span.setdefault(span, []).append(index)
+    n = 0
+    events = gold.get("events") if isinstance(gold.get("events"), list) else []
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        for arg in event.get("arguments") or []:
+            if not isinstance(arg, dict) or not isinstance(arg.get("role"), str) or not arg["role"].strip():
+                continue
+            if len(_owners(arg.get("entity"), texts, by_span)) != 1:
+                n += 1
+    return n
+
+
+def _predicted_cluster_sets(pred: Dict[str, Any], clusters: Sequence[Any]):
+    sets, _texts = _pack(clusters)
+    found = []
+    block = pred.get("event_extraction")
+    if not isinstance(block, dict):
+        return found
+    for etype, mentions in block.items():
+        if not isinstance(etype, str) or not etype.strip() or not isinstance(mentions, list):
+            continue
+        for event in mentions:
+            if not isinstance(event, dict):
+                continue
+            for arg in event.get("arguments") or []:
+                if not isinstance(arg, dict) or not isinstance(arg.get("role"), str):
+                    continue
+                span = _entity_span(arg.get("entity"))
+                index = arg.get("coref_cluster")
+                if span is None or isinstance(index, bool) or not isinstance(index, int):
+                    continue
+                if not 0 <= index < len(sets):
+                    continue
+                role = arg["role"].strip()
+                if role:
+                    found.append((etype.strip(), role, span, sets[index]))
+    return found
+
+
+def _cluster_key(arg: Any) -> Optional[Tuple[str, int]]:
+    if not isinstance(arg, dict) or not isinstance(arg.get("role"), str):
+        return None
+    span = _entity_span(arg.get("entity"))
+    index = arg.get("coref_cluster")
+    if span is None or isinstance(index, bool) or not isinstance(index, int) or not arg["role"].strip():
+        return None
+    return arg["role"].strip(), index
+
+
+def _arg_score(arg: Dict[str, Any]) -> float:
+    entity = arg.get("entity")
+    if isinstance(entity, dict) and isinstance(entity.get("confidence"), (int, float)) and not isinstance(entity.get("confidence"), bool):
+        return float(entity["confidence"])
+    return 0.0
 
 
 def _clusters(pred: Dict[str, Any]) -> List[Any]:

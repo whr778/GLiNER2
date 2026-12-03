@@ -172,3 +172,54 @@ def test_copy_modes_canonical_gated_and_none():
     attach_argument_clusters(pred_none, copy_mode="none")
     args_none = pred_none["event_extraction"]["Leave"][0]["arguments"]
     assert len(args_none) == 1 and args_none[0]["coref_cluster"] == 0
+
+
+def test_cluster_identity_scores_the_span_set_and_leaves_event_argument_alone():
+    from gliner2.inference.argument_coref import score_argument_cluster_identity
+
+    gold = _gold()
+    paul = _sp("Paul", 0)
+    right = _pred(paul)
+    right["event_extraction"]["Leave"][0]["arguments"][0]["coref_cluster"] = 0
+    hit = score_argument_cluster_identity([gold], [right])
+    assert hit["eval_argument_mention_cluster_strict_micro_f1"] == 1.0
+    assert hit["eval_argument_mention_cluster_support"] == 1
+
+    wrong = _pred(paul, clusters=[[paul, _sp("other", 20)]])
+    wrong["event_extraction"]["Leave"][0]["arguments"][0]["coref_cluster"] = 0
+    miss = score_argument_cluster_identity([gold], [wrong])
+    assert miss["eval_argument_mention_cluster_strict_micro_f1"] == 0.0
+
+    skipped = score_argument_cluster_identity([gold], [_pred(paul, clusters=[])])
+    assert "eval_argument_mention_cluster_strict_micro_f1" not in skipped
+    assert skipped["eval_argument_mention_cluster_skipped_documents"] == 1
+
+    wrong["entities"] = {"person": ["Paul"]}
+    scored = M.score_predictions([dict(gold, entities={"person": ["Paul"]})], [wrong], report=False)
+    assert scored["eval_event_argument_strict_micro_f1"] == 1.0
+    assert scored["eval_argument_mention_cluster_strict_micro_f1"] == 0.0
+
+
+def test_dedupe_keeps_the_higher_score_and_pool_rescues_the_mate():
+    from gliner2.inference.argument_coref import dedupe_cluster_arguments, pool_cluster_logits
+
+    pred = _pred()
+    pred["event_extraction"]["Leave"][0]["arguments"] = [
+        {"role": "Person", "entity": {**_sp("Paul", 0), "confidence": 0.4}, "coref_cluster": 0},
+        {"role": "Person", "entity": {**_sp("he", 5), "confidence": 0.9}, "coref_cluster": 0},
+    ]
+    assert dedupe_cluster_arguments(pred) == 1
+    assert [a["entity"]["text"] for a in pred["event_extraction"]["Leave"][0]["arguments"]] == ["he"]
+
+    pooled = _pred()
+    pooled["event_extraction"]["Leave"][0]["arguments"][0]["coref_cluster"] = 0
+    added = pool_cluster_logits(pooled, {
+        ("Leave", (10, 14), "Person", (0, 4)): 0.2,
+        ("Leave", (10, 14), "Person", (5, 7)): 0.2,
+    }, 0.3)
+    assert added == 1
+    assert [a["entity"]["text"] for a in pooled["event_extraction"]["Leave"][0]["arguments"]] == ["Paul", "he"]
+    assert pool_cluster_logits(pooled, {
+        ("Leave", (10, 14), "Person", (0, 4)): 0.2,
+        ("Leave", (10, 14), "Person", (5, 7)): 0.2,
+    }, 0.9) == 0

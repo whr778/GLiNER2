@@ -65,6 +65,8 @@ training:
   negative_label_seed: 42
   output_dir: ./out/eb23a
   experiment_name: eb23a
+  # Written on purpose. The omitted-key default is false; this recipe still expands.
+  expand_argument_coref: true
   data_parallel: false
   num_epochs: 5
   batch_size: 4

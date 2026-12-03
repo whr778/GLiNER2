@@ -757,6 +757,8 @@ def score_predictions(golds: List[Dict], preds: List[Dict], stopwords: frozenset
         metrics["eval_argument_coref_opportunities"] = coref_opportunities
         metrics["eval_argument_coref_emitted"] = coref_emitted
         metrics["eval_argument_coref_recall"] = coref_emitted / coref_opportunities
+    from gliner2.inference.argument_coref import score_argument_cluster_identity
+    metrics.update(score_argument_cluster_identity(golds, preds))
     if report:
         _print_micro_report(metrics)
     return metrics
