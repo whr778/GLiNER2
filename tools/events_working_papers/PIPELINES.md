@@ -72,7 +72,11 @@ correct observation, not failures of either pipeline's internals.
          (gated bilinear + geom)      + record groups -> role edges
        - TriggerLink coref merge      -> JointProblem
          (coref_link_distance: mlp)   -> BeamOptimizer (W=1)
-       - EntityCorefLink clusters
+       - EntityCorefLink only when
+         copy, boost, merge, or a
+         coref request needs it
+       - event cutoff = type+trigger;
+         event_argument has its own
        _decode_relations (biaffine)
        null-abstention ✅
         |                            |
@@ -113,6 +117,38 @@ correct observation, not failures of either pipeline's internals.
   coreferent trigger mentions into document-level event clusters; and `eb22g`
   (`pair_split_reduction: true`, `hard_negative_keep_all_when_absent: false`, split
   `_list_field_bce`) resolves both role-assignment and candidate-proposal gradient starvation.
+- **Updated 2026-12-03. Decode calibration is menu-matched, and the argument cutoff is its own.**
+  A `gold_menu` pass and a `--model-schema` pass each keep the cutoffs chosen on that menu.
+  The `event` cutoff is `event_type` plus `event_trigger`. `event_argument` is swept
+  afterwards, holding that event cutoff fixed. Zero-retrain, on the published fine-tunes of
+  `whr778/gliner2-eb23a` (single-run floor ±0.02 strict micro-F1): WikiEvents `gold_menu`
+  `per_head` `event_argument` strict micro-F1 **`0.0718 -> 0.2692`** (`+0.1974`); WikiEvents
+  `--model-schema` `per_head` `event_argument` **`0.2196 -> 0.2535`** (`+0.0339`) and
+  `event_trigger` **`0.3769 -> 0.4506`** (`+0.0737`); CASIE `--model-schema` `per_head`
+  `event_trigger` **`0.4604 -> 0.5242`** (`+0.0638`) and `event_argument`
+  **`0.2472 -> 0.2739`** (`+0.0267`).
+- **In-engine `MentionLink` runs only when its output is used.** Clustering is skipped when
+  `record_argument_coref_copy` is `none`, `record_argument_coref_boost` is `0.0`,
+  `record_merge_coreferent` is `off`, and the caller did not ask for coref.
+  `COREF_READOUT=1` still forces it, and `tools/lambda/eb24a_launch.sh` sets that variable.
+- **`expand_argument_coref: false` wherever the record carries `coref_clusters`.** Copying
+  full-document mentions onto role targets collapsed ACE `event_argument`. Turning the copy
+  off lifted a held-out read from strict micro-F1 **`0.1346` to `0.4103`** at `0.5`
+  (`+0.2757`). `MentionLink` training stays on.
+- **Fine-tune sampling, measured on WikiEvents and written into the event and ACE configs.**
+  `k_sampling: loguniform` lifted `gold_menu` `per_head` `event_argument` strict micro-F1
+  **`0.2692 -> 0.3170`** (`+0.0478`), `event_trigger` **`+0.0331`**, `event_type`
+  **`+0.1457`**, `entity` **`+0.0476`**. The same arm is null on `--model-schema`
+  (`-0.0123`, inside ±0.02). `proposal_max_span_width: 16` lifts `entity` (`+0.0628` to
+  `+0.0642`) and hurts `--model-schema` `event_trigger` (`-0.0440`). `record_empty_role_weight:
+  0.25` and `coref_clusters: ignore` are null. Capping absent queries at 256 under global
+  loss hurts `--model-schema` (`event_argument` `-0.0232`, `event_trigger` `-0.0234`).
+  Loguniform and `calibrate_min_field_pair_logit: [-10.0, -4.0, -2.0]` are in every
+  `tools/train/config/events/` pair and every `tools/train/config/ace2005/` config. They
+  stay off `base/eb24a.yaml`.
+- **ChFinAnn, DocFEE, and DocEE still have no trigger spans.** They train as entities and
+  classifications. A per-instance table is `json_structures` with
+  `record_metadata.mode: anchorless`.
 
 ---
 
@@ -139,7 +175,8 @@ Stage 2 calls the *whole* of pipeline 1 as a subroutine.
         |   and --associate envelope / type+location degrade to no key
         v
   [2] EXTRACT                     casualty structure model  === PIPELINE 1 === ✅
-        |   default: whr778/gliner2-casualty-multilingual (to be rebased onto eb22g)
+        |   default: whr778/gliner2-casualty-multilingual
+        |   rebase onto whr778/gliner2-eb23a is specified and not trained
         |   Schema().structure("casualty_report", mode="natural", anchor="dead")
         |     .field(dead|injured|missing, exclusive=True) .field(location)
         |   --record-mode natural   (REQUIRED for boundary models)
@@ -171,6 +208,13 @@ Stage 2 calls the *whole* of pipeline 1 as a subroutine.
         |   (sigma=0.3, reject_cost=4.0, stay=0.1, warmup=0; legacy ratio=2.0 available)
         |   pooled RMSE in deaths: Helene 29.3 -> 20.7 (-29.4%),
         |     Turkiye 11,581.5 -> 10,695.5 (-7.6%), Aegean 74.4 -> 15.7 (-78.8%)
+        |
+        |   ALTERNATIVE to [3e], same input, not a later stage:
+  [3f] EVENT CONTAINER            --scope-method container   event_container.py ✅ opt-in
+        |   Event -> {child locations}; per-role, article-grouped
+        |   same casualty-multilingual control, pooled RMSE in deaths:
+        |     Helene 97.24 -> 29.68 (5/6 streams; 28.77 on 6/6 with 0-fill)
+        |     Aegean 7.83 -> 5.29; Turkiye Total phantom 30,459.6 eliminated
         v
   [4] TRACK                       per event_key                                ✅
         |   HARD assignment on the string key -> one single-stream EKF per key
@@ -186,6 +230,11 @@ Stage 2 calls the *whole* of pipeline 1 as a subroutine.
 
 - ⚠ **[3c] is the research blocker**, not [4]. Proximity, GPE tags, record-location and
   admin rollup have all been tried; the scope gate at [3e] is the first thing that moved it.
+  **[3f] `EventContainer` moved it further on the same extractor** (2026-11-14, pooled RMSE
+  in deaths, `casualty-multilingual` at `0.3`): Helene **`97.24 -> 29.68`** (`5/6` streams;
+  **`28.77`** across `6/6` with a 0-fill on Florida), Aegean **`7.83 -> 5.29`**, and the
+  Türkiye `Total` phantom of **`30,459.6`** deaths is gone. `--scope-method` still defaults
+  to `decode`.
 - **[3e] is where MHT would have gone.** What ships is hard assignment plus a magnitude rule.
 - ⛔ **No MHT.** §3 specifies gate -> Hungarian -> top-K hypotheses -> track birth/death.
   None of it is built. See §4 below for whether it should be.
@@ -239,7 +288,8 @@ The design's claim is *diarization*: track AND assign, jointly, with decisions d
 
 | design element | status | evidence |
 |---|---|---|
-| **global decode, 3 states (M4′)** | ✅ **built 2026-08-25, SHIPS** | pooled RMSE in deaths: Helene −29.4%, Türkiye −7.6%, Aegean −78.8% at one setting — `scope_gate.hmm_gate` |
+| **global decode, 3 states (M4′)** | ✅ **built 2026-08-25, still the default** | pooled RMSE in deaths: Helene −29.4%, Türkiye −7.6%, Aegean −78.8% at one setting — `scope_gate.hmm_gate`. `--scope-method` defaults to `decode` |
+| **EventContainer** | ✅ **built 2026-11-14, opt-in** | same `casualty-multilingual` control, pooled RMSE in deaths: Helene `97.24 -> 29.68` (`5/6` streams), Aegean `7.83 -> 5.29`. Pass `--scope-method container` |
 | cost matrix (M2) | ⛔ **not built, never measured** | −log likelihood of observation *i* under track *j*, plus a track-birth and a missed-detection cost. `mht_associate.py` computes the innovation ingredient per observation in time order but never assembles a matrix, and the two costs it omits are the λ / P_D machinery M5 replaced with a hand-swept σ |
 | deferred assignment (M4) | ⛔ not built as MHT | headroom **+0.111 nRMSE** once the null hypothesis is priced — see §4. Taken by the global decode above, which needs no hypothesis tree |
 | track birth/death (M5) | ✅ built, ⛔ **measured negative** | nRMSE 0.608 best against the magnitude gate's 0.591 — see §4.1 |
@@ -517,7 +567,11 @@ utilisation swings 28–81% on variable sequence length while memory stays flat 
 
 ---
 
-## 5. Status & Training Plan on Top of `eb22g` (Updated 2026-11-05)
+## 5. Status & Training Plan on Top of `eb22g` (Updated 2026-11-05, corrected 2026-12-03)
+
+The `eb22g` measurements in §5.1 stand. The warm start for everything after 2026-11-16 is
+`whr778/gliner2-eb23a`. §5.5 is the current position. The catalog row for the full `eb23a`
+run was left open at Epoch 1, so this note does not quote an Epoch 5 blind test for it.
 
 ### 5.1 What `eb22g` Changes for the EKF Pipeline
 
@@ -592,7 +646,7 @@ With `eb22g` (`bcfe500c`, `whr778/gliner2-eb22g`) complete and verified on its 2
 | **1** | **Zero-Shot `eb22g` Front-End Readout** (no training, ~$0) — **read 2026-11-14** | `whr778/gliner2-eb22g` (`best`) | `frontend_gates.py` + `binding_accuracy.py` on the 60 Helene windows, label map applied | Gate 1 **passes** (52/60 = 86.7% at 0.10; 30/60 = 50.0% at 0.30). Gate 2 **fails** on the registered range: Katrina is local only at 0.01. Binding yield 21/60 (35.0%) at 0.10. Catalog row has the table |
 | **2** | **Stage 0 Relevance Gate (`gate4-eb22g.yaml`)** | `whr778/gliner2-eb22g` | `data/gate3_eb22g` (`20,556 / 811 / 797` `relevance` + `toll_kind`, 0 base-seen in val/test, 0 overlap with `eb22g` val/test) + 30% `eb22g` replay (`data/replay_eb22g_gate4`, `8,809` train rows); `labels/unified-full-v4.yaml`; no inline `labels:` block; 4 epochs | Val-calibrated threshold (`sweep_thresholds`): EN/TR/ZH admission >= `gate3-mmbert` (`97%` TR, `98%` ZH), 0 regression on Helene/Aegean/Türkiye-EN |
 | **3** | **Stage 2 Multilingual Casualty Extractor (`casualty-ml-eb22g.yaml`)** | `whr778/gliner2-eb22g` | `data/casualty_ml_eb22g` (`53,472 / 4,200 / 4,200`, `20,624` per language EN/TR/ZH, 0 base-seen in val/test, 0 overlap with `eb22g` val/test; inference anchor stays `dead`, matching 74.2% of train) + `data/casualty_events` (`23,627 / 2,666 / 2,852`) + **30% exact `eb22g` replay** (`data/replay_eb22g_casualty`, `33,045` train rows); structural head inherited from the checkpoint (`pair_split_reduction: true`, `record_link_mode: junction`); 4 epochs | (1) `casualty_ml_eb22g` blind-test `structure` strict micro-F1 > `0.6078` across all 3 languages; (2) `eb22g` replay heads hold within `±0.02` on `eb22g`'s uncontaminated val; (3) Helene binding precision >= `67–100%` and Turkish digit-in-location < `5.8%` |
-| **4** | **End-to-End Re-Extraction & Re-Baseline of `datasets/`** — **zero-shot `eb22g` + `casualty-multilingual` control read 2026-11-14** | `gate4` + `casualty-ml` (warm-started from `eb23a` once Epoch 5 lands; `eb22g` zero-shot + `casualty-multilingual` control already measured) | Rebuilt clean `helene2024` feed (`52 -> 0` AP rail hits) and ran `run_pipeline.py` (`--gate-model whr778/gliner2-gate3-mmbert --gate-threshold 0.9 --window long --chunk-size 200 --chunk-overlap 0 --associate record --scope-filter --scope-method decode --event-year <yr>`). Control `casualty-multilingual` (`@0.3`) pooled RMSE in deaths: **`97.2`** Helene (`6/6` streams; EKF beats `last_value` `110.9`), **`1,445.6`** Türkiye (`2/2` streams), **`7.8`** Aegean (`1/2` streams). Zero-shot `eb22g` (`@0.3`/`@0.5`) leaves `95–100%` of `Location` fields empty (`0/2` Türkiye streams) and binds non-casualty numbers (`147,809.7` Aegean pooled RMSE), confirming Stage-2 `casualty_ml` fine-tuning is required | Beat `casualty-multilingual` pooled RMSE in deaths on the identical clean feeds (`< 97.2` Helene at `6/6` streams, `< 1,445.6` Türkiye at `2/2` streams, `<= 7.8` Aegean) and beat `est_last_value`, then score `venezuela_2026` once |
+| **4** | **End-to-End Re-Extraction & Re-Baseline of `datasets/`** — **zero-shot `eb22g` + `casualty-multilingual` control read 2026-11-14; container read the same day** | `gate4` + `casualty-ml`, both still untrained on `whr778/gliner2-eb23a` | Rebuilt clean `helene2024` feed (`52 -> 0` AP rail hits) and ran `run_pipeline.py` (`--gate-model whr778/gliner2-gate3-mmbert --gate-threshold 0.9 --window long --chunk-size 200 --chunk-overlap 0 --associate record --scope-filter --scope-method decode --event-year <yr>`). Control `casualty-multilingual` (`@0.3`) pooled RMSE in deaths under `decode`: **`97.2`** Helene (`6/6` streams; EKF beats `last_value` `110.9`), **`1,445.6`** Türkiye (`2/2` streams), **`7.8`** Aegean (`1/2` streams). The same control under `--scope-method container`: Helene **`29.68`** (`5/6`; **`28.77`** on `6/6` with 0-fill), Aegean **`5.29`**. Zero-shot `eb22g` (`@0.3`/`@0.5`) leaves `95–100%` of `Location` fields empty (`0/2` Türkiye streams) and binds non-casualty numbers (`147,809.7` Aegean pooled RMSE), confirming Stage-2 `casualty_ml` fine-tuning is required | On one scope method at a time, beat that method's `casualty-multilingual` pooled RMSE in deaths (`decode`: `< 97.2` Helene at `6/6`, `< 1,445.6` Türkiye at `2/2`, `<= 7.8` Aegean; `container`: `< 29.68` Helene, `< 5.29` Aegean) and beat `est_last_value`, then score `venezuela_2026` once |
 
 ### 5.4 Are We Ready for MHT? — The Exact Prerequisite Gate
 
@@ -623,3 +677,36 @@ Specifically:
      carries distinct `candidate_states` embeddings), we build `[M1–M4]` using the
      `TriggerLink` / `candidate_states` cosine + Kalman innovation cost matrix. Otherwise,
      `hmm_gate` remains the complete association layer for Paper 1.
+
+`EventContainer` (2026-11-14) took the Helene `decode` residual from pooled RMSE **`97.24`**
+to **`29.68`** deaths on the shipped `casualty-multilingual` extractor, with no hypothesis
+tree. The go/no-go above is unchanged, and it is still waiting on a casualty model
+warm-started from `eb23a`. Score that model under `decode` and under `container` separately.
+A gap measured on one method does not transfer to the other.
+
+### 5.5 Where the line stands (2026-12-03)
+
+`whr778/gliner2-eb23a` is the warm start every event fine-tune since 2026-11-16 has loaded.
+The catalog's full-mix row is still the Epoch 1 readout: val `event_argument` strict
+micro-F1 **`0.1478`** against `eb22g` Epoch 1's **`0.0974`** (`+0.0504`). No Epoch 5 blind
+test for that run is recorded here.
+
+What the fine-tunes of that checkpoint have settled:
+
+| read | strict micro-F1 | floor |
+|---|---|---|
+| WikiEvents `gold_menu` `per_head` `event_argument`, Phase-1 calibration, no retrain | **`0.2692`** (was `0.0718`) | ±0.02 |
+| WikiEvents same head, plus `k_sampling: loguniform` | **`0.3170`** (`+0.0478`) | ±0.02 |
+| WikiEvents `--model-schema` `per_head` `event_argument`, Phase-1 | **`0.2535`** (was `0.2196`) | ±0.02 |
+| CASIE `--model-schema` `per_head` `event_trigger` / `event_argument`, Phase-1 | **`0.5242`** / **`0.2739`** | ±0.02 |
+| CASIE vs `gliner2.5-multi-v1`, global `event_argument` | **`0.2199`** vs `0.0084` | ±0.02 |
+| WikiEvents vs `gliner2.5-multi-v1`, global `event_argument` | **`0.0718`** vs `0.0000` | ±0.02 |
+| ACE 2005 r2, global `event_argument`, `eng` / `zho` / `ara` | **`0.2090`** / **`0.1859`** / **`0.0347`** | ±0.02 |
+| Wojood Hadath, blind `event_argument` at the val-selected `0.9` | **`0.6677`** | ±0.02 |
+
+`base/eb24a.yaml` is generated and untrained. It is `eb23a` plus `expand_argument_coref:
+false` and non-destructive decode coref (`entity_coref_threshold: 0.5`,
+`record_argument_coref_copy: none`, `record_argument_coref_boost: 0.0`). Loguniform sampling
+and the `[-10, -4, -2]` pair-logit sweep stay off that file, so a finished `eb24a` run
+compares those two coref axes against `eb23a`. Steps 2 and 3 above have not been retrained
+on `eb23a`. Step 4's extractor is still `whr778/gliner2-casualty-multilingual`.
