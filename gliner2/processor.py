@@ -21,6 +21,7 @@ from gliner2.processing import coref
 from gliner2.processing.targets import SurfaceSpan, char_span_to_word_boundaries
 from gliner2.processing.word_splitter import (  # noqa: F401 - public re-exports
     CharLevelSplitter,
+    SegmentingSplitter,
     WhitespaceTokenSplitter,
     WordSplitterSpec,
     resolve_word_splitter,

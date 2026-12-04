@@ -102,6 +102,12 @@ dependencies = [
 dynamic = ["version"]
 
 [project.optional-dependencies]
+segment = [
+    # Myanmar syllable segmentation. Its declared `fasttext` dependency is
+    # rewritten below to fasttext-numpy2, the numpy-2 fork lumi-language-id-2
+    # already uses. That fork provides `import fasttext`.
+    "pyidaungsu==0.1.4",
+]
 local = [
     "torch",
     # The transformers pin moved to the BASE dependencies on 2026-09-14 so it reaches the
@@ -126,6 +132,13 @@ markers = [
 [project.urls]
 Homepage = "https://github.com/fastino-ai/GLiNER2"
 Repository = "https://github.com/fastino-ai/GLiNER2"
+
+# pyidaungsu declares `fasttext`, which has no wheel and does not build.
+# lumi-language-id-2 already depends on fasttext-numpy2, the numpy-2 fork,
+# and that distribution is what provides `import fasttext`.
+[[tool.uv.dependency-metadata]]
+name = "pyidaungsu"
+requires-dist = ["numpy", "python-crfsuite", "emoji", "pybind11", "fasttext-numpy2"]
 
 [dependency-groups]
 dev = [

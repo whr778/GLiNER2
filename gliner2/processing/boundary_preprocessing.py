@@ -177,10 +177,11 @@ def _unalignable_entity_error(
         "finds nothing even though it is a literal substring. Call "
         "SchemaTransformer.find_unalignable_entities(text, entities) on this "
         "(text, schema) example before training to check alignment ahead of time. "
-        "For Chinese, Japanese or Korean text, where the whitespace splitter treats "
-        "a whole run of characters as one token, call "
-        "model.set_word_splitter(\"char\") (or load with word_splitter=\"char\") "
-        "before training."
+        "Han, hiragana, katakana, and hangul are already one character per token. "
+        "Thai, Lao, Khmer, and Myanmar are unspaced and stay one token until "
+        "word_splitter=\"segmented\" cuts them with a dictionary. That setting also "
+        "splits a Farsi word on ZWNJ. A dictionary result that is not a partition of "
+        "the original string is discarded and these whitespace tokens are kept."
     )
     return ValueError(" ".join(detail))
 

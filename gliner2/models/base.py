@@ -990,14 +990,17 @@ class BaseExtractorModel(PreTrainedModel):
     def set_word_splitter(self, word_splitter):
         """Replace the word splitter used at inference and training collation.
 
-        ``word_splitter`` may be a built-in name (``"whitespace"`` or
-        ``"char"``) or a callable yielding ``(token, start, end)`` with
-        exclusive-end offsets into the original text. The default
-        ``"whitespace"`` strategy is the one used to train public checkpoints.
+        ``word_splitter`` may be a built-in name (``"whitespace"``, ``"char"``,
+        ``"segmented"``, or ``"segmented:zh,ja"``) or a callable yielding
+        ``(token, start, end)`` with exclusive-end offsets into the original
+        text. The default ``"whitespace"`` strategy is the one used to train
+        public checkpoints.
 
-        ``"char"`` is suitable for languages without whitespace-delimited
-        words, such as Chinese. Changing a pretrained model's word boundaries
-        can affect quality unless training used the same splitter.
+        ``"segmented"`` dictionary-cuts Thai, Lao, Khmer, Myanmar, and Farsi
+        ZWNJ. Merging Chinese, Japanese, or Korean characters into words is a
+        different training contract: name those languages explicitly. Changing
+        a pretrained model's word boundaries can affect quality unless training
+        used the same splitter.
         """
         from gliner2.processing.word_splitter import resolve_word_splitter
 
