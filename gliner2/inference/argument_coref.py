@@ -14,7 +14,7 @@ import copy
 import math
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
-from gliner2.inference.entity_coref import PRONOUNS
+from gliner2.inference.entity_coref import AR_PRONOUNS, PRONOUNS, ZH_PRONOUNS
 
 Span = Tuple[int, int]
 Member = Tuple[str, str, Span]
@@ -229,8 +229,10 @@ def score_argument_cluster_identity(
 ) -> Dict[str, Any]:
     """Strict exact-set and B3 micro P/R/F1 of predicted argument mention clusters.
 
-    Gold and predicted arguments are keyed by ``(event_type, trigger_key, role)``
-    to match ``event_argument`` strict micro-F1. Documents with no gold clusters
+    Gold and predicted arguments are paired per event. Events that carry trigger
+    spans match on those spans (same span, in order), so two events that share a
+    trigger word stay apart. Events with only trigger strings match that string
+    in span order. A triggerless event's arguments are ungraded. Documents with no gold clusters
     are ignored (returning ``{}`` when no gold document carries clusters).
     ``"coref_clusters" not in pred`` counts as skipped (clustering did not run);
     ``pred["coref_clusters"] == []`` is graded with zero predicted clusters.
@@ -265,12 +267,10 @@ def score_argument_cluster_identity(
             if candidate_pools is not None and idx < len(candidate_pools)
             else None
         )
-        gold_by_key, doc_ungraded = _gold_cluster_items(gold, raw)
-        pred_by_key = _pred_cluster_items(pred, pred_clusters)
+        gold_events, doc_ungraded = _gold_cluster_items(gold, raw)
+        pred_events = _pred_cluster_items(pred, pred_clusters)
         ungraded += doc_ungraded
-        for key in set(gold_by_key) | set(pred_by_key):
-            g_items = gold_by_key.get(key, [])
-            p_items = pred_by_key.get(key, [])
+        for g_items, p_items in _pair_trigger_events(gold_events, pred_events):
             total_gold += len(g_items)
             total_pred += len(p_items)
             if pool is not None:
@@ -521,15 +521,122 @@ def _logsumexp_prob(probs: Sequence[float]) -> float:
     return 1.0 / (1.0 + math.exp(-pooled))
 
 
-def _trigger_key(triggers: Any) -> Tuple[str, ...]:
+def _is_pronoun(surface: str) -> bool:
+    """English pronouns are case-insensitive. Chinese and Arabic pronouns are exact."""
+    if surface.casefold() in PRONOUNS:
+        return True
+    return surface in ZH_PRONOUNS or surface in AR_PRONOUNS
+
+
+def _trigger_parts(triggers: Any) -> Tuple[Tuple[str, ...], Tuple[Span, ...]]:
+    """Sorted trigger strings and sorted character spans. Either side may be empty."""
     if not isinstance(triggers, list):
-        return ()
-    texts = []
+        return (), ()
+    texts: List[str] = []
+    spans: List[Span] = []
     for trig in triggers:
-        text = trig.get("text") if isinstance(trig, dict) else trig
+        if isinstance(trig, dict):
+            text = trig.get("text")
+            span = _span(trig)
+        elif isinstance(trig, str):
+            text, span = trig, None
+        else:
+            continue
         if isinstance(text, str) and text.strip():
             texts.append(text.strip())
-    return tuple(sorted(texts))
+        if span is not None:
+            spans.append(span)
+    return tuple(sorted(texts)), tuple(sorted(spans))
+
+
+class _TrigGroup:
+    """One event's gradable arguments, addressed by its trigger spans or strings."""
+
+    def __init__(
+        self,
+        etype: str,
+        role: str,
+        texts: Tuple[str, ...],
+        spans: Tuple[Span, ...],
+        order: int,
+        items: List[Any],
+    ) -> None:
+        self.etype = etype
+        self.role = role
+        self.texts = texts
+        self.spans = spans
+        self.order = order
+        self.items = items
+
+
+def _pair_trigger_events(
+    gold_events: Sequence[_TrigGroup], pred_events: Sequence[_TrigGroup]
+) -> List[Tuple[List[Any], List[Any]]]:
+    """Pair events so a repeated trigger word is not one shared argument bucket.
+
+    Span-bearing events match the same ``(type, role, spans)`` in order. That is
+    what separates WikiEvents, CASIE, and CMNEE events that reuse a trigger word,
+    and it keeps CMNEE's repeated identical spans in occurrence order. Events that
+    have only trigger strings (RAMS, DuEE, the string-gold WikiEvents dev file)
+    match that string within the role, with predictions ordered by span start.
+    """
+    pairs: List[Tuple[List[Any], List[Any]]] = []
+    used_g: Set[int] = set()
+    used_p: Set[int] = set()
+    gold_by_span: Dict[Tuple[str, str, Tuple[Span, ...]], List[int]] = {}
+    pred_by_span: Dict[Tuple[str, str, Tuple[Span, ...]], List[int]] = {}
+    for gi, ev in enumerate(gold_events):
+        if ev.spans:
+            gold_by_span.setdefault((ev.etype, ev.role, ev.spans), []).append(gi)
+    for pi, ev in enumerate(pred_events):
+        if ev.spans:
+            pred_by_span.setdefault((ev.etype, ev.role, ev.spans), []).append(pi)
+    for key, gis in gold_by_span.items():
+        pis = pred_by_span.get(key, [])
+        for gi, pi in zip(gis, pis):
+            used_g.add(gi)
+            used_p.add(pi)
+            pairs.append((gold_events[gi].items, pred_events[pi].items))
+        for gi in gis[len(pis):]:
+            used_g.add(gi)
+            pairs.append((gold_events[gi].items, []))
+        for pi in pis[len(gis):]:
+            used_p.add(pi)
+            pairs.append(([], pred_events[pi].items))
+    text_g: Dict[Tuple[str, str, Tuple[str, ...]], List[int]] = {}
+    text_p: Dict[Tuple[str, str, Tuple[str, ...]], List[int]] = {}
+    for gi, ev in enumerate(gold_events):
+        if gi not in used_g and not ev.spans and ev.texts:
+            text_g.setdefault((ev.etype, ev.role, ev.texts), []).append(gi)
+    for pi, ev in enumerate(pred_events):
+        if pi not in used_p and ev.texts:
+            text_p.setdefault((ev.etype, ev.role, ev.texts), []).append(pi)
+    for key in set(text_g) | set(text_p):
+        gis = text_g.get(key, [])
+        pis = sorted(
+            text_p.get(key, []),
+            key=lambda pi: (
+                pred_events[pi].spans[0][0] if pred_events[pi].spans else pred_events[pi].order,
+                pred_events[pi].order,
+            ),
+        )
+        for gi, pi in zip(gis, pis):
+            used_g.add(gi)
+            used_p.add(pi)
+            pairs.append((gold_events[gi].items, pred_events[pi].items))
+        for gi in gis[len(pis):]:
+            used_g.add(gi)
+            pairs.append((gold_events[gi].items, []))
+        for pi in pis[len(gis):]:
+            used_p.add(pi)
+            pairs.append(([], pred_events[pi].items))
+    for pi, ev in enumerate(pred_events):
+        if pi not in used_p and ev.items:
+            pairs.append(([], ev.items))
+    for gi, ev in enumerate(gold_events):
+        if gi not in used_g and ev.items:
+            pairs.append((ev.items, []))
+    return pairs
 
 
 def _canonical_mention(cluster: Any) -> Tuple[Optional[Span], Optional[str]]:
@@ -541,7 +648,7 @@ def _canonical_mention(cluster: Any) -> Tuple[Optional[Span], Optional[str]]:
         and _span(m) is not None
         and isinstance(m.get("text"), str)
         and m["text"].strip()
-        and m["text"].strip().casefold() not in PRONOUNS
+        and not _is_pronoun(m["text"].strip())
     ]
     if not non_pronouns:
         return None, None
@@ -556,18 +663,26 @@ def _gold_cluster_items(gold: Dict[str, Any], clusters: Sequence[Any]):
     for index, spans in enumerate(sets):
         for span in spans:
             by_span.setdefault(span, []).append(index)
-    by_key: Dict[Tuple[str, Tuple[str, ...], str], List[Tuple[frozenset, set, Optional[Span], Optional[str], bool]]] = {}
+    groups: List[_TrigGroup] = []
     ungraded = 0
     events = gold.get("events") if isinstance(gold.get("events"), list) else []
+    order = 0
     for event in events:
         if not isinstance(event, dict) or not isinstance(event.get("event_type"), str):
             continue
         etype = event["event_type"].strip()
-        tkey = _trigger_key(event.get("triggers"))
-        if not etype or not tkey:
+        if not etype:
             continue
-        for arg in event.get("arguments") or []:
-            if not isinstance(arg, dict) or not isinstance(arg.get("role"), str):
+        t_texts, t_spans = _trigger_parts(event.get("triggers"))
+        args = [a for a in (event.get("arguments") or []) if isinstance(a, dict)]
+        if not t_texts and not t_spans:
+            for arg in args:
+                if isinstance(arg.get("role"), str) and arg["role"].strip():
+                    ungraded += 1
+            continue
+        by_role: Dict[str, List[Any]] = {}
+        for arg in args:
+            if not isinstance(arg.get("role"), str):
                 continue
             role = arg["role"].strip()
             if not role:
@@ -578,12 +693,15 @@ def _gold_cluster_items(gold: Dict[str, Any], clusters: Sequence[Any]):
                 continue
             ci = owners[0]
             surf = _surface(arg.get("entity"))
-            is_pro = bool(surf and surf.casefold() in PRONOUNS)
+            is_pro = bool(surf and _is_pronoun(surf))
             c_span, c_text = canons[ci]
-            by_key.setdefault((etype, tkey, role), []).append(
+            by_role.setdefault(role, []).append(
                 (sets[ci], texts[ci], c_span, c_text, is_pro)
             )
-    return by_key, ungraded
+        for role, items in by_role.items():
+            groups.append(_TrigGroup(etype, role, t_texts, t_spans, order, items))
+            order += 1
+    return groups, ungraded
 
 
 def _owners(entity: Any, texts: Sequence[set], by_span: Dict[Span, List[int]]) -> List[int]:
@@ -598,10 +716,11 @@ def _owners(entity: Any, texts: Sequence[set], by_span: Dict[Span, List[int]]) -
 
 def _pred_cluster_items(pred: Dict[str, Any], clusters: Sequence[Any]):
     sets, texts = _pack(clusters)
-    by_key: Dict[Tuple[str, Tuple[str, ...], str], List[Tuple[Optional[Span], Optional[str], frozenset, set]]] = {}
+    groups: List[_TrigGroup] = []
     block = pred.get("event_extraction")
     if not isinstance(block, dict):
-        return by_key
+        return groups
+    order = 0
     for etype, mentions in block.items():
         if not isinstance(etype, str) or not etype.strip() or not isinstance(mentions, list):
             continue
@@ -609,9 +728,10 @@ def _pred_cluster_items(pred: Dict[str, Any], clusters: Sequence[Any]):
         for event in mentions:
             if not isinstance(event, dict):
                 continue
-            tkey = _trigger_key(event.get("triggers"))
-            if not tkey:
+            t_texts, t_spans = _trigger_parts(event.get("triggers"))
+            if not t_texts and not t_spans:
                 continue
+            by_role: Dict[str, List[Any]] = {}
             for arg in event.get("arguments") or []:
                 if not isinstance(arg, dict) or not isinstance(arg.get("role"), str):
                     continue
@@ -625,8 +745,11 @@ def _pred_cluster_items(pred: Dict[str, Any], clusters: Sequence[Any]):
                 surf = _surface(arg.get("entity"))
                 if span is None and surf is None:
                     continue
-                by_key.setdefault((et, tkey, role), []).append((span, surf, sets[index], texts[index]))
-    return by_key
+                by_role.setdefault(role, []).append((span, surf, sets[index], texts[index]))
+            for role, items in by_role.items():
+                groups.append(_TrigGroup(et, role, t_texts, t_spans, order, items))
+                order += 1
+    return groups
 
 
 def _cluster_key(arg: Any) -> Optional[Tuple[str, int]]:
@@ -700,7 +823,7 @@ def _copy_members(
     if not isinstance(cluster, list) or copy_mode == "none":
         return
     if copy_mode == "canonical":
-        if not source_surface or source_surface.casefold() not in PRONOUNS:
+        if not source_surface or not _is_pronoun(source_surface):
             return
         non_pronouns = [
             m for m in cluster
@@ -708,7 +831,7 @@ def _copy_members(
             and _span(m) is not None
             and isinstance(m.get("text"), str)
             and m["text"].strip()
-            and m["text"].strip().casefold() not in PRONOUNS
+            and not _is_pronoun(m["text"].strip())
         ]
         if not non_pronouns:
             return

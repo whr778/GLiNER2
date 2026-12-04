@@ -147,6 +147,25 @@ def _record_instances_to_events(
     return events
 
 
+def _record_results_to_event_block(record_results, event_owners) -> Dict[str, List[Dict[str, Any]]]:
+    """Record-head output as the event dict ``candidate_mentions`` reads.
+
+    Used to harvest predicted argument spans before the contextualized record
+    decode. Non-event record groups are left out.
+    """
+    owned = {spec.task_name: spec for spec in event_owners.values()}
+    block: Dict[str, List[Dict[str, Any]]] = {}
+    for name, instances in (record_results or {}).items():
+        owner = owned.get(name)
+        if owner is None or not instances:
+            continue
+        anchor = next((f.name for f in owner.fields if f.is_anchor), "trigger")
+        converted = _record_instances_to_events(instances, anchor)
+        if converted:
+            block[name] = converted
+    return block
+
+
 def _event_record_owners(batch, sample_index: int) -> Dict[int, Any]:
     """Compiled record specs for this sample's EVENT groups, keyed by task_index.
 
@@ -344,6 +363,29 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
             # overwrites, so a clash silently replaces multi-instance record output with
             # the single-instance mention output.
             event_owners = _event_record_owners(batch, i)
+            cluster_context = None
+            entities_done = False
+
+            def _decode_entity_block() -> None:
+                entity_results = self._decode_entities(
+                    i,
+                    core,
+                    specs,
+                    grouped_candidates[i] if grouped_candidates is not None else [],
+                    metadata_list[i],
+                    null_probs[i] if null_probs is not None else None,
+                    overlap_policy,
+                    offset,
+                    start_map,
+                    end_map,
+                    text,
+                    text_len,
+                    include_confidence,
+                    decode_spans,
+                )
+                if entity_results:
+                    sample["entities"] = [entity_results]
+
             if joint:
                 # The beam owns entities and relations; records come out of it via role
                 # edges, so running the record head over the SAME groups would double-emit.
@@ -365,16 +407,26 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
                 # output for those names only. Everything else the beam produced stands.
                 if event_owners:
                     owned = {spec.task_name: spec for spec in event_owners.values()}
+                    if self._inference_cluster_context_active():
+                        harvest = self._decode_records(
+                            batch, i, core, candidates, offset, start_map, end_map,
+                            text, text_len, include_confidence, decode_spans,
+                            threshold=threshold,
+                            metadata=metadata_list[i],
+                            overlap_policy=overlap_policy,
+                        )
+                        cluster_context = self._build_inference_cluster_context(
+                            i, core, candidates, offset, start_map, end_map,
+                            text, text_len, sample.get("entities"),
+                            _record_results_to_event_block(harvest, event_owners),
+                        )
                     record_results = self._decode_records(
                         batch, i, core, candidates, offset, start_map, end_map,
                         text, text_len, include_confidence, decode_spans,
                         threshold=threshold,
                         metadata=metadata_list[i],
                         overlap_policy=overlap_policy,
-                        cluster_context=self._build_inference_cluster_context(
-                            i, core, candidates, offset, start_map, end_map,
-                            text, text_len, sample.get("entities"),
-                        ),
+                        cluster_context=cluster_context,
                     )
                     for name, instances in record_results.items():
                         owner = owned.get(name)
@@ -390,19 +442,32 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
                 self._attach_in_engine_entity_coref(
                     sample, i, core, candidates, batch, offset, start_map, end_map,
                     text, text_len, threshold, metadata_list[i], include_confidence, include_spans,
+                    cluster_context=cluster_context,
                 )
                 return sample
 
+            if self._inference_cluster_context_active():
+                _decode_entity_block()
+                entities_done = True
+                harvest = self._decode_records(
+                    batch, i, core, candidates, offset, start_map, end_map,
+                    text, text_len, include_confidence, decode_spans,
+                    threshold=threshold,
+                    metadata=metadata_list[i],
+                    overlap_policy=overlap_policy,
+                )
+                cluster_context = self._build_inference_cluster_context(
+                    i, core, candidates, offset, start_map, end_map,
+                    text, text_len, sample.get("entities"),
+                    _record_results_to_event_block(harvest, event_owners),
+                )
             record_results = self._decode_records(
                 batch, i, core, candidates, offset, start_map, end_map,
                 text, text_len, include_confidence, decode_spans,
                 threshold=threshold,
                 metadata=metadata_list[i],
                 overlap_policy=overlap_policy,
-                cluster_context=self._build_inference_cluster_context(
-                    i, core, candidates, offset, start_map, end_map,
-                    text, text_len, None,
-                ),
+                cluster_context=cluster_context,
             )
             event_owned_names = {
                 spec.task_name: spec for spec in event_owners.values()
@@ -454,25 +519,8 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
             )
             sample.update(relation_results)
 
-            entity_results = self._decode_entities(
-                i,
-                core,
-                specs,
-                grouped_candidates[i] if grouped_candidates is not None else [],
-                metadata_list[i],
-                null_probs[i] if null_probs is not None else None,
-                overlap_policy,
-                offset,
-                start_map,
-                end_map,
-                text,
-                text_len,
-                include_confidence,
-                decode_spans,
-            )
-
-            if entity_results:
-                sample["entities"] = [entity_results]
+            if not entities_done:
+                _decode_entity_block()
 
             event_results = self._decode_events(
                 specs, i, grouped_candidates, null_probs, overlap_policy,
@@ -487,6 +535,7 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
             self._attach_in_engine_entity_coref(
                 sample, i, core, candidates, batch, offset, start_map, end_map,
                 text, text_len, threshold, metadata_list[i], include_confidence, include_spans,
+                cluster_context=cluster_context,
             )
 
             return sample
@@ -2465,8 +2514,13 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
         text: str,
         text_len: int,
         entities: Any,
+        events: Any = None,
     ) -> Optional[Dict[Tuple[int, int], torch.Tensor]]:
-        """Build predicted cluster context for ``RecordHead`` when ``cluster_ctx`` is active."""
+        """Build predicted cluster context for ``RecordHead`` when ``cluster_ctx`` is active.
+
+        ``entities`` and ``events`` are the decoded mentions. Passing neither leaves
+        only pronouns, which is not the mention set ``MentionLink`` trains on.
+        """
         if (
             self.record_decoder is None
             or getattr(self.record_decoder, "cluster_ctx", None) is None
@@ -2492,7 +2546,7 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
         mentions = candidate_mentions(
             text,
             entities,
-            None,
+            events,
             extra_spans=extra_spans,
             multilingual_pronouns=(cand_mode in ("multilingual", "proposer")),
         )
@@ -2508,6 +2562,16 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
             return None
         wm = coref.word_mentions(clusters, start_map, end_map, text_len)
         return build_cluster_context(doc_states, wm, offset) or None
+
+    def _inference_cluster_context_active(self) -> bool:
+        """Whether this decode should build MentionLink context for ``RecordHead``."""
+        if (
+            self.record_decoder is None
+            or getattr(self.record_decoder, "cluster_ctx", None) is None
+            or getattr(self, "mention_link", None) is None
+        ):
+            return False
+        return getattr(self.boundary_settings, "entity_coref_threshold", None) is not None
 
     def _attach_in_engine_entity_coref(
         self,
@@ -2525,6 +2589,7 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
         metadata: Optional[Dict[str, Any]],
         include_confidence: bool,
         include_spans: bool,
+        cluster_context: Optional[Dict[Tuple[int, int], torch.Tensor]] = None,
     ) -> None:
         """Cluster candidate mentions from ``core["text_states"]`` and attach to event arguments."""
         if not self._should_run_in_engine_entity_coref(metadata):
@@ -2633,9 +2698,15 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
             for _, spec in record_specs[sample_index].items():
                 if getattr(spec, "task_type", None) != "events":
                     continue
-                group = self.record_decoder.forward_group(
-                    spec, query_states_i, candidates, sample_index
-                )
+                if cluster_context:
+                    group = self.record_decoder.forward_group(
+                        spec, query_states_i, candidates, sample_index,
+                        cluster_context=cluster_context,
+                    )
+                else:
+                    group = self.record_decoder.forward_group(
+                        spec, query_states_i, candidates, sample_index
+                    )
                 obj_probs = torch.sigmoid(
                     group.object_logits / settings.record_temperature
                 ).cpu().tolist()

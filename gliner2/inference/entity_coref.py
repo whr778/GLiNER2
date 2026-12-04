@@ -28,6 +28,29 @@ AR_PRONOUNS = {"هو", "هي", "هم", "هن", "هما", "أنا", "نحن", "أ
 
 MULTILINGUAL_PRONOUNS = PRONOUNS | ZH_PRONOUNS | AR_PRONOUNS
 
+# Closed words in which 他/其/该 occur and are not pronouns. Measured on CMNEE and DuEE:
+# 其中, 其他/其它, 其余, 土耳其, 尤其, 应该. A CJK boundary would also drop real
+# pronouns in 他说 and 他表示, which have no space before the verb.
+_ZH_FALSE_FRIENDS = (
+    "其他", "其它", "其中", "其实", "其余", "其次", "及其", "与其",
+    "应该", "不该", "活该", "理该", "该当", "其一", "其后",
+    "土耳其", "尤其",
+)
+
+
+def _zh_false_friend_spans(text: str) -> list[tuple[int, int]]:
+    """Spans of words that contain a Chinese pronoun character and are not pronouns."""
+    found: list[tuple[int, int]] = []
+    for word in _ZH_FALSE_FRIENDS:
+        start = 0
+        while True:
+            at = text.find(word, start)
+            if at < 0:
+                break
+            found.append((at, at + len(word)))
+            start = at + len(word)
+    return found
+
 
 def _iter_event_argument_spans(events: dict[str, list] | None) -> list[tuple[int, int]]:
     if not isinstance(events, dict):
@@ -95,8 +118,11 @@ def candidate_mentions(
         if not any(a < m.end() and m.start() < b for a, b in taken):
             taken.append((m.start(), m.end()))
     if multilingual_pronouns:
+        blocked = _zh_false_friend_spans(text)
         zh_pat = "|".join(sorted(ZH_PRONOUNS, key=len, reverse=True))
         for m in re.finditer(zh_pat, text):
+            if any(a < m.end() and m.start() < b for a, b in blocked):
+                continue
             if not any(a < m.end() and m.start() < b for a, b in taken):
                 taken.append((m.start(), m.end()))
     return [{"text": text[s:e], "start": s, "end": e} for s, e in sorted(taken)]

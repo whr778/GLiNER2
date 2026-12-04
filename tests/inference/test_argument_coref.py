@@ -308,16 +308,120 @@ def test_dedupe_keeps_the_higher_score_and_pool_rescues_unfilled_role_cluster():
     assert "canonical_mention" not in c_args[0]
 
 
+def test_repeated_trigger_word_matches_spans_and_triggerless_args_are_ungraded():
+    """WikiEvents/CASIE/CMNEE reuse trigger words. Spans keep the events apart.
+
+    A prediction whose trigger span is the second event must not take the first
+    event's true positive. String-only triggers (RAMS, DuEE, WikiEvents dev)
+    align by span order. An event with no trigger is ungraded, not dropped.
+    """
+    from gliner2.inference.argument_coref import score_argument_cluster_identity
+
+    paul = _sp("Paul", 0)
+    mary = _sp("Mary", 20)
+    gold = {
+        "events": [
+            {"event_type": "Life.Die", "triggers": [_sp("killed", 10)],
+             "arguments": [{"role": "Victim", "entity": paul}]},
+            {"event_type": "Life.Die", "triggers": [_sp("killed", 40)],
+             "arguments": [{"role": "Victim", "entity": mary}]},
+        ],
+        "coref_clusters": [[paul, _sp("he", 8)], [mary, _sp("she", 30)]],
+    }
+    # Paul's cluster is attached to the second trigger. The first event is a miss.
+    swapped = {
+        "event_extraction": {"Life.Die": [
+            {"triggers": [_sp("killed", 40)], "arguments": [
+                {"role": "Victim", "entity": paul, "coref_cluster": 0},
+            ]},
+        ]},
+        "coref_clusters": gold["coref_clusters"],
+    }
+    swapped_score = score_argument_cluster_identity([gold], [swapped])
+    assert swapped_score["eval_argument_mention_cluster_tp"] == 0
+    assert swapped_score["eval_argument_mention_cluster_fn"] == 2
+
+    # Same span twice (CMNEE): occurrence order, not one overwritten bucket.
+    same = {
+        "events": [
+            {"event_type": "Attack", "triggers": [_sp("hit", 5)],
+             "arguments": [{"role": "Target", "entity": paul}]},
+            {"event_type": "Attack", "triggers": [_sp("hit", 5)],
+             "arguments": [{"role": "Target", "entity": mary}]},
+        ],
+        "coref_clusters": gold["coref_clusters"],
+    }
+    same_pred = {
+        "event_extraction": {"Attack": [
+            {"triggers": [_sp("hit", 5)], "arguments": [
+                {"role": "Target", "entity": paul, "coref_cluster": 0},
+            ]},
+            {"triggers": [_sp("hit", 5)], "arguments": [
+                {"role": "Target", "entity": mary, "coref_cluster": 1},
+            ]},
+        ]},
+        "coref_clusters": gold["coref_clusters"],
+    }
+    same_score = score_argument_cluster_identity([same], [same_pred])
+    assert same_score["eval_argument_mention_cluster_tp"] == 2
+
+    # String triggers, predictions listed late-span first, align by span start.
+    string_gold = {
+        "events": [
+            {"event_type": "Life.Die", "triggers": ["killed"],
+             "arguments": [{"role": "Victim", "entity": "Paul"}]},
+            {"event_type": "Life.Die", "triggers": ["killed"],
+             "arguments": [{"role": "Victim", "entity": "Mary"}]},
+        ],
+        "coref_clusters": gold["coref_clusters"],
+    }
+    reversed_preds = {
+        "event_extraction": {"Life.Die": [
+            {"triggers": [_sp("killed", 40)], "arguments": [
+                {"role": "Victim", "entity": "Mary", "coref_cluster": 1},
+            ]},
+            {"triggers": [_sp("killed", 10)], "arguments": [
+                {"role": "Victim", "entity": "Paul", "coref_cluster": 0},
+            ]},
+        ]},
+        "coref_clusters": gold["coref_clusters"],
+    }
+    ordered = score_argument_cluster_identity([string_gold], [reversed_preds])
+    assert ordered["eval_argument_mention_cluster_tp"] == 2
+
+    bare = {
+        "events": [{"event_type": "Life.Die", "triggers": [],
+                    "arguments": [{"role": "Victim", "entity": "Paul"}]}],
+        "coref_clusters": [[paul]],
+    }
+    bare_pred = {"event_extraction": {}, "coref_clusters": []}
+    bare_score = score_argument_cluster_identity([bare], [bare_pred])
+    assert bare_score["eval_argument_mention_cluster_ungraded"] == 1
+    assert "eval_argument_mention_cluster_strict_micro_f1" not in bare_score
+
+
 def test_multilingual_pronouns_and_proposer_candidate_pruning():
     from gliner2.inference.entity_coref import candidate_mentions, prune_unanchored_clusters
 
     zh_text = "王明离开了。他去了北京。"
     zh_cands = candidate_mentions(zh_text, multilingual_pronouns=True)
     assert any(c["text"] == "他" for c in zh_cands)
+    # Real pronoun before a verb, and the false friends measured on CMNEE/DuEE.
+    said = candidate_mentions("王明说他离开了", multilingual_pronouns=True)
+    assert any(c["text"] == "他" for c in said)
+    friends = candidate_mentions("其他国家应该帮助土耳其，尤其是其中的人。", multilingual_pronouns=True)
+    assert [c["text"] for c in friends] == []
+    assert any(c["text"] == "他们" for c in candidate_mentions("他们离开", multilingual_pronouns=True))
 
     ar_text = "غادر علي. هو ذهب."
     ar_cands = candidate_mentions(ar_text, multilingual_pronouns=True)
     assert any(c["text"] == "هو" for c in ar_cands)
+    # الهيئة contains هو. The word boundary keeps it out (Wojood).
+    assert candidate_mentions("الهيئة الدولية", multilingual_pronouns=True) == []
+
+    from gliner2.inference.argument_coref import _canonical_mention
+    assert _canonical_mention([{"text": "他", "start": 0, "end": 1}, {"text": "王明", "start": 2, "end": 4}])[1] == "王明"
+    assert _canonical_mention([{"text": "هو", "start": 0, "end": 2}, {"text": "علي", "start": 3, "end": 6}])[1] == "علي"
 
     en_text = "The suspect fled. The gunman escaped."
     extra = [(0, 11), (18, 28)]
@@ -331,6 +435,65 @@ def test_multilingual_pronouns_and_proposer_candidate_pruning():
     pruned = prune_unanchored_clusters(clusters, anchor_spans=[(0, 11)])
     assert len(pruned) == 1
     assert pruned[0][0]["text"] == "The suspect"
+
+
+def test_inference_cluster_context_sees_entities_arguments_and_rescores_with_it():
+    """Greedy decode used to build cluster context from pronouns only, and the
+    dedupe rescore called ``forward_group`` without that context."""
+    import dataclasses
+    import torch
+    from tests.inference.test_in_engine_entity_coref import _build_tiny_records_model
+
+    model = _build_tiny_records_model()
+    model.enable_mention_link()
+    model.record_decoder.enable_cluster_context()
+    with torch.no_grad():
+        model.mention_link.w.weight.zero_()
+        model.mention_link.w.bias.fill_(5.0)
+    model.boundary_settings = dataclasses.replace(
+        model.boundary_settings,
+        entity_coref_threshold=0.0,
+        event_records=True,
+        record_argument_coref_copy="none",
+        record_argument_coref_boost=0.0,
+        record_argument_coref_emit="best",
+        record_argument_coref_pool="off",
+    )
+    sentinel = {(-1, -1): torch.zeros(model.record_decoder.hidden_size)}
+    seen = []
+    calls = []
+    orig_build = model._build_inference_cluster_context
+    orig_forward = model.record_decoder.forward_group
+
+    def build(*args, **kwargs):
+        entities = args[8] if len(args) > 8 else kwargs.get("entities")
+        events = args[9] if len(args) > 9 else kwargs.get("events")
+        seen.append((entities, events))
+        return sentinel
+
+    def forward(*args, **kwargs):
+        calls.append(kwargs.get("cluster_context", None))
+        return orig_forward(*args, **kwargs)
+
+    model._build_inference_cluster_context = build
+    model.record_decoder.forward_group = forward
+    text = "Alice met Bob. She left."
+    schema = {"entities": ["Person"], "events": {"Leave": ["Person"]}}
+    model.batch_extract([text], [schema], threshold=0.01, include_spans=True)[0]
+
+    assert seen, "cluster context was not built"
+    entities, events = seen[0]
+    assert isinstance(entities, list) and entities and "Person" in entities[0]
+    assert any(span["text"] == "Alice" for span in entities[0]["Person"])
+    assert isinstance(events, dict) and events
+    assert any(
+        arg["entity"]["text"] == "Alice"
+        for evs in events.values() for ev in evs for arg in ev.get("arguments", [])
+        if isinstance(arg.get("entity"), dict)
+    )
+    assert calls[-1] is sentinel
+    model._build_inference_cluster_context = orig_build
+    model.record_decoder.forward_group = orig_forward
 
 
 def test_end_to_end_engine_argument_coref_modes_and_span_confidence_flags():
