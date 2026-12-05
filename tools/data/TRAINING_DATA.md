@@ -197,7 +197,7 @@ Push with [`push_corpus_hf.py`](push_corpus_hf.py) for split files and
 | `data/scierc.*.jsonl` | test/train/val | [`whr778/gliner2-corpora-archive`](https://huggingface.co/datasets/whr778/gliner2-corpora-archive) | archive only | [census](docs/scierc.md) |
 | `data/sentence_rex.*.jsonl` | single/test/train/val | [`whr778/sentence_rex`](https://huggingface.co/datasets/whr778/sentence_rex) | registry `hf_jsonl` | [census](docs/sentence_rex.md) |
 | `data/stockmark_jpn.*.jsonl` | test/train/val | [`whr778/gliner2-corpora-archive`](https://huggingface.co/datasets/whr778/gliner2-corpora-archive) | archive only | [census](docs/stockmark_jpn.md) |
-| `data/thainer_v2_2.*.jsonl` | test/train/val | `whr778/thainer_v2_2` (not uploaded) | registry `hf_jsonl` | |
+| `data/thainer_v2_2.*.jsonl` | test/train/val | [`whr778/thainer_v2_2`](https://huggingface.co/datasets/whr778/thainer_v2_2) | registry `hf_jsonl` | |
 | `data/synthetic_haiku45_5k.*.jsonl` | test/train/val | [`whr778/synthetic_haiku45_5k`](https://huggingface.co/datasets/whr778/synthetic_haiku45_5k) | registry `hf_jsonl` | [census](docs/synthetic_haiku45_5k.md) |
 | `data/synthetic_haiku45_5k_coerced.*.jsonl` | test/train/val | [`whr778/synthetic_haiku45_5k-coerced`](https://huggingface.co/datasets/whr778/synthetic_haiku45_5k-coerced) | registry `hf_jsonl` | [census](docs/synthetic_haiku45_5k_coerced.md) |
 | `data/synthetic_sonnet5_1k.*.jsonl` | test/train/val | [`whr778/synthetic_sonnet5_1k`](https://huggingface.co/datasets/whr778/synthetic_sonnet5_1k) | registry `hf_jsonl` | [census](docs/synthetic_sonnet5_1k.md) |
@@ -892,7 +892,7 @@ span-edge hit rate is 0.4953 (5,514 / 11,132); `segmented:th` is 0.9757
 (10,861 / 11,132) and drops 0. `labels/unified-full-v4.yaml` yields Person,
 Organization, Location, Date, Time, Money, Facility, URL, Percent, Phone, Email,
 LEN, AGO, Law, ZIP, Temperature. LEN, AGO, and ZIP stay those spellings. The
-registry fetch target is `whr778/thainer_v2_2`; that mirror is not uploaded.
+registry fetch target is the private mirror [`whr778/thainer_v2_2`](https://huggingface.co/datasets/whr778/thainer_v2_2).
 *Stats: 16 entity types; 11,132 mentions over 3,627 train records.*
 
 ### MasakhaNER 2.0 — `masakhane/masakhaner2`
