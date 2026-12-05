@@ -907,6 +907,17 @@ def _schema_from_gold(output: Dict) -> Dict:
 # Gold / prediction extraction
 # ---------------------------------------------------------------------------
 
+def _entity_surface(item) -> Optional[str]:
+    """Surface string of a gold or predicted entity.
+
+    Gold corpora store either a bare string or ``{text, start, end}``. The
+    decoder emits the dict form. A dict with no text is not an entity.
+    """
+    if isinstance(item, dict):
+        item = item.get("text")
+    return item.strip() if isinstance(item, str) and item.strip() else None
+
+
 def _gold_entity_set(output: Dict) -> Set[Tuple[str, str]]:
     out: Set[Tuple[str, str]] = set()
     ents = output.get("entities") or {}
@@ -916,8 +927,9 @@ def _gold_entity_set(output: Dict) -> Set[Tuple[str, str]]:
         if not isinstance(label, str) or not isinstance(surfaces, list):
             continue
         for s in surfaces:
-            if isinstance(s, str) and s.strip():
-                out.add((label, s.strip()))
+            text = _entity_surface(s)
+            if text:
+                out.add((label, text))
     return out
 
 
@@ -930,13 +942,9 @@ def _pred_entity_set(pred: Dict) -> Set[Tuple[str, str]]:
         if not isinstance(label, str) or not isinstance(items, list):
             continue
         for item in items:
-            text = None
-            if isinstance(item, str):
-                text = item
-            elif isinstance(item, dict):
-                text = item.get("text")
-            if isinstance(text, str) and text.strip():
-                out.add((label, text.strip()))
+            text = _entity_surface(item)
+            if text:
+                out.add((label, text))
     return out
 
 

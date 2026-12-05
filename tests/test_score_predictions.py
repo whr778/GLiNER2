@@ -76,6 +76,49 @@ def test_card_is_the_metrics_without_model_card_prose():
     assert "| event_argument (strict -> relaxed) |" in table and "| Arg-C (OneIE) |" in table
 
 
+def test_per_head_is_bound_without_a_threshold_sweep():
+    """A run with no threshold sweep still names per_head.
+
+    The Thai NER arm wrote the blind test, then died in the model-card call
+    with UnboundLocalError because per_head is only assigned inside the sweep.
+    """
+    import ast
+    tree = ast.parse(Path(__file__).resolve().parents[1].joinpath("tools/train/train.py").read_text())
+    main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
+
+    def is_sweep(node):
+        test = getattr(node, "test", None)
+        values = getattr(test, "values", ())
+        return any(isinstance(v, ast.Name) and v.id == "threshold_sweep_cfg" for v in values)
+
+    idx = next(i for i, n in enumerate(main.body) if isinstance(n, ast.If) and is_sweep(n))
+    prior = main.body[:idx]
+    assert any(
+        isinstance(n, ast.AnnAssign)
+        and getattr(n.target, "id", None) == "per_head"
+        and isinstance(n.value, ast.Constant)
+        and n.value.value is None
+        for n in prior
+    )
+
+
+def test_gold_span_dicts_are_counted():
+    """Gold ``{text, start, end}`` must score. Dropping those dicts made Thai NER
+    report entity strict micro-F1 0.0000 with support 0 and thousands of FPs."""
+    span = {"text": "ทักษิณ ชินวัตร", "start": 0, "end": 14}
+    gold = {"entities": {"Person": [span]}}
+    hit = {"entities": {"Person": [{"text": "ทักษิณ ชินวัตร", "start": 0, "end": 14, "confidence": 0.9}]}}
+    miss = {"entities": {"Person": [{"text": "อื่น", "start": 1, "end": 2}]}}
+    matched = score_predictions([gold], [hit], report=False)
+    missed = score_predictions([gold], [miss], report=False)
+    assert matched["eval_entity_strict_support"] == 1
+    assert matched["eval_entity_strict_micro_f1"] == 1.0
+    assert matched["eval_entity_error_FP"] == 0
+    assert missed["eval_entity_strict_support"] == 1
+    assert missed["eval_entity_error_FN"] == 1
+    assert missed["eval_entity_strict_micro_f1"] == 0.0
+
+
 def test_span_and_confidence_output_scores_like_plain_output():
     """infer.py --include-spans --include-confidence wraps argument entities as {"text", ...} and
     classification answers as {"label", "confidence"}: Arg-I/Arg-C read 0.000 and every answer

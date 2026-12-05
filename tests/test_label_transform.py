@@ -45,6 +45,24 @@ def test_map_without_rollup_uses_full_label():
     assert fn("ORG.Government") == "ORG.Government"
 
 
+def test_span_dicts_survive_the_label_transform():
+    """A styled label map still runs on span records.
+
+    Thai NER stores each entity as ``{text, start, end}``. Dedup used to put
+    that dict in a set and raise ``TypeError: unhashable type: 'dict'`` before
+    training started.
+    """
+    fns = train._category_fns({"style": {"name": "title_snake"}})
+    span = {"text": "ทักษิณ ชินวัตร", "start": 0, "end": 14}
+    other = {"text": "อื่น", "start": 1, "end": 2}
+    rec = {
+        "input": "ทักษิณ ชินวัตร",
+        "output": {"entities": {"PERSON": [span, dict(span), other]}},
+    }
+    out = train.transform_record(rec, fns)
+    assert out["output"]["entities"] == {"Person": [span, other]}
+
+
 def test_entities_merge_no_surfaces_lost():
     """Two children of one parent must merge, not overwrite."""
     fn = train._label_fn(rollup=True, separator=".", mapping={})

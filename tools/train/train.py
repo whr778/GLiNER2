@@ -411,12 +411,17 @@ def _label_fn(rollup: bool, separator: str, mapping: Dict[str, str], style=None)
 
 
 def _dedup(seq: List) -> List:
-    """Order-preserving dedup."""
+    """Order-preserving dedup.
+
+    Gold values are surface strings or ``{text, start, end}`` dicts. A dict
+    is not hashable, so it is keyed by its items.
+    """
     out, seen = [], set()
     for x in seq:
-        if x not in seen:
+        key = tuple(sorted(x.items())) if isinstance(x, dict) else x
+        if key not in seen:
             out.append(x)
-            seen.add(x)
+            seen.add(key)
     return out
 
 
@@ -2728,6 +2733,9 @@ def main(config_path: str) -> None:
     cal_min_logit_cfg = ev.get("calibrate_min_field_pair_logit")
     gold_cal: Optional[Dict[str, Any]] = None
     ms_cal: Optional[Dict[str, Any]] = None
+    # Assigned only inside the sweep. The model card reads it either way, and a
+    # run with no threshold_sweep died here after the blind test was already written.
+    per_head: Optional[Dict[str, float]] = None
     if threshold_sweep_cfg and not eval_data:
         print("\n[threshold sweep] No val data; skipping, keeping threshold="
               f"{eval_thr}.")
