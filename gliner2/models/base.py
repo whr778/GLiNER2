@@ -1000,7 +1000,9 @@ class BaseExtractorModel(PreTrainedModel):
         ZWNJ. Merging Chinese, Japanese, or Korean characters into words is a
         different training contract: name those languages explicitly. Changing
         a pretrained model's word boundaries can affect quality unless training
-        used the same splitter.
+        used the same splitter. A string spec is stored on the config and
+        reloaded with the checkpoint. A checkpoint that never set one has no
+        field and reloads as whitespace.
         """
         from gliner2.processing.word_splitter import resolve_word_splitter
 
@@ -1010,4 +1012,8 @@ class BaseExtractorModel(PreTrainedModel):
                 f"{type(self).__name__} has no processor to attach a word splitter to"
             )
         processor.word_splitter = resolve_word_splitter(word_splitter)
+        # A string spec survives save_pretrained. A callable is runtime-only.
+        # Checkpoints that never set a spec have no field and reload as whitespace.
+        if isinstance(word_splitter, str):
+            self.config.word_splitter = word_splitter
         return self

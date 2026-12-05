@@ -1289,9 +1289,12 @@ def _build_model(model_cfg: Dict):
     silently training the wrong architecture.
 
     On the ``pretrained`` path, ``map_location`` / ``quantize`` / ``compile`` go
-    to ``from_pretrained``; any remaining keys (e.g. ``struct_loss``) override
-    the loaded ``model.config`` -- use only loss-related overrides, not
-    structural ones like ``max_width`` that are baked into the saved weights.
+    to ``from_pretrained``. ``word_splitter``, when the yaml sets it, is applied
+    to the processor and stored on the config so eval reload uses the same
+    splitter. A checkpoint with no stored field stays whitespace. Any remaining
+    keys (e.g. ``struct_loss``) override the loaded ``model.config`` -- use only
+    loss-related overrides, not structural ones like ``max_width`` that are
+    baked into the saved weights.
     """
     model_cfg = dict(model_cfg)
     architecture = model_cfg.pop("architecture", None)
@@ -1307,6 +1310,10 @@ def _build_model(model_cfg: Dict):
             setattr(model.config, key, value)
             if key == "strip_bare_space_subword" and hasattr(model, "processor"):
                 model.processor.strip_bare_space_subword = bool(value)
+        if "word_splitter" in model_cfg and hasattr(model, "set_word_splitter"):
+            # setattr lands after the processor is built, so the yaml spec
+            # would sit on config and never cut a token. Apply it here.
+            model.set_word_splitter(model_cfg["word_splitter"])
         if "boundary_head" in model_cfg:
             _apply_boundary_head_overrides(model, model_cfg["boundary_head"])
         return model

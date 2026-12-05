@@ -36,6 +36,7 @@ from transformers import AutoConfig, AutoTokenizer
 # boundary architectures share one validated config.
 from gliner2.configuration import ExtractorConfig
 from gliner2.models.base import BaseExtractorModel, load_extractor_tokenizer, resolve_device
+from gliner2.processing.word_splitter import configured_word_splitter
 from gliner2.models.loading import (
     apply_post_load_options,
     checkpoint_file,
@@ -84,7 +85,9 @@ class SpanExtractorModel(BaseExtractorModel):
         self.config = config
         self.max_width = config.max_width
 
-        # Initialize processor
+        # Initialize processor. An omitted argument reads the spec stored on
+        # the checkpoint; a config with no field stays whitespace.
+        word_splitter = configured_word_splitter(config, word_splitter)
         strip_bare = bool(getattr(config, "strip_bare_space_subword", False))
         if tokenizer is not None:
             self.processor = SchemaTransformer(
@@ -900,8 +903,9 @@ class SpanExtractorModel(BaseExtractorModel):
                 are omitted, defer to the ``USE_FLASHDEBERTA`` environment
                 variable.
             word_splitter: Built-in splitter name (``"whitespace"`` default,
-                or ``"char"``) or a custom callable. Runtime-only; saved
-                checkpoints reload with the default unless supplied again.
+                ``"char"``, ``"segmented"``, or ``"segmented:th"``) or a
+                custom callable. When omitted, a spec stored on the checkpoint
+                is used. A checkpoint with no field reloads as whitespace.
             **kwargs: Additional keyword arguments.
 
         To use a LoRA adapter:
@@ -928,6 +932,7 @@ class SpanExtractorModel(BaseExtractorModel):
         if config is None:
             config_path = checkpoint_file(repo_or_dir, "config.json", hub_kwargs)
             config = cls.config_class.from_pretrained(config_path)
+        word_splitter = configured_word_splitter(config, word_splitter)
 
         encoder_config_path = checkpoint_file(
             repo_or_dir, "encoder_config/config.json", hub_kwargs

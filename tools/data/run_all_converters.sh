@@ -116,6 +116,10 @@ run_step masakhanews         uv run python tools/data/convert_masakhanews.py --o
 run_step klue_ner            uv run python tools/data/convert_klue.py --task ner --out data/klue_ner.jsonl
 run_step klue_re             uv run python tools/data/convert_klue.py --task re  --out data/klue_re.jsonl
 
+# Thai NER v2.2. Public parquet (no request form), already newmm-tokenized.
+# CC-BY-3.0. Official train/validation/test.
+run_step thainer_v2_2        uv run python tools/data/convert_thainer.py --out data/thainer_v2_2.jsonl
+
 # BioRED (biomedical NER + RE) from the NCBI release (~2 MB zip).
 run_step biored              uv run python tools/data/convert_biored.py --out data/biored.jsonl
 # SciERC (scientific NER + RE) from the AI2 release. NB: the default download is

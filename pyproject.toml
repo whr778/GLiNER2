@@ -107,6 +107,9 @@ segment = [
     # rewritten below to fasttext-numpy2, the numpy-2 fork lumi-language-id-2
     # already uses. That fork provides `import fasttext`.
     "pyidaungsu==0.1.4",
+    # Thai dictionary segmentation for word_splitter "segmented:th".
+    # Lazy-imported by SegmentingSplitter. Not a base dependency.
+    "pythainlp>=5.1",
 ]
 local = [
     "torch",

@@ -574,6 +574,18 @@ def _segmenting_from_spec(spec: str) -> SegmentingSplitter:
     return SegmentingSplitter(languages=names)
 
 
+def configured_word_splitter(config: Any, explicit: Optional[WordSplitterSpec] = None):
+    """Splitter spec a constructor should use.
+
+    An explicit load option wins. Otherwise the spec stored on the checkpoint
+    is used. A checkpoint with no ``word_splitter`` field returns ``None``,
+    which :func:`resolve_word_splitter` reads as whitespace.
+    """
+    if explicit is not None:
+        return explicit
+    return getattr(config, "word_splitter", None)
+
+
 def resolve_word_splitter(
     word_splitter: Optional[WordSplitterSpec] = None,
 ) -> WordSplitter:

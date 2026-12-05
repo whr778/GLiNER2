@@ -150,7 +150,7 @@ from gliner2.processor import CharLevelSplitter
 model.set_word_splitter(CharLevelSplitter())
 ```
 
-Changing a pretrained model's word boundaries can affect quality unless the model was trained with the same splitter. The choice is runtime-only: saved checkpoints reload with `"whitespace"` unless you pass `word_splitter` again.
+Changing a pretrained model's word boundaries can affect quality unless the model was trained with the same splitter. A checkpoint stores `word_splitter` only when a run set one. A checkpoint with no field reloads with `"whitespace"`.
 
 ### Events
 

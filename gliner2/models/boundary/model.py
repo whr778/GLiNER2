@@ -36,6 +36,7 @@ from gliner2.models.base import (
     EncodedBatch,
     load_extractor_tokenizer,
 )
+from gliner2.processing.word_splitter import configured_word_splitter
 from gliner2.models.loading import (
     apply_post_load_options,
     checkpoint_file,
@@ -1661,6 +1662,7 @@ class BoundaryExtractorModel(BaseExtractorModel):
         self.config = config
 
         from gliner2.processor import SchemaTransformer
+        word_splitter = configured_word_splitter(config, word_splitter)
         strip_bare = bool(getattr(config, "strip_bare_space_subword", False))
         if tokenizer is not None:
             self.processor = SchemaTransformer(
@@ -3001,6 +3003,7 @@ class BoundaryExtractorModel(BaseExtractorModel):
             config = cls.config_class.from_pretrained(
                 checkpoint_file(repo_or_dir, "config.json", hub_kwargs)
             )
+        word_splitter = configured_word_splitter(config, word_splitter)
         encoder_config = AutoConfig.from_pretrained(
             checkpoint_file(
                 repo_or_dir, "encoder_config/config.json", hub_kwargs

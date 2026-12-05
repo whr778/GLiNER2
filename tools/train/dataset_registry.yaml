@@ -285,6 +285,15 @@ datasets:
     hf_jsonl: whr778/gliner2-corpora-archive
     language: [ko]
     description: "Korean NER; 6 entity types (PS, LC, OG, DT, TI, QT) converted from char-level BIO tags."
+  thainer_v2_2:
+    name: Thai NER v2.2
+    tasks: NER (Thai, 16 types)
+    license: cc-by-3.0
+    hf_id: pythainlp/thainer-corpus-v2.2
+    source_url: https://doi.org/10.5281/zenodo.10795907
+    hf_jsonl: whr778/thainer_v2_2
+    language: [th]
+    description: "Thai news NER, already newmm-tokenized. 16 types. Official train/validation/test. CC-BY-3.0."
   # --- Relation extraction ---
   sentence_rex:
     name: sentence_rex

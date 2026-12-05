@@ -197,6 +197,7 @@ Push with [`push_corpus_hf.py`](push_corpus_hf.py) for split files and
 | `data/scierc.*.jsonl` | test/train/val | [`whr778/gliner2-corpora-archive`](https://huggingface.co/datasets/whr778/gliner2-corpora-archive) | archive only | [census](docs/scierc.md) |
 | `data/sentence_rex.*.jsonl` | single/test/train/val | [`whr778/sentence_rex`](https://huggingface.co/datasets/whr778/sentence_rex) | registry `hf_jsonl` | [census](docs/sentence_rex.md) |
 | `data/stockmark_jpn.*.jsonl` | test/train/val | [`whr778/gliner2-corpora-archive`](https://huggingface.co/datasets/whr778/gliner2-corpora-archive) | archive only | [census](docs/stockmark_jpn.md) |
+| `data/thainer_v2_2.*.jsonl` | test/train/val | `whr778/thainer_v2_2` (not uploaded) | registry `hf_jsonl` | |
 | `data/synthetic_haiku45_5k.*.jsonl` | test/train/val | [`whr778/synthetic_haiku45_5k`](https://huggingface.co/datasets/whr778/synthetic_haiku45_5k) | registry `hf_jsonl` | [census](docs/synthetic_haiku45_5k.md) |
 | `data/synthetic_haiku45_5k_coerced.*.jsonl` | test/train/val | [`whr778/synthetic_haiku45_5k-coerced`](https://huggingface.co/datasets/whr778/synthetic_haiku45_5k-coerced) | registry `hf_jsonl` | [census](docs/synthetic_haiku45_5k_coerced.md) |
 | `data/synthetic_sonnet5_1k.*.jsonl` | test/train/val | [`whr778/synthetic_sonnet5_1k`](https://huggingface.co/datasets/whr778/synthetic_sonnet5_1k) | registry `hf_jsonl` | [census](docs/synthetic_sonnet5_1k.md) |
@@ -658,6 +659,7 @@ professorbob_re's `no relation` (37% of its gold), dropped in `labels/unified-fu
 | stockmark-jpn | NER (Japanese, 8 types) | 3,900 | 486 | 473 | cc-by-sa-3.0 | [HF](https://huggingface.co/datasets/stockmark/ner-wikipedia-dataset) | [census](docs/stockmark_jpn.md) |
 | FiNER-ORD | NER (financial, PER/LOC/ORG) | 1,427 | 184 | 171 | **cc-by-nc-4.0** | [HF](https://huggingface.co/datasets/gtfintechlab/finer-ord) | [census](docs/finer_ord.md) |
 | KLUE-NER | NER (Korean, 6 types) | 16,782 | 2,116 | 2,104 | cc-by-sa-4.0 | [GitHub](https://github.com/KLUE-benchmark/KLUE) | [census](docs/klue_ner.md) |
+| Thai NER v2.2 | NER (Thai, 16 types) | 3,627 | 1,223 | 1,251 | cc-by-3.0 | [HF](https://huggingface.co/datasets/pythainlp/thainer-corpus-v2.2) | |
 | MasakhaNER 2.0 | NER (20 African langs, 4 types) | 67,865 | 9,951 | 20,511 | afl-3.0 | [HF](https://huggingface.co/datasets/masakhane/masakhaner2) | [census](docs/masakhaner.md) |
 | WikiANN (PAN-X) | NER (176 langs) | _streamed_§ | _streamed_§ | _streamed_§ | see card | [HF](https://huggingface.co/datasets/unimelb-nlp/wikiann) | |
 | **NER (biomedical — MTL-Bioinformatics-2016)** | | | | | | | |
@@ -876,6 +878,22 @@ Korean NER read from the canonical [KLUE GitHub](https://github.com/KLUE-benchma
 release (the HF loader is broken). Char-level BIO; text is the concatenated chars,
 6 entity types (PS, LC, OG, DT, TI, QT).
 *Stats: 6 entity types, avg 1.7 types/record; ~39.8k mentions over 16.8k train sentences.*
+
+### Thai NER v2.2 — `pythainlp/thainer-corpus-v2.2`
+Thai news NER, CC-BY-3.0 ([Zenodo](https://doi.org/10.5281/zenodo.10795907)). Already
+newmm-tokenized: the space is its own word, and the text is `"".join(words)`. BIO
+spans are `{text, start, end}` into the NFKC-cleaned input. Official
+train/validation/test are kept. Parquet rows are 4,379 / 1,475 / 1,472 (the card
+prose says 3,938 / 1,313 / 1,313). Empty-entity rows and texts shared with a
+held-out split are dropped, so the written splits are 3,627 / 1,223 / 1,251 and
+no input is shared. `tools/train/config/ner/thainer-v2.2-eb23a.yaml` sets
+`model.word_splitter: segmented:th`. On the converted train the whitespace
+span-edge hit rate is 0.4953 (5,514 / 11,132); `segmented:th` is 0.9757
+(10,861 / 11,132) and drops 0. `labels/unified-full-v4.yaml` yields Person,
+Organization, Location, Date, Time, Money, Facility, URL, Percent, Phone, Email,
+LEN, AGO, Law, ZIP, Temperature. LEN, AGO, and ZIP stay those spellings. The
+registry fetch target is `whr778/thainer_v2_2`; that mirror is not uploaded.
+*Stats: 16 entity types; 11,132 mentions over 3,627 train records.*
 
 ### MasakhaNER 2.0 — `masakhane/masakhaner2`
 Human-annotated NER over **20 African languages** (Adelani et al., EMNLP 2022),

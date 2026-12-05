@@ -23,6 +23,7 @@ All corpora listed in `TRAINING_DATA.md` can be used for **internal / non-commer
 - `paraloq_json` (`json_data_extraction`) — `Apache-2.0` ([`paraloq/json_data_extraction`](https://huggingface.co/datasets/paraloq/json_data_extraction))
 - `gap_coref` (`GAP`) — `Apache-2.0` ([`coref-data/gap_raw`](https://huggingface.co/datasets/coref-data/gap_raw))
 - `kaznerd` (`KazNERD`) — `cc-by-4.0` ([`yeshpanovrustem/kaznerd`](https://huggingface.co/datasets/yeshpanovrustem/kaznerd))
+- `thainer_v2_2` (`Thai NER v2.2`) — `cc-by-3.0` ([`pythainlp/thainer-corpus-v2.2`](https://huggingface.co/datasets/pythainlp/thainer-corpus-v2.2); [Zenodo](https://doi.org/10.5281/zenodo.10795907))
 - `docfee` (`DocFEE`) — `cc-by-4.0` ([`tongzhou21/DocFEE`](https://github.com/tongzhou21/DocFEE))
 - `mendeley_ed` / `mendeley_ner` (`Mendeley-ED`) — `cc-by-4.0` ([Mendeley `7d54rvzxkr`](https://doi.org/10.17632/7d54rvzxkr.1))
 - `litbank_coref` (`LitBank` via CorefUD 1.2) — `CC-BY-4.0`
