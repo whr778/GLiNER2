@@ -92,7 +92,7 @@ def collect(group, records, k_false, gate, out) -> None:
             continue
         owners = defaultdict(set)
         for inst, rec in gold.items():
-            cols, _ = R._field_target_cols(fs, rec, spans[f])
+            cols, _, _ = R._field_target_cols(fs, rec, spans[f])
             for c in cols:
                 if 0 <= c - 1 < full.shape[1]:
                     owners[c - 1].add(inst)

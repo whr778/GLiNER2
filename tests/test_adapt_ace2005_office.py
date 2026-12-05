@@ -259,8 +259,8 @@ def test_unaligned_event_argument_is_unresolved_not_absent():
     assert target_t.values == () and target_t.has_unaligned is True
     assert place_t.values == () and place_t.has_unaligned is False
 
-    t_cols, _ = _field_target_cols(target_fspec, rec0, {})
-    p_cols, _ = _field_target_cols(place_fspec, rec0, {})
+    t_cols, _, _ = _field_target_cols(target_fspec, rec0, {})
+    p_cols, _, _ = _field_target_cols(place_fspec, rec0, {})
     assert _gold_spans_unresolved(rec0, target_fspec, t_cols) is True
     assert _gold_spans_unresolved(rec0, place_fspec, p_cols) is False
     mask = _annotated_field_mask([rec0], spec.fields, torch.device("cpu"))

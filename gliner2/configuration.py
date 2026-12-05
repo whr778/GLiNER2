@@ -269,9 +269,10 @@ class BoundaryHeadSettings:
     negative_query_ratio: float = 0.5
     max_negative_queries_per_batch: int = 64
     pair_query_mask_in_global: bool = False
-    # Split candidate_pair_loss into positive mean + hard-negative mean so positive
-    # span gradients are not diluted by the negative pool size.
-    pair_split_reduction: bool = False
+    # Split candidate_pair_loss into a positive mean plus a negative mean so a
+    # missed gold span is not diluted by the negative pool. On by default
+    # (upstream 2.2.0). Set false to restore the single combined mean.
+    pair_split_reduction: bool = True
     # Weight on the (label-count-normalized) classification BCE when combined
     # with the boundary losses.
     classification_loss_weight: float = 1.0

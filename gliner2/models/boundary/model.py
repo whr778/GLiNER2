@@ -1123,7 +1123,7 @@ class BoundaryHead(nn.Module):
             query_weights=query_weights,
             pos_weight=query_pos_weights,
             capture=captures.setdefault("pair", {}) if want_task_losses else None,
-            split_positive_negative=getattr(self.settings, "pair_split_reduction", False),
+            split_positive_negative=self.settings.pair_split_reduction,
         )
         # soft-IoU deliberately gets NO pos_weight: its targets are fractional
         # overlaps, not 0/1, so "the positive term" is not a defined thing to scale.
@@ -2766,7 +2766,11 @@ class BoundaryExtractorModel(BaseExtractorModel):
             gold_indicator &= dense.field_membership.unsqueeze(2)
             try:
                 losses = compute_dense_batch_loss(
-                    dense, gold_indicator, record_mask, packed_mask.any(-1)
+                    dense,
+                    gold_indicator,
+                    record_mask,
+                    has_gold=packed_mask.any(-1),
+                    split_positive_negative=self.boundary_settings.pair_split_reduction,
                 )
             except TargetCapacityError:
                 return {

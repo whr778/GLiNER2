@@ -155,7 +155,7 @@ def collect(group, records, parts, k_false, stats) -> None:
             stats["var_across_triggers"].append(float(P.var(dim=0).mean()))       # per candidate, across instances
             stats["var_across_candidates"].append(float((P.mean(0) + Rr).var()))  # column means across candidates
         for inst, rec in gold_insts.items():
-            cols, _ = R._field_target_cols(fs, rec, spans[f])
+            cols, _, _ = R._field_target_cols(fs, rec, spans[f])
             gold_j = sorted({c - 1 for c in cols if 0 <= c - 1 < P.shape[1]})
             if not gold_j:
                 continue

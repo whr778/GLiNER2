@@ -112,11 +112,12 @@ class TrainingConfig:
     gradient_accumulation_steps: int = 1
     encoder_lr: float = 1e-5
     task_lr: float = 5e-4
-    # False (upstream's rule): every parameter whose NAME contains "encoder" gets encoder_lr -- which also catches
-    # the HEAD's boundary_head.boundary_encoder and boundary_head.candidate_encoder (660,736 randomly initialised
-    # params in eb22c; they moved 0.085/0.095 relative over 3.5k-30k steps vs 0.94-6.0 for the rest of the head,
-    # 2026-10-22). True: only the BACKBONE (`encoder.*`) gets encoder_lr; the head encoders get task_lr.
-    encoder_lr_backbone_only: bool = False
+    # True: only the backbone (`encoder.*`) gets encoder_lr. Head encoders
+    # (`boundary_encoder`, `candidate_encoder`) train at task_lr. That is the
+    # upstream 2.2.0 grouping. False restores the old rule that any parameter
+    # whose name contains "encoder" gets encoder_lr, which also caught those
+    # head encoders.
+    encoder_lr_backbone_only: bool = True
     weight_decay: float = 0.01
     adam_beta1: float = 0.9
     adam_beta2: float = 0.999

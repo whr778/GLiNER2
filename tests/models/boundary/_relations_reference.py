@@ -1,4 +1,4 @@
-"""FROZEN REFERENCE: TypedRelationPairGenerator.generate_batched as it was before 2026-10-17 (upstream g2.5).
+"""FROZEN REFERENCE: TypedRelationPairGenerator.generate_batched before the shared-order select rewrite (2026-10-17).
 
 The per-relation [B, R, Q*K] sort it does is the behaviour the rewritten ``select`` must reproduce exactly;
 tests/models/boundary/test_relation_select_equivalence.py compares every output slot against it. Do not edit.

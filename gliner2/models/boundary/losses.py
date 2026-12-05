@@ -452,9 +452,10 @@ def candidate_pair_loss(
 ) -> torch.Tensor:
     """BCE over candidates; optionally restrict negatives to a hard subset.
 
-    When ``split_positive_negative=True``, positive candidates and selected negative
-    candidates are reduced over their own counts and added, so a missed gold span's
-    gradient is ``(P - 1) / N_pos`` and is not diluted by the negative pool size.
+    When ``split_positive_negative=True``, positive candidates and selected
+    negative candidates are averaged over their own counts and summed so
+    positive gradients are not diluted by large negative pools. Empty sides
+    contribute nothing, and the split does not sync a mask to the host.
     """
     logits = _to_query_candidate(logits, query_axis, candidate_axis)
     labels = _to_query_candidate(labels, query_axis, candidate_axis)
@@ -473,12 +474,10 @@ def candidate_pair_loss(
     if split_positive_negative:
         pos_mask = effective & (labels > 0.5)
         neg_mask = effective & (labels <= 0.5)
-        loss = logits.new_zeros(())
-        if bool(pos_mask.any()):
-            loss = loss + _reduce(bce, pos_mask, query_mask, reduction, query_weights)
-        if bool(neg_mask.any()):
-            loss = loss + _reduce(bce, neg_mask, query_mask, reduction, query_weights)
-        return loss
+        return (
+            _reduce(bce, pos_mask, query_mask, reduction, query_weights)
+            + _reduce(bce, neg_mask, query_mask, reduction, query_weights)
+        )
     return _reduce(bce, effective, query_mask, reduction, query_weights)
 
 

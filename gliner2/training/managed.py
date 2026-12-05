@@ -15,12 +15,14 @@ import random
 import shutil
 import tempfile
 import time
+from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
 from typing import Callable, Protocol
 
 from gliner2.training.config import TrainingConfig
 from gliner2.training.data import InputExample
+from gliner2.training.row_order import ConsumedRowOrder
 
 
 def _length_grouped_order(lengths: list[int], batch_size: int, window_batches: int, seed: int) -> list[int]:
@@ -94,6 +96,17 @@ class ManagedTrainingPlan:
                      "config": settings, "architecture": architecture, "shuffle": shuffle}
         self.fingerprint = hashlib.sha256(json.dumps(canonical, sort_keys=True).encode()).hexdigest()
 
+    @property
+    def example_count(self) -> int:
+        return len(self._examples)
+
+    @property
+    def sampler(self) -> str:
+        """Name the batch ordering policy that ``batch_indices`` applies."""
+        if self.shuffle and self.architecture == "boundary" and self.config.group_by_length:
+            return f"managed.length_grouped(window={self.config.length_group_window_batches})"
+        return "managed.random" if self.shuffle else "managed.sequential"
+
     def epoch(self, index: int) -> int:
         if not 0 <= index < self.batch_count:
             raise IndexError("batch index is outside the managed plan")
@@ -110,6 +123,10 @@ class ManagedTrainingPlan:
                 or self.is_epoch_end(index) or index + 1 == self.batch_count)
 
     def batch(self, index: int) -> list[InputExample]:
+        return copy.deepcopy([self._examples[i] for i in self.batch_indices(index)])
+
+    def batch_indices(self, index: int) -> tuple[int, ...]:
+        """Return private ordinals for the exact batch selected by this plan."""
         epoch = self.epoch(index)
         if self._cached_epoch != epoch:
             if self.shuffle and self.architecture == "boundary" and self.config.group_by_length:
@@ -122,7 +139,7 @@ class ManagedTrainingPlan:
                     random.Random(self.config.seed + epoch).shuffle(self._order)
             self._cached_epoch = epoch
         start = (index % self.batches_per_epoch) * self.config.batch_size
-        return copy.deepcopy([self._examples[i] for i in self._order[start:start + self.config.batch_size]])
+        return tuple(self._order[start:start + self.config.batch_size])
 
 
     def to_manifest(self, *, eval_examples: list[InputExample] | None = None) -> dict:
@@ -169,7 +186,10 @@ class ManagedTraining:
     """
 
     def __init__(self, session: SessionOperations, plan: ManagedTrainingPlan, *,
-                 eval_examples: list[InputExample] | None = None, keep_best: bool | None = None):
+                 eval_examples: list[InputExample] | None = None, keep_best: bool | None = None,
+                 row_order_attempt_id: str | None = None,
+                 row_order_identities: Sequence[str] | None = None,
+                 row_order_source_binding: str | None = None):
         if session.step or session.pending_batches:
             raise ValueError("managed driver requires a fresh session or load_state")
         if session.max_steps != plan.max_steps:
@@ -204,6 +224,21 @@ class ManagedTraining:
         self._failed = False
         self._started = time.monotonic()
         self._previous_elapsed = 0.0
+        self._row_order_receipt = None
+        if (
+            row_order_attempt_id is not None
+            or row_order_identities is not None
+            or row_order_source_binding is not None
+        ):
+            if row_order_attempt_id is None or row_order_identities is None or row_order_source_binding is None:
+                raise ValueError("row-order receipt requires an attempt, row identities and a source binding")
+            if len(row_order_identities) != plan.example_count:
+                raise ValueError("row-order identities must match the managed plan's examples")
+            self._row_order_receipt = ConsumedRowOrder(
+                attempt_id=row_order_attempt_id, seed=plan.config.seed, shuffle=plan.shuffle,
+                row_identities=row_order_identities, source_binding=row_order_source_binding,
+            )
+            self._row_order_receipt.bind_sampler(plan.sampler)
 
     @property
     def complete(self) -> bool:
@@ -239,6 +274,10 @@ class ManagedTraining:
         update = self.plan.is_update(index)
         if update:
             self.session.optim_step()
+        if self._row_order_receipt is not None:
+            self._row_order_receipt.observe(
+                epoch=self.plan.epoch(index), positions=self.plan.batch_indices(index)
+            )
         self._loss_sum += metrics["loss"] * len(batch)
         self._samples += len(batch)
         self.cursor += 1
@@ -284,13 +323,16 @@ class ManagedTraining:
             if on_step is not None and metrics["optimizer_update"]:
                 on_step(self.session.step, metrics)
         elapsed = self._previous_elapsed + time.monotonic() - self._started
-        return {"total_steps": self.session.step,
+        result = {"total_steps": self.session.step,
                 "total_epochs": math.ceil(self.cursor / self.plan.batches_per_epoch),
                 "total_time_seconds": elapsed, "samples_per_second": self._samples / max(elapsed, 1e-9),
                 "best_metric": self.best_metric if self.best_metric is not None else float("nan"),
                 "train_metrics_history": self.train_history, "eval_metrics_history": self.eval_history,
                 "selected_step": self.best_step if self.keep_best and self.best_step is not None else self.session.step,
                 "samples_seen": self._samples, "train_loss": self._loss_sum / self._samples}
+        if self._row_order_receipt is not None:
+            result["consumed_row_order"] = self._row_order_receipt.receipt()
+        return result
 
     def save_state(self, directory: str | Path) -> None:
         """Atomically publish an immutable checkpoint including the data cursor."""
@@ -320,6 +362,8 @@ class ManagedTraining:
                 shutil.rmtree(staging)
 
     def load_state(self, directory: str | Path) -> None:
+        if self._row_order_receipt is not None:
+            raise ValueError("row-order receipt cannot resume without prior consumed-order state")
         if self.cursor:
             raise ValueError("managed restore requires a fresh driver")
         path = Path(directory)

@@ -34,10 +34,26 @@ def test_a_choice_anchor_may_sit_in_the_prefix():
 
 def test_choice_structure_decodes_without_prefix_anchored_records():
     model = _build_tiny_records_model()
-    schema = model.create_schema().structure("report").field("buyer", dtype="str").field(
-        "tone", dtype="str", choices=["positive", "negative", "neutral"])
+    schema = (
+        model.create_schema()
+        .structure("report", mode="natural", anchor="buyer")
+        .field("buyer", dtype="str")
+        .field("tone", dtype="str", choices=["positive", "negative", "neutral"])
+    )
     results = model.batch_extract(TEXTS, schema, batch_size=1, threshold=0.0, include_spans=True)
 
     reports = [inst for r in results for inst in r.get("report", [])]
     assert reports
     assert all(inst["buyer"] is not None for inst in reports)
+
+
+def test_a_choice_anchor_decodes_without_raising():
+    model = _build_tiny_records_model()
+    schema = (
+        model.create_schema()
+        .structure("report", mode="natural", anchor="tone")
+        .field("tone", dtype="str", choices=["positive", "negative", "neutral"])
+        .field("buyer", dtype="str")
+    )
+    results = model.batch_extract(TEXTS, schema, batch_size=1, threshold=0.0, include_spans=True)
+    assert len(results) == len(TEXTS)

@@ -152,7 +152,7 @@ class AutoExtractor:
             kwargs, context="AutoExtractor.from_pretrained"
         )
         source = str(pretrained_model_name_or_path)
-        if _is_local_adapter_dir(source):
+        if _is_local_adapter_dir(source, hub_kwargs.get("subfolder")):
             return _load_saved_adapter(
                 cls, source, model_args, architecture, config,
                 allow_architecture_override, model_kwargs, hub_kwargs,
@@ -179,13 +179,13 @@ class AutoExtractor:
     @classmethod
     def _from_full_checkpoint(
         cls,
-        source,
-        model_args,
-        architecture,
-        config,
-        allow_architecture_override,
-        model_kwargs,
-        hub_kwargs,
+        source: str,
+        model_args: Any,
+        architecture: Optional[str],
+        config: Optional[ExtractorConfig],
+        allow_architecture_override: bool,
+        model_kwargs: Dict[str, Any],
+        hub_kwargs: Dict[str, Any],
     ):
         if config is None:
             config = _load_config(source, hub_kwargs)
@@ -208,32 +208,37 @@ class AutoExtractor:
             )
 
         model_class = cls._resolve_class(requested_architecture)
-        # revision and token stay on the config fetch. subfolder has to follow the
-        # weights: they live beside config.json, not at the Hub repo root.
-        if "subfolder" in hub_kwargs:
-            model_kwargs = {**model_kwargs, "subfolder": hub_kwargs["subfolder"]}
+        # Hub kwargs (subfolder, revision, token) follow the weights. They
+        # live beside config.json, not at the repo root. Do not also copy
+        # subfolder into model_kwargs: from_pretrained would see it twice.
         return model_class.from_pretrained(
             source,
             *model_args,
             config=config,
             **model_kwargs,
+            **hub_kwargs,
         )
 
 
-def _is_local_adapter_dir(path: str) -> bool:
-    """True when ``path`` is a PEFT adapter directory, not a full checkpoint.
+def _local_checkpoint_dir(path: str, subfolder: Optional[str] = None) -> str:
+    return os.path.join(path, subfolder) if subfolder else path
+
+
+def _is_local_adapter_dir(path: str, subfolder: Optional[str] = None) -> bool:
+    """True when ``path`` (with optional ``subfolder``) is a PEFT adapter directory.
 
     A full checkpoint that also contains an adapter file is loaded as the
     full model. An adapter directory has ``adapter_config.json`` and no
     ``model.safetensors``.
     """
-    if not os.path.isdir(path):
+    target = _local_checkpoint_dir(path, subfolder)
+    if not os.path.isdir(target):
         return False
-    if not os.path.isfile(os.path.join(path, "adapter_config.json")):
+    if not os.path.isfile(os.path.join(target, "adapter_config.json")):
         return False
-    if os.path.isfile(os.path.join(path, "model.safetensors")):
+    if os.path.isfile(os.path.join(target, "model.safetensors")):
         return False
-    if os.path.isfile(os.path.join(path, "pytorch_model.bin")):
+    if os.path.isfile(os.path.join(target, "pytorch_model.bin")):
         return False
     return True
 
@@ -251,63 +256,53 @@ def _adapter_base_id(adapter_config_path: str) -> str:
 
 
 def _extractor_config_beside_adapter(source: str, hub_kwargs: Dict[str, Any]):
-    """The extractor config saved next to an adapter, if the save wrote one."""
-    if os.path.isdir(source):
-        path = os.path.join(source, "config.json")
-        if not os.path.isfile(path):
-            return None
-        return ExtractorConfig.from_pretrained(path)
-    from huggingface_hub import hf_hub_download
+    """Load the extractor ``config.json`` saved beside an adapter, when present."""
     from huggingface_hub.errors import EntryNotFoundError, LocalEntryNotFoundError
 
     try:
-        path = hf_hub_download(
-            repo_id=source, filename="config.json", **dict(hub_kwargs or {})
-        )
-    except (EntryNotFoundError, LocalEntryNotFoundError):
+        config_file = checkpoint_file(str(source), "config.json", hub_kwargs)
+    except (FileNotFoundError, EntryNotFoundError, LocalEntryNotFoundError):
         return None
-    return ExtractorConfig.from_pretrained(path)
+    return ExtractorConfig.from_pretrained(config_file)
 
 
 def _hub_adapter_config(repo_id: str, hub_kwargs: Dict[str, Any]):
-    from huggingface_hub import hf_hub_download
     from huggingface_hub.errors import EntryNotFoundError, LocalEntryNotFoundError
 
     try:
-        return hf_hub_download(
-            repo_id=repo_id, filename="adapter_config.json", **dict(hub_kwargs or {})
-        )
-    except (EntryNotFoundError, LocalEntryNotFoundError):
+        return checkpoint_file(str(repo_id), "adapter_config.json", hub_kwargs)
+    except (FileNotFoundError, EntryNotFoundError, LocalEntryNotFoundError):
         return None
 
 
 def _load_saved_adapter(
     cls,
-    source,
-    model_args,
-    architecture,
-    config,
-    allow_architecture_override,
-    model_kwargs,
-    hub_kwargs,
+    source: str,
+    model_args: Any,
+    architecture: Optional[str],
+    config: Optional[ExtractorConfig],
+    allow_architecture_override: bool,
+    model_kwargs: Dict[str, Any],
+    hub_kwargs: Dict[str, Any],
 ):
     """Load the base named by the adapter, then apply the adapter weights.
 
     The sweep reads ``model.config.boundary_head`` and ``model.processor``.
     Those live on the extractor, so the returned ``PeftModel`` keeps the
-    extractor config object.
+    extractor config object. A Hub ``subfolder`` belongs to the adapter, not
+    the base checkpoint.
     """
     if os.path.isdir(source):
-        adapter_config = os.path.join(source, "adapter_config.json")
+        target = _local_checkpoint_dir(source, hub_kwargs.get("subfolder"))
+        adapter_config = os.path.join(target, "adapter_config.json")
     else:
         adapter_config = _hub_adapter_config(source, hub_kwargs)
         if adapter_config is None:
-            raise FileNotFoundError(
-                f"{source} has no adapter_config.json"
-            )
+            raise FileNotFoundError(f"{source} has no adapter_config.json")
     base_id = _adapter_base_id(adapter_config)
     if config is None:
         config = _extractor_config_beside_adapter(source, hub_kwargs)
+    base_hub_kwargs = {k: v for k, v in hub_kwargs.items() if k != "subfolder"}
     base = cls.from_pretrained(
         base_id,
         *model_args,
@@ -315,11 +310,15 @@ def _load_saved_adapter(
         config=config,
         allow_architecture_override=allow_architecture_override,
         **model_kwargs,
-        **hub_kwargs,
+        **base_hub_kwargs,
     )
     from peft import PeftModel
 
-    loaded = PeftModel.from_pretrained(base, source)
+    peft_kwargs = {}
+    for key in ("subfolder", "revision", "token", "cache_dir", "force_download", "local_files_only"):
+        if key in hub_kwargs:
+            peft_kwargs[key] = hub_kwargs[key]
+    loaded = PeftModel.from_pretrained(base, source, **peft_kwargs)
     loaded.config = base.config
     return loaded
 

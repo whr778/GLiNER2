@@ -86,16 +86,17 @@ def _install_role_loss_probe(legacy: bool) -> None:
                 return F.binary_cross_entropy_with_logits(cand_logits[keep], target[keep], reduction="mean")
         return F.binary_cross_entropy_with_logits(cand_logits, target, reduction="mean")
 
-    def legacy_instance_field_loss(group, inst: int, record, span_indices, hard_k: int = 0, drop_anchor: bool = False):
+    def legacy_instance_field_loss(group, inst: int, record, span_indices, hard_k: int = 0,
+                                  drop_anchor: bool = False, empty_role_weight: float = 1.0):
         total = group.object_logits.new_zeros(())
         n_fields = 0
         for f_idx, fspec in enumerate(group.field_specs):
-            cols, is_scalar = R._field_target_cols(fspec, record, span_indices[f_idx])
+            cols, is_scalar, _has_gold = R._field_target_cols(fspec, record, span_indices[f_idx])
             row = group.assign_logits[f_idx][inst]
-            total = total + (
-                R._scalar_field_nll(row, cols)
-                if is_scalar else R._list_field_bce(row, cols, hard_k)
-            )
+            term = R._scalar_field_nll(row, cols) if is_scalar else R._list_field_bce(row, cols, hard_k)
+            if not is_scalar and empty_role_weight != 1.0 and not any(1 <= c <= row.shape[0] - 1 for c in cols):
+                term = term * empty_role_weight
+            total = total + term
             n_fields += 1
         return total / max(n_fields, 1)
 

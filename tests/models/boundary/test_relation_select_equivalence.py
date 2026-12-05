@@ -1,6 +1,6 @@
 """The rewritten relation ``select`` (one candidate order + blocked topk) reproduces the original per-relation sort.
 
-Every output slot of ``generate_batched`` is compared against the frozen pre-2026-10-17 implementation
+Every output slot of ``generate_batched`` is compared against the frozen pre-rewrite implementation
 (``_relations_reference.py``), in both representations, on random cases built to hit the edges: tied scores,
 invalid candidates and masked queries, relations with fewer eligible candidates than ``heads_per_relation``
 (the invalid padding), more requested than candidates exist, batch > 1, and a budget small enough to force

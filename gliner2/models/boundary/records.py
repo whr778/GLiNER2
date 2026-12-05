@@ -1494,17 +1494,19 @@ def _annotated_field_mask(records: Sequence[RecordTarget], field_specs, device) 
 
 def _field_target_cols(fspec, record: RecordTarget, span_to_idx):
     ft = record.field_for_query(fspec.query_id)
+    has_gold = bool(ft is not None and any(ft.values))
     if fspec.cardinality.is_scalar:
         return (
             _resolve_value_cols(ft.values[0], span_to_idx)
             if ft is not None and ft.values else [],
             True,
+            has_gold,
         )
     cols = []
     if ft is not None:
         for value in ft.values:
             cols.extend(_resolve_value_cols(value, span_to_idx))
-    return cols, False
+    return cols, False, has_gold
 
 
 def _unresolved_overlap_cols(record: RecordTarget, fspec, span_to_idx) -> List[int]:
@@ -1545,8 +1547,11 @@ def _instance_field_loss(group, inst: int, record: RecordTarget, span_indices, h
             n_fields += 1
             _note_anchor_field_drop()
             continue
-        cols, is_scalar = _field_target_cols(fspec, record, span_indices[f_idx])
+        cols, is_scalar, _has_gold = _field_target_cols(fspec, record, span_indices[f_idx])
         if _gold_spans_unresolved(record, fspec, cols):
+            # Non-empty gold whose span missed the candidate pool: withhold
+            # rather than supervising ABSENT / empty, and keep the field in
+            # the divisor so the other roles keep their weight.
             n_fields += 1
             continue
         row = group.assign_logits[f_idx][inst]
@@ -1565,7 +1570,7 @@ def _instance_field_loss(group, inst: int, record: RecordTarget, span_indices, h
 def _instance_field_logprob(group, inst: int, record: RecordTarget, span_indices) -> torch.Tensor:
     total = group.object_logits.new_zeros(())
     for f_idx, fspec in enumerate(group.field_specs):
-        cols, is_scalar = _field_target_cols(fspec, record, span_indices[f_idx])
+        cols, is_scalar, _has_gold = _field_target_cols(fspec, record, span_indices[f_idx])
         if _gold_spans_unresolved(record, fspec, cols):
             continue
         row = group.assign_logits[f_idx][inst]
@@ -1811,12 +1816,17 @@ def compute_dense_batch_loss(
     gold_indicator: torch.BoolTensor,
     record_mask: torch.BoolTensor,
     annotated: Optional[torch.Tensor] = None,
+    has_gold: Optional[torch.BoolTensor] = None,
+    *,
+    split_positive_negative: bool = False,
 ) -> Dict[str, torch.Tensor]:
     """Vectorized record loss; only Hungarian assignment remains per group.
 
-    ``annotated`` is ``[batch, group, record, field]`` and is true where the
-    annotation has values. A true cell whose gold span missed the pool contributes
-    nothing and stays in the field mean. An omitted mask keeps every cell.
+    ``annotated`` and ``has_gold`` are the same ``[batch, group, record, field]``
+    mask: true where the annotation has values. A true cell whose gold span
+    missed the pool contributes nothing and stays in the field mean. An omitted
+    mask keeps every cell. ``split_positive_negative`` averages list-field
+    positives and negatives over their own counts before adding them.
     """
     device = output.object_logits.device
     record_mask = record_mask.to(device)
@@ -1840,33 +1850,50 @@ def compute_dense_batch_loss(
         -1,
     )
     candidates = output.assign_logits[..., 1:]
+    cand_exp = candidates.unsqueeze(3).expand(
+        *candidates.shape[:3],
+        gold_indicator.shape[2],
+        candidates.shape[3],
+        candidates.shape[4],
+    )
+    gold_exp = gold_indicator.unsqueeze(2).expand(
+        *gold_indicator.shape[:2],
+        output.object_logits.shape[2],
+        gold_indicator.shape[2],
+        gold_indicator.shape[3],
+        gold_indicator.shape[4],
+    )
     list_bce = F.binary_cross_entropy_with_logits(
-        candidates.unsqueeze(3).expand(
-            *candidates.shape[:3],
-            gold_indicator.shape[2],
-            candidates.shape[3],
-            candidates.shape[4],
-        ),
-        gold_indicator.unsqueeze(2).expand(
-            *gold_indicator.shape[:2],
-            output.object_logits.shape[2],
-            gold_indicator.shape[2],
-            gold_indicator.shape[3],
-            gold_indicator.shape[4],
-        ).to(candidates.dtype),
-        reduction="none",
+        cand_exp, gold_exp.to(candidates.dtype), reduction="none"
     )
-    list_nll = _member_mean(
-        list_bce, output.field_membership.to(device)[:, :, None, None]
-    )
+    if split_positive_negative:
+        membership = output.field_membership.to(device)
+        if membership.shape[-1] > n_cands_logits:
+            membership = membership[..., :n_cands_logits]
+        elif membership.shape[-1] < n_cands_logits:
+            mpad = membership.new_zeros(*membership.shape[:-1], n_cands_logits - membership.shape[-1])
+            membership = torch.cat([membership, mpad], dim=-1)
+        mem_exp = membership[:, :, None, None, :, :].expand_as(gold_exp)
+        pos_m = gold_exp & mem_exp
+        neg_m = (~gold_exp) & mem_exp
+        pos_cnt = pos_m.sum(-1)
+        neg_cnt = neg_m.sum(-1)
+        pos_mean = (list_bce * pos_m.to(list_bce.dtype)).sum(-1) / pos_cnt.clamp_min(1)
+        neg_mean = (list_bce * neg_m.to(list_bce.dtype)).sum(-1) / neg_cnt.clamp_min(1)
+        list_nll = torch.where(pos_cnt > 0, pos_mean + neg_mean, neg_mean)
+    else:
+        list_nll = _member_mean(
+            list_bce, output.field_membership.to(device)[:, :, None, None]
+        )
     field_terms = torch.where(
         output.scalar_fields[:, :, None, None, :],
         scalar_nll,
         list_nll,
     )
     unresolved = None
-    if annotated is not None:
-        unresolved = annotated.to(device=device, dtype=torch.bool) & ~present
+    annotated_mask = annotated if annotated is not None else has_gold
+    if annotated_mask is not None:
+        unresolved = annotated_mask.to(device=device, dtype=torch.bool) & ~present
         field_terms = field_terms.masked_fill(unresolved.unsqueeze(2), 0)
     field_nll = (
         field_terms * output.field_mask[:, :, None, None, :].to(field_terms.dtype)

@@ -56,32 +56,32 @@ def _deprecation(name: str, replacement: str) -> None:
     )
 
 
-def save_adapter_checkpoint(model: "PeftModel", directory: Union[str, Path]) -> None:
+def save_adapter_checkpoint(model: nn.Module, directory: Union[str, Path]) -> None:
     """Write the PEFT adapter and the extractor config into ``directory``.
 
     ``PeftModel.save_pretrained`` writes ``adapter_config.json`` and
-    ``adapter_model.safetensors`` only. The post-train sweep and the Hub
-    push both load that directory with ``AutoExtractor.from_pretrained``,
-    which needs the extractor ``config.json`` (label map, inference
-    defaults) beside the adapter. The base weights stay on the repo named
-    by ``base_model_name_or_path``; this function does not write them.
+    ``adapter_model.safetensors`` only. ``AutoExtractor.from_pretrained``
+    needs the extractor ``config.json`` (label map, inference defaults)
+    beside the adapter. The base weights stay on the repo named by
+    ``base_model_name_or_path``; this function does not write them.
     """
+    from gliner2.configuration import architecture_from_config
     from gliner2.models.base import rewrite_config_as_utf8
 
-    directory = Path(directory)
-    directory.mkdir(parents=True, exist_ok=True)
     if not isinstance(model, PeftModel):
         raise TypeError(
             f"save_adapter_checkpoint expected a PeftModel, got {type(model).__name__}"
         )
-    model.save_pretrained(str(directory))
+    out = Path(directory)
+    out.mkdir(parents=True, exist_ok=True)
+    model.save_pretrained(str(out))
     base = model.get_base_model()
-    architecture = getattr(base, "architecture", None)
-    if architecture:
-        base.config.architecture = architecture
-    base.config.architectures = [type(base).__name__]
-    base.config.save_pretrained(str(directory))
-    rewrite_config_as_utf8(directory)
+    cfg = getattr(base, "config", None)
+    if cfg is not None and hasattr(cfg, "save_pretrained"):
+        cfg.architecture = architecture_from_config(cfg)
+        cfg.architectures = [type(base).__name__]
+        cfg.save_pretrained(str(out))
+        rewrite_config_as_utf8(out)
 
 
 def _cast_lora_dtype(model: nn.Module) -> None:

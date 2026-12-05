@@ -141,7 +141,7 @@ def test_the_pronoun_span_is_a_positive_column_and_the_other_pronoun_is_not():
         })
         for rec in records:
             for f_idx, fspec in enumerate(group.field_specs):
-                cols, _ = _field_target_cols(fspec, rec, {
+                cols, _, _ = _field_target_cols(fspec, rec, {
                     (int(span[0]), int(span[1])): i
                     for i, span in enumerate(group.field_spans[f_idx].tolist())
                 })

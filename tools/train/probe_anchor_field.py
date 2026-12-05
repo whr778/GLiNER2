@@ -47,18 +47,20 @@ def _is_anchor(group, fspec) -> bool:
     return group.spec.mode == "natural" and fspec.query_id == group.spec.anchor_query_id
 
 
-def field_loss_split(group, inst, record, span_indices, hard_k=0, drop_anchor=False):
+def field_loss_split(group, inst, record, span_indices, hard_k=0, drop_anchor=False, empty_role_weight=1.0):
     """`records._instance_field_loss` with the anchor and role terms separable (MODE), divisor unchanged."""
     assert not drop_anchor, "this probe measures the anchor term: run it with record_drop_anchor_field_loss off"
     total, n_fields = group.object_logits.new_zeros(()), 0
     for f_idx, fspec in enumerate(group.field_specs):
-        cols, is_scalar = R._field_target_cols(fspec, record, span_indices[f_idx])
+        cols, is_scalar, _has_gold = R._field_target_cols(fspec, record, span_indices[f_idx])
         if R._gold_spans_unresolved(record, fspec, cols):
             n_fields += 1
             continue
         row = group.assign_logits[f_idx][inst]
         ignore = () if is_scalar else R._unresolved_overlap_cols(record, fspec, span_indices[f_idx])
         term = R._scalar_field_nll(row, cols) if is_scalar else R._list_field_bce(row, cols, hard_k, ignore)
+        if not is_scalar and empty_role_weight != 1.0 and not any(1 <= c <= row.shape[0] - 1 for c in cols):
+            term = term * empty_role_weight
         anchor = _is_anchor(group, fspec)
         if anchor and LOG[0]:
             p = torch.softmax(row.detach().float(), -1)

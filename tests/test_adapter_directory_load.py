@@ -1,12 +1,12 @@
-"""An adapter directory loads through AutoExtractor.
+"""An adapter directory and a Hub subfolder load through AutoExtractor.
 
 The CMNEE LoRA run saved best/ as adapter_config.json plus
 adapter_model.safetensors. The post-train sweep called
 AutoExtractor.from_pretrained on that directory, checkpoint_file joined a
 config.json that was never written, and transformers treated the missing
-path as a Hub repo id.
+path as a Hub repo id. A checkpoint stored under a Hub subfolder has to
+forward that subfolder to the weight load.
 """
-
 from __future__ import annotations
 
 import json
@@ -81,6 +81,62 @@ def test_adapter_directory_loads_with_and_without_extractor_config(tmp_path):
     torch.testing.assert_close(
         dict(bare.named_parameters())[name].detach().cpu(), param.detach().cpu()
     )
+
+
+def test_save_and_load_adapter_directory_preserves_weights_and_config(tmp_path):
+    base_dir = save_tiny_boundary_checkpoint(tmp_path / "base")
+    model = build_tiny_boundary_model().eval()
+    model.name_or_path = str(base_dir)
+    adapted = model.apply_lora(r=4, alpha=8, targets=["encoder", "boundary_head"]).eval()
+    for name, param in adapted.named_parameters():
+        if "lora_B" in name:
+            param.data.fill_(0.25)
+    adapted.get_base_model().config.max_len = 512
+
+    adapter_dir = tmp_path / "adapter"
+    save_adapter_checkpoint(adapted, adapter_dir)
+    assert (adapter_dir / "adapter_config.json").is_file()
+    assert (adapter_dir / "adapter_model.safetensors").is_file()
+    assert (adapter_dir / "config.json").is_file()
+    assert not (adapter_dir / "model.safetensors").exists()
+
+    loaded = AutoExtractor.from_pretrained(str(adapter_dir), map_location="cpu").eval()
+    assert loaded.config.max_len == 512
+    for name, param in loaded.named_parameters():
+        if "lora_B" in name:
+            torch.testing.assert_close(
+                param.detach().cpu(),
+                torch.full_like(param.detach().cpu(), 0.25),
+            )
+
+    expected = adapted.batch_extract(["john works at google"], [{"entities": ["person"]}], threshold=0.0)
+    actual = loaded.batch_extract(["john works at google"], [{"entities": ["person"]}], threshold=0.0)
+    assert actual == expected
+
+    # A bare PEFT directory without an extractor config.json still loads using the base config
+    (adapter_dir / "config.json").unlink()
+    loaded_bare = AutoExtractor.from_pretrained(str(adapter_dir), map_location="cpu").eval()
+    assert loaded_bare.batch_extract(["john works at google"], [{"entities": ["person"]}], threshold=0.0) == expected
+
+
+def test_subfolder_checkpoint_forwards_hub_kwargs_to_model_loader(tmp_path, monkeypatch):
+    save_tiny_boundary_checkpoint(tmp_path / "repo" / "checkpoint-epoch-1")
+    loaded = AutoExtractor.from_pretrained(
+        str(tmp_path / "repo"), subfolder="checkpoint-epoch-1", map_location="cpu"
+    )
+    assert loaded.config.architecture == "boundary"
+
+    # Also verify non-directory Hub path forwards subfolder to model_class.from_pretrained
+    seen = {}
+    from gliner2.configuration import ExtractorConfig
+
+    cfg = ExtractorConfig(model_name="hf-internal-testing/tiny-random-bert", architecture="boundary")
+    monkeypatch.setattr("gliner2.auto._load_config", lambda src, hk: cfg)
+    cls = AutoExtractor._resolve_class("boundary")
+    monkeypatch.setattr(cls, "from_pretrained", classmethod(lambda c, src, *a, **kw: seen.update(kw) or "ok"))
+    assert AutoExtractor.from_pretrained("owner/repo", subfolder="step-100", revision="v1") == "ok"
+    assert seen["subfolder"] == "step-100"
+    assert seen["revision"] == "v1"
 
 
 def test_directory_with_no_checkpoint_raises_file_not_found(tmp_path):

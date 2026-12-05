@@ -52,7 +52,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field, fields as dataclass_fields, is_dataclass, asdict
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import torch
@@ -79,6 +79,7 @@ from gliner2.training.sampler import (
     DistributedLengthGroupedSampler,
     LengthGroupedSampler,
 )
+from gliner2.training.row_order import ConsumedRowOrder
 
 logger = logging.getLogger(__name__)
 
@@ -255,7 +256,7 @@ class ExtractorDataset(Dataset):
         self.negatives = negatives
         self.use_coref_clusters = bool(use_coref_clusters)
         self.expand_argument_coref = bool(expand_argument_coref) and self.use_coref_clusters
-        self.data = DataLoader_Factory.load(
+        self.data, self.source_indices = DataLoader_Factory.load_indexed(
             data=data,
             max_samples=max_samples,
             shuffle=shuffle,
@@ -264,17 +265,23 @@ class ExtractorDataset(Dataset):
         )
         if not self.use_coref_clusters and self.data:
             from gliner2.training.chunking import _record_has_content
-            self.data = [
-                r for r in self.data
-                if not (
-                    isinstance(r, dict)
-                    and r.get("coref_clusters")
-                    and isinstance(r.get("output"), dict)
-                    and not _record_has_content(r["output"])
-                )
-            ]
+            kept_records = []
+            kept_sources = []
+            for record, source_index in zip(self.data, self.source_indices):
+                if (
+                    isinstance(record, dict)
+                    and record.get("coref_clusters")
+                    and isinstance(record.get("output"), dict)
+                    and not _record_has_content(record["output"])
+                ):
+                    continue
+                kept_records.append(record)
+                kept_sources.append(source_index)
+            self.data = kept_records
+            self.source_indices = kept_sources
         self.coref_attach_stats = {"attached": 0, "ambiguous": 0, "coref_only": 0}
         self.lengths = self._load_or_compute_lengths(data)
+        self.track_row_ordinals = False
 
     @staticmethod
     def _record_text(record: Dict[str, Any]) -> str:
@@ -359,8 +366,10 @@ class ExtractorDataset(Dataset):
             from gliner2.processing.argument_coref import expand_argument_coreferents
             if self.expand_argument_coref:
                 schema = expand_argument_coreferents(schema, record.get("coref_clusters"), text)
-            return text, coref.attach(schema, record.get("coref_clusters"))
-        return text, schema
+            pair = (text, coref.attach(schema, record.get("coref_clusters")))
+        else:
+            pair = (text, schema)
+        return (*pair, idx) if self.track_row_ordinals else pair
 
     # Factory methods for explicit creation
     @classmethod
@@ -406,6 +415,7 @@ class ExtractorCollator:
 
             dedupe_contained_entity_spans: bool = True,
             relation_gold_pairs: str = "all",
+            track_row_ordinals: bool = False,
     ):
         self.processor = processor
         # Tier 2: compile event groups as records so the record head can separate
@@ -439,6 +449,7 @@ class ExtractorCollator:
         # defaults to the corrected behavior.
         self.dedupe_contained_entity_spans = dedupe_contained_entity_spans
         self.relation_gold_pairs = relation_gold_pairs
+        self.track_row_ordinals = track_row_ordinals
 
     def __call__(self, batch: List[Tuple[str, Dict]]):
         """
@@ -450,6 +461,10 @@ class ExtractorCollator:
         Returns:
             PreprocessedBatch ready for model.forward()
         """
+        ordinals = None
+        if self.track_row_ordinals:
+            ordinals = tuple(item[2] for item in batch)
+            batch = [(item[0], item[1]) for item in batch]
         if self.is_training:
             kwargs = dict(
                 max_len=self.max_len, architecture=self.architecture,
@@ -470,7 +485,12 @@ class ExtractorCollator:
                     error_policy="skip",
                     ignore_missing_entities=True,
                 )
-            return self.processor.collate_fn_train(batch, **kwargs)
+            processed = self.processor.collate_fn_train(batch, **kwargs)
+            if ordinals is not None:
+                if len(processed) != len(ordinals):
+                    raise ValueError("row-order receipt cannot attest skipped training rows")
+                processed._source_ordinals = ordinals
+            return processed
         else:
             # error_policy is deliberately NOT forwarded here: collate_fn_inference
             # already defaults to "fallback", and passing the training default
@@ -705,6 +725,8 @@ class ExtractorTrainer:
     ):
         self.model = model
         self.config = config
+        self._row_order_receipt: ConsumedRowOrder | None = None
+        self._row_source_indices: tuple[int, ...] = ()
         if config.bf16 and not torch.cuda.is_bf16_supported():
             raise RuntimeError("bf16 was requested but this CUDA device does not support it")
         if (
@@ -2001,14 +2023,21 @@ class ExtractorTrainer:
             if task_lora:
                 groups.append({"params": task_lora, "lr": self.config.task_lr, "weight_decay": self.config.weight_decay})
             return AdamW(groups, **optimizer_kwargs)
-        # Normal training: separate LRs for encoder and task-specific layers.
+        # Normal training: separate LRs for the pretrained backbone (``encoder.*``)
+        # and task-specific heads (including ``boundary_head.boundary_encoder`` and
+        # ``boundary_head.candidate_encoder``, which train at ``task_lr`` when
+        # ``encoder_lr_backbone_only`` is set).
         encoder_params = []
         task_params = []
         for name, param in self.model.named_parameters():
             if not param.requires_grad:
                 continue
-            is_backbone = (name.removeprefix("module.").startswith("encoder.") if self.config.encoder_lr_backbone_only
-                           else "encoder" in name)
+            clean = name.removeprefix("module.")
+            is_backbone = (
+                clean.startswith("encoder.") or clean == "encoder"
+                if self.config.encoder_lr_backbone_only
+                else "encoder" in clean
+            )
             if is_backbone:
                 encoder_params.append(param)
             else:
@@ -2129,6 +2158,11 @@ class ExtractorTrainer:
         return metrics
 
     def _create_dataloader(self, dataset: ExtractorDataset, batch_size: int, shuffle: bool = True, is_training: bool = True) -> DataLoader:
+        track_row_ordinals = is_training and self._row_order_receipt is not None
+        if track_row_ordinals:
+            if not isinstance(dataset, ExtractorDataset):
+                raise ValueError("row-order receipt requires an ExtractorDataset")
+            dataset.track_row_ordinals = True
         sampler = None
         base_model = (
             self.model.module
@@ -2162,6 +2196,11 @@ class ExtractorTrainer:
         elif self.is_distributed:
             sampler = DistributedSampler(dataset, shuffle=shuffle)
             shuffle = False
+        if track_row_ordinals:
+            self._row_order_receipt.bind_sampler(
+                f"native.length_grouped(window={self.config.length_group_window_batches})"
+                if use_length_groups else "native.random" if shuffle else "native.sequential"
+            )
 
         model_config = self._get_model_config()
         max_len = self.config.max_len or getattr(model_config, "max_len", None)
@@ -2188,6 +2227,7 @@ class ExtractorTrainer:
 
             dedupe_contained_entity_spans=self.config.dedupe_contained_entity_spans,
             relation_gold_pairs=self.config.relation_gold_pairs,
+            track_row_ordinals=track_row_ordinals,
         )
 
         # Fix Bug #1 & #9: Handle small datasets
@@ -2246,6 +2286,10 @@ class ExtractorTrainer:
             self,
             train_data: TrainDataInput = None,
             eval_data: TrainDataInput = None,
+            *,
+            row_order_attempt_id: str | None = None,
+            row_order_identities: Sequence[str] | None = None,
+            row_order_source_binding: str | None = None,
     ) -> Dict[str, Any]:
         """
         Main training loop.
@@ -2263,6 +2307,10 @@ class ExtractorTrainer:
         eval_data : TrainDataInput, optional
             Evaluation data (same formats supported).
 
+        row_order_attempt_id, row_order_identities, row_order_source_binding : optional
+            Together, request a consumed-row-order receipt: one private 64-hex
+            identity per ``train_data`` source row, hashed in consumption order.
+
         Returns
         -------
         Dict[str, Any]
@@ -2275,7 +2323,31 @@ class ExtractorTrainer:
         if train_data is None:
             raise ValueError("No training data provided")
 
+        if row_order_attempt_id is not None and self.is_distributed:
+            raise ValueError("global row-order receipt is unavailable for distributed training")
+        self._row_order_receipt = None
+        if (
+            row_order_attempt_id is not None
+            or row_order_identities is not None
+            or row_order_source_binding is not None
+        ):
+            if row_order_attempt_id is None or row_order_identities is None or row_order_source_binding is None:
+                raise ValueError("row-order receipt requires an attempt, row identities and a source binding")
+            self._row_order_receipt = ConsumedRowOrder(
+                attempt_id=row_order_attempt_id, seed=self.config.seed, shuffle=True,
+                row_identities=row_order_identities, source_binding=row_order_source_binding,
+            )
         train_dataset = self._prepare_data(train_data, is_train=True)
+        self._row_source_indices = ()
+        if self._row_order_receipt is not None:
+            if not isinstance(train_dataset, ExtractorDataset):
+                raise ValueError("row-order receipt requires an ExtractorDataset")
+            self._row_source_indices = tuple(train_dataset.source_indices)
+            if (
+                not self._row_source_indices
+                or max(self._row_source_indices) >= self._row_order_receipt.row_count
+            ):
+                raise ValueError("row-order identities do not cover the training rows")
         eval_dataset = self._prepare_data(eval_data, is_train=False) if eval_data else None
 
         # Fix Bug #7: Validate training setup
@@ -2556,6 +2628,14 @@ class ExtractorTrainer:
                     continue
 
                 tr_loss += micro_loss
+                if self._row_order_receipt is not None:
+                    ordinals = getattr(batch, "_source_ordinals", None)
+                    if not isinstance(ordinals, tuple) or len(ordinals) != len(batch):
+                        raise ValueError("training batch has no exact consumed row ordinals")
+                    self._row_order_receipt.observe(
+                        epoch=epoch,
+                        positions=tuple(self._row_source_indices[index] for index in ordinals),
+                    )
                 epoch_loss += micro_loss
                 epoch_steps += 1
                 micro += 1
@@ -2726,7 +2806,7 @@ class ExtractorTrainer:
 
         self._cleanup_distributed()
 
-        return {
+        result = {
             "total_steps": self.global_step,
             "total_epochs": self.epoch + 1,
             "total_time_seconds": total_time,
@@ -2737,6 +2817,9 @@ class ExtractorTrainer:
             "train_metrics_history": self.train_metrics_history,
             "eval_metrics_history": self.eval_metrics_history,
         }
+        if self._row_order_receipt is not None:
+            result["consumed_row_order"] = self._row_order_receipt.receipt()
+        return result
 
     def _check_ddp_weight_sync(self) -> None:
         self._check_ddp_sync("weights")
