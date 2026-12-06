@@ -971,10 +971,18 @@ def _dataset_markdown(dataset: str, splits: Dict[str, Dict], registry: Dict, top
                 unseen = {k: v for k, v in counts.items() if k not in train_counts and v}
                 thin = {k: v for k, v in counts.items() if 0 < v < THIN_SUPPORT}
                 if unseen:
-                    shown = ", ".join(f"{k} ×{v}" for k, v in sorted(unseen.items(), key=lambda kv: -kv[1]))
+                    ranked = sorted(unseen.items(), key=lambda kv: -kv[1])
+                    extra = len(ranked) - top if top and len(ranked) > top else 0
+                    shown = ", ".join(f"{k} ×{v}" for k, v in (ranked[:top] if extra else ranked))
+                    if extra:
+                        shown += f", {extra} further"
                     lines.append(f"Unseen in train, present in {other}, {name}: {shown}.")
                 if thin:
-                    shown = ", ".join(f"{k} ×{v}" for k, v in sorted(thin.items(), key=lambda kv: kv[1]))
+                    ranked = sorted(thin.items(), key=lambda kv: kv[1])
+                    extra = len(ranked) - top if top and len(ranked) > top else 0
+                    shown = ", ".join(f"{k} ×{v}" for k, v in (ranked[:top] if extra else ranked))
+                    if extra:
+                        shown += f", {extra} further"
                     lines.append(
                         f"Thin support in {other}, {name}: {len(thin)} label(s) under {THIN_SUPPORT} gold. {shown}.")
     lines.append("")
@@ -1046,13 +1054,19 @@ def _dataset_markdown(dataset: str, splits: Dict[str, Dict], registry: Dict, top
             lines.append("")
             lines.append(f"**{split} by role.**")
             lines.append("")
+            ranked_roles = sorted(placed_roles, key=lambda r: (-(roles[r]["inside"] + roles[r]["outside"]), r))
+            extra_roles = len(ranked_roles) - top if top and len(ranked_roles) > top else 0
+            if extra_roles:
+                ranked_roles = ranked_roles[:top]
             lines += _md_table(
                 ["role", "inside", "placed", "inside share", "unmeasured"],
                 [[r or "(no role)", f"{roles[r]['inside']:,}",
                   f"{roles[r]['inside'] + roles[r]['outside']:,}",
                   _share(roles[r]["inside"], roles[r]["inside"] + roles[r]["outside"]),
                   f"{roles[r]['unmeasured']:,}"]
-                 for r in sorted(placed_roles, key=lambda r: (-(roles[r]["inside"] + roles[r]["outside"]), r))])
+                 for r in ranked_roles])
+            if extra_roles:
+                lines.append(f"{extra_roles} further roles omitted.")
     else:
         lines.append("No event arguments.")
     lines.append("")
@@ -1166,15 +1180,27 @@ def _dataset_markdown(dataset: str, splits: Dict[str, Dict], registry: Dict, top
             lines.append(f"**{split}.**")
             lines.append("")
             rows = []
-            for name, n in sorted(m["structure_records"].items()):
+            names = sorted(m["structure_records"].items())
+            extra_types = len(names) - top if top and len(names) > top else 0
+            if extra_types:
+                names = sorted(m["structure_records"].items(), key=lambda kv: -kv[1])[:top]
+            for name, n in names:
                 fields = m["structures"].get(name, {})
                 if not fields:
                     rows.append([name, "(no field values)", f"{n:,}", "0%"])
-                for field, c in sorted(fields.items(), key=lambda kv: -kv[1]):
+                ranked = sorted(fields.items(), key=lambda kv: -kv[1])
+                extra = len(ranked) - top if top and len(ranked) > top else 0
+                if extra:
+                    ranked = ranked[:top]
+                for field, c in ranked:
                     rows.append([name, field, f"{c:,}", _share(c, n)])
+                if extra:
+                    rows.append([name, f"{extra} further fields", "", ""])
                 anchors = m["structure_anchors"].get(name)
                 anchor = ", ".join(f"{k} ×{v:,}" for k, v in anchors.most_common(4)) if anchors else "none"
                 rows.append([name, "record_metadata", anchor, ""])
+            if extra_types:
+                rows.append([f"{extra_types} further record types", "", "", ""])
             lines += _md_table(["record type", "field", "count", "coverage of records"], rows)
             lines.append("")
 
