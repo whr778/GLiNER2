@@ -196,6 +196,24 @@ datasets:
     hf_jsonl: whr778/pile_ner_def
     language: [en]
     description: "NER where each entity type is a natural-language definition; definitions stored in entity_descriptions."
+  pile_ner_phrase_labels:
+    name: Pile-NER-definition (phrase keys)
+    tasks: NER (typed + definitions)
+    license: see card
+    hf_id: Universal-NER/Pile-NER-definition
+    source_url: https://huggingface.co/datasets/Universal-NER/Pile-NER-definition
+    hf_jsonl: whr778/pile_ner_phrase_labels
+    language: [en]
+    description: "Paired phrase-key arm of pile_ner_def. Each entity key is its description phrase exactly; identical phrases in one record merge spans and case-different phrases stay two keys. Train records whose cleaned input matches a cleaned val or test input are dropped. Files data/pile_ner_phrase_labels.{train,val,test}.jsonl."
+  pile_ner_def_ab:
+    name: Pile-NER-definition (paired control)
+    tasks: NER (typed + definitions)
+    license: see card
+    hf_id: Universal-NER/Pile-NER-definition
+    source_url: https://huggingface.co/datasets/Universal-NER/Pile-NER-definition
+    hf_jsonl: whr778/pile_ner_def_ab
+    language: [en]
+    description: "Paired control for pile_ner_phrase_labels. e_N keys with the same spans and descriptions as data/pile_ner_def after dumps_record cleaning, and the same train-input drops. Files data/pile_ner_def_ab.{train,val,test}.jsonl."
   knowledgator_gliner:
     name: GLiNER multi-task synthetic
     tasks: NER (multi-task)

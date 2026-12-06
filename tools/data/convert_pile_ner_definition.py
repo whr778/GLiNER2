@@ -8,18 +8,25 @@ Each record in Pile-NER-definition is a ShareGPT-style conversation:
     turns[2k+1]: gpt   -> '["surface_1", "surface_2", ...]'   (or "[]")
 
 Each pair of (human, gpt) turns after the first two is one entity-type
-query whose "type" is a natural-language definition. To keep schema tokens
-short and let the model exploit GLiNER2's description channel, we mint
-synthetic per-record keys (`e_0`, `e_1`, ...) and put the definition itself
-in `entity_descriptions`.
+query whose "type" is a natural-language definition. The default writes
+synthetic per-record keys (`e_0`, `e_1`, ...) and stores the definition
+under ``entity_descriptions``. ``--phrase-keys`` instead uses the definition
+phrase as the key, copied exactly (case included), and stores that same
+string under ``entity_descriptions``. A phrase that repeats inside one
+document keeps a single key; its span lists are concatenated in encounter
+order and no span is dropped. Case-different phrases stay two keys.
+
+``tools/data/run_all_converters.sh`` calls this script without
+``--phrase-keys`` and writes ``data/pile_ner_def.jsonl``, so a reconversion
+keeps the ``e_N`` corpus.
 
 Empty answers (`[]`) are negative samples for the source GPT prompt and are
 dropped here, since GLiNER2's training format only emits positive entities.
 
 Usage::
 
-    uv run python tools/data/convert_pile_ner_definition.py --out pile_ner.jsonl
-    uv run python tools/data/convert_pile_ner_definition.py --out pile_ner.jsonl --max-records 5000
+    uv run python tools/data/convert_pile_ner_definition.py --out data/pile_ner_def.jsonl
+    uv run python tools/data/convert_pile_ner_definition.py --out data/pile_ner_phrase.jsonl --phrase-keys
 """
 
 from __future__ import annotations
@@ -42,8 +49,40 @@ def strip_definition(human_value: str) -> str | None:
     return human_value[len(prefix):-len(suffix)].strip()
 
 
-def convert_record(record: dict) -> dict | None:
-    """Convert one Pile-NER record to a GLiNER2 record; None if no positive entities."""
+def add_phrase(entities: dict, descriptions: dict, phrase: str, spans: list) -> bool:
+    """Store ``spans`` under ``phrase``. A repeated phrase merges spans and returns True."""
+    if phrase in entities:
+        entities[phrase].extend(spans)
+        return True
+    entities[phrase] = list(spans)
+    descriptions[phrase] = phrase
+    return False
+
+
+def rekey_output(output: dict) -> tuple[dict, int]:
+    """Replace each entity key with its description phrase.
+
+    Key order follows the source dict. Identical phrases in one record merge
+    their span lists in that order. The description value is the phrase itself.
+    Other output fields are copied through.
+    """
+    entities: dict[str, list] = {}
+    descriptions: dict[str, str] = {}
+    merges = 0
+    for key, spans in output["entities"].items():
+        if add_phrase(entities, descriptions, output["entity_descriptions"][key], spans):
+            merges += 1
+    rewritten = dict(output)
+    rewritten["entities"] = entities
+    rewritten["entity_descriptions"] = descriptions
+    return rewritten, merges
+
+
+def convert_record(record: dict, phrase_keys: bool = False) -> dict | None:
+    """Convert one Pile-NER record to a GLiNER2 record; None if no positive entities.
+
+    ``phrase_keys`` defaults off. On, the definition phrase replaces ``e_N``.
+    """
     turns = record.get("conversations") or []
     if len(turns) < 3:
         return None
@@ -86,10 +125,10 @@ def convert_record(record: dict) -> dict | None:
     if not entities:
         return None
 
-    return {
-        "input": text,
-        "output": {"entities": entities, "entity_descriptions": descriptions},
-    }
+    output = {"entities": entities, "entity_descriptions": descriptions}
+    if phrase_keys:
+        output, _merges = rekey_output(output)
+    return {"input": text, "output": output}
 
 
 def main() -> int:
@@ -101,12 +140,16 @@ def main() -> int:
                         help="Maximum input records to read (-1 = all)")
     parser.add_argument("--repo", default="Universal-NER/Pile-NER-definition",
                         help="HuggingFace dataset repo")
+    parser.add_argument("--phrase-keys", action="store_true",
+                        help="Use each definition phrase as the entity key. "
+                             "Default: e_0, e_1, ... with the phrase in entity_descriptions.")
     add_split_args(parser)
     args = parser.parse_args()
 
     from datasets import load_dataset
 
     print(f"Streaming {args.repo}...")
+    print(f"keys={'phrase' if args.phrase_keys else 'e_N'}")
     ds = load_dataset(args.repo, split="train", streaming=True)
 
     emitted = 0
@@ -117,7 +160,7 @@ def main() -> int:
         for idx, record in enumerate(ds):
             if 0 <= args.max_records <= idx:
                 break
-            converted = convert_record(record)
+            converted = convert_record(record, phrase_keys=args.phrase_keys)
             if converted is None:
                 skipped_empty += 1
                 continue

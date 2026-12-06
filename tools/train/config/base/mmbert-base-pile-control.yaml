@@ -1,0 +1,78 @@
+# mmBERT-base on the paired pile control only (data/pile_ner_def_ab, e_N keys).
+# Every other knob matches tools/train/config/base/mmbert-base.yaml.
+model:
+  encoder: jhu-clsp/mmBERT-base
+  # EXPLICIT, and it was not before: `from_encoder` defaults to "span"
+  # (train.py `architecture or "span"`), so this config has always built a SPAN
+  # model by omission. 77 of 88 live configs now say `boundary`, so a silent
+  # default that contradicts the pivot is worth naming rather than inheriting.
+  # Unchanged behaviour -- this states what it already did.
+  architecture: span
+  max_width: 20
+  max_len: 8192            # encoder positional capacity; inference handles 8k
+  struct_loss: focal
+  struct_pos_weight: 8.0
+  focal_gamma: 2.0
+  focal_alpha: 0.25
+  counting_layer: count_lstm_v2
+
+training:
+  output_dir: ./out/mmbert-base-pile-control
+  experiment_name: mmbert_base_pile_control
+  # 0, not the processor default 0.2, which renames entity keys to "entity N"
+  # (gliner2/processor.py SamplingConfig.synthetic_entity_label_prob).
+  # A dict sets only this field. schema_dropout: false would zero every *_prob.
+  schema_dropout:
+    synthetic_entity_label_prob: 0.0
+  data_parallel: false
+  num_epochs: 3
+  batch_size: 4
+  gradient_accumulation_steps: 2
+  encoder_lr: 1.0e-5
+  task_lr: 3.0e-4
+  warmup_ratio: 0.05
+  scheduler_type: cosine_restarts
+  bf16: true
+  fp16: false
+  max_grad_norm: 1.0
+  eval_strategy: epoch
+  metric_for_best: eval_loss
+  greater_is_better: false
+  save_best: true
+  save_total_limit: 3
+  logging_steps: 10
+  num_workers: 0
+  validate_data: false
+  max_len: 8192
+
+eval:
+  batch_size: 8
+  threshold: 0.5      # fallback if threshold_sweep is unset
+  threshold_sweep: true  # calibrate against val set; see tools/train/train.py docstring
+  eval_by_language: false   # default
+  # stopword_languages: [eng, fra, deu, zho, jpn, kor, uzb, kat]
+  # stopword_yaml: stopwords.yaml  # relative to this config file; defaults to stopwords.yaml
+
+# Optional label transforms applied to train/val/test. Roll-up keeps the parent
+# segment (ORG.Media -> ORG); map renames labels afterwards. Leave rollup:false
+# and map:{} for no transform.
+labels:
+  entities:
+    rollup: false
+    separator: "."
+    map: {}          # e.g. {ORG: ORGANIZATION} to rename labels after roll-up
+  relations:
+    rollup: false
+    separator: "."
+    map: {}          # e.g. {ORG: ORGANIZATION} to rename labels after roll-up
+  events:
+    rollup: false
+    separator: "."
+    map: {}          # e.g. {ORG: ORGANIZATION} to rename labels after roll-up
+
+# This arm trains only its pile corpus. The other corpora and event_files in
+# mmbert-base.yaml are omitted on purpose.
+data:
+  corpora:
+    - data/pile_ner_def_ab
+  event_files: {}
