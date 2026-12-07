@@ -1003,6 +1003,9 @@ class BaseExtractorModel(PreTrainedModel):
         whitespace, and merges Chinese. A whitespace language code is accepted
         and does not change tokenization. When both ``ar`` and ``fa`` are
         named, each sample's language chooses the Arabic-script splitter.
+        ``"segmented:vi"`` joins Vietnamese syllables with underthesea and is
+        off until named. When ``vi`` is named with a whitespace language, the
+        sample language chooses.
         Changing a pretrained model's word boundaries can affect quality unless
         training used the same splitter. A string spec is stored on the config
         and reloaded with the checkpoint. A checkpoint that never set one has no

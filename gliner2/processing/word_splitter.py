@@ -116,14 +116,16 @@ logger = logging.getLogger(__name__)
 
 # Dictionary cuts. Refiners split a whitespace token into smaller slices.
 # Mergers join the character tokens WhitespaceTokenSplitter already emitted.
-# Farsi is a refiner with no dictionary: it only splits on ZWNJ.
+# Vietnamese joins syllables that are already separated by spaces. It is off
+# until named. Farsi is a refiner with no dictionary: it only splits on ZWNJ.
 # Arabic is off until named: CAMeL decides the clitics, and only slices of the
 # original word are kept. Whitespace codes are accepted so a mixed spec can
 # name them; they add no segmenter.
 REFINER_LANGUAGES = ("th", "lo", "km", "my", "fa")
 MERGER_LANGUAGES = ("zh", "ja", "ko")
+VIETNAMESE_LANGUAGES = ("vi",)
 WHITESPACE_LANGUAGES = ("en", "de", "fr", "es", "it", "nl", "pl", "pt", "tr", "kk")
-SEGMENT_LANGUAGES = REFINER_LANGUAGES + MERGER_LANGUAGES + ("ar",)
+SEGMENT_LANGUAGES = REFINER_LANGUAGES + MERGER_LANGUAGES + ("ar",) + VIETNAMESE_LANGUAGES
 KNOWN_SEGMENT_LANGUAGES = SEGMENT_LANGUAGES + WHITESPACE_LANGUAGES
 
 _SPLITTER_LABEL = {
@@ -136,6 +138,7 @@ _SPLITTER_LABEL = {
     "lo": "laonlp",
     "km": "khmernltk",
     "my": "pyidaungsu",
+    "vi": "underthesea word_tokenize",
 }
 
 # ISO 639-2 codes lumi and the corpus census emit, plus the bibliographic duplicates.
@@ -165,6 +168,7 @@ _LANG_ALIASES = {
     "khm": "km",
     "mya": "my",
     "bur": "my",
+    "vie": "vi",
 }
 
 # Harakat CAMeL strips from atbtok. The slice we keep is still the original surface.
@@ -343,6 +347,64 @@ def _cover_spans(spans: Sequence[tuple[int, int]], length: int) -> Optional[list
     return covered
 
 
+_INLINE_SPACE = set(" \t\u00a0\u3000")
+
+
+def _gap_is_inline_space(text: str, end: int, start: int) -> bool:
+    return all(ch in _INLINE_SPACE for ch in text[end:start])
+
+
+def _latin_run_token(token: str) -> bool:
+    """A whitespace token underthesea may join: Latin, digits, or punctuation."""
+    if not token or _keep_whole(token):
+        return False
+    return all(_script_family(ch) is None for ch in token)
+
+
+def _align_spaced_pieces(run: str, parts: Any) -> Optional[list[tuple[int, int]]]:
+    """Map underthesea pieces onto slices of ``run``.
+
+    List form keeps the space inside a multi-syllable word. Text form writes
+    an underscore there. Either may match the source. Spaces between words are
+    not tokens. A piece that is not the next slice returns None.
+    """
+    if isinstance(parts, (str, bytes)) or parts is None:
+        return None
+    try:
+        pieces = list(parts)
+    except TypeError:
+        return None
+    if not pieces:
+        return None
+    i = 0
+    out: list[tuple[int, int]] = []
+    n = len(run)
+    for raw in pieces:
+        if not isinstance(raw, str) or raw == "":
+            return None
+        piece = raw.replace("_", " ")
+        while i < n and run[i] in _INLINE_SPACE and not piece.startswith(run[i]):
+            i += 1
+        if i < n and run.startswith(piece, i):
+            out.append((i, i + len(piece)))
+            i += len(piece)
+            continue
+        return None
+    while i < n and run[i] in _INLINE_SPACE:
+        i += 1
+    if i != n:
+        return None
+    return out
+
+
+def _segment_vi(run: str) -> Optional[list[str]]:
+    """underthesea word_tokenize. Pieces are aligned onto the source afterwards."""
+    mod = _load("underthesea")
+    if mod is None:
+        return None
+    return list(mod.word_tokenize(run, format="list"))
+
+
 def _segment_ko(run: str) -> Optional[list[str]]:
     """MeCab-ko via kiwipiepy. Token text is the original slice, not the analysis form."""
     mod = _load("kiwipiepy")
@@ -502,7 +564,7 @@ def _detect_sample_lang(text: str) -> Optional[str]:
         if not _LID_WARNED:
             _LID_WARNED = True
             logger.warning(
-                "sample LID unavailable; arabic-script runs stay on whitespace"
+                "sample LID unavailable; shared-script runs stay on whitespace"
             )
         return None
     lang, _score = mod.detect_language(text)
@@ -519,6 +581,7 @@ _BUILTIN: dict[str, Callable[[str], Optional[Sequence[str]]]] = {
     "lo": _segment_lo,
     "km": _segment_km,
     "my": _segment_my,
+    "vi": _segment_vi,
 }
 
 
@@ -544,7 +607,10 @@ class SegmentingSplitter(WhitespaceTokenSplitter):
     and the rest of :data:`WHITESPACE_LANGUAGES`) are logged and left on this
     parent splitter. Script chooses the splitter inside one sample. When the
     spec names both ``ar`` and ``fa``, the sample language chooses, because
-    those two share the Arabic script.
+    those two share the Arabic script. ``vi`` joins spaced syllables with
+    underthesea and is off until named. A multi-syllable word keeps the space
+    that was in the source. When ``vi`` is named together with a whitespace
+    language, the sample language chooses, because they share the Latin script.
     """
 
     def __init__(
@@ -589,6 +655,11 @@ class SegmentingSplitter(WhitespaceTokenSplitter):
                 "word_splitter arabic-script choice -> sample LID "
                 "(ar CAMeL, fa ZWNJ, else whitespace)"
             )
+        if "vi" in self.languages and set(self.languages) & set(WHITESPACE_LANGUAGES):
+            logger.info(
+                "word_splitter latin choice -> sample LID "
+                "(vi underthesea, else whitespace)"
+            )
 
     def _arabic_choice(self, text: str) -> Optional[str]:
         """``ar``, ``fa``, or None for the Arabic-script runs in this sample."""
@@ -627,7 +698,8 @@ class SegmentingSplitter(WhitespaceTokenSplitter):
         refined: list[tuple[str, int, int]] = []
         for (token, start, end), (kind, payload) in zip(raw, prepared):
             refined.extend(self._apply_token(token, start, end, kind, payload, arabic))
-        for token, start, end in self._merge(text, refined):
+        merged = self._merge(text, refined)
+        for token, start, end in self._join_vietnamese(text, merged):
             yield (token.lower() if lower else token), start, end
 
     def _warn(self, lang: str, reason: str) -> None:
@@ -841,6 +913,51 @@ class SegmentingSplitter(WhitespaceTokenSplitter):
                     merged.append((run[rel_start:rel_end], run_start + rel_start, run_start + rel_end))
             i = j
         return merged
+
+    def _use_vietnamese(self, text: str) -> bool:
+        if "vi" not in self.languages:
+            return False
+        if not (set(self.languages) & set(WHITESPACE_LANGUAGES)):
+            return True
+        code = self._lid(text) if self._lid is not None else _detect_sample_lang(text)
+        if code is None:
+            return False
+        return _canonical_lang(str(code)) == "vi"
+
+    def _join_vietnamese(
+        self, text: str, tokens: list[tuple[str, int, int]]
+    ) -> list[tuple[str, int, int]]:
+        if not self._use_vietnamese(text):
+            return tokens
+        joined: list[tuple[str, int, int]] = []
+        i = 0
+        while i < len(tokens):
+            if not _latin_run_token(tokens[i][0]):
+                joined.append(tokens[i])
+                i += 1
+                continue
+            j = i + 1
+            while (
+                j < len(tokens)
+                and _gap_is_inline_space(text, tokens[j - 1][2], tokens[j][1])
+                and _latin_run_token(tokens[j][0])
+            ):
+                j += 1
+            group = tokens[i:j]
+            run_start = group[0][1]
+            run = text[run_start : group[-1][2]]
+            parts = self._segment("vi", run)
+            rel = _align_spaced_pieces(run, parts)
+            if rel is None:
+                self._warn("vi", "unavailable" if parts is None else "returned a non-partition")
+                joined.extend(group)
+            else:
+                for rel_start, rel_end in rel:
+                    joined.append(
+                        (run[rel_start:rel_end], run_start + rel_start, run_start + rel_end)
+                    )
+            i = j
+        return joined
 
 
 WORD_SPLITTERS = {

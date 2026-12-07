@@ -1,20 +1,23 @@
 """Language specs for SegmentingSplitter.
 
 ``en`` stays on the whitespace splitter. ``ar`` keeps a CAMeL piece only when
-it is a slice of the original word. ``fa`` splits on ZWNJ. Script chooses
-inside one sample. Sample LID runs only when the spec names both ``ar`` and
-``fa``.
+it is a slice of the original word. ``fa`` splits on ZWNJ. ``vi`` joins spaced
+syllables and is off until named. Script chooses inside one sample. Sample LID
+runs only when two named languages share a script (``ar``+``fa``, or ``vi``
+plus a whitespace language).
 """
 
 import logging
 
 import pytest
 
+from gliner2.processing import word_splitter as word_splitter_mod
 from gliner2.processing.word_splitter import (
     REFINER_LANGUAGES,
     SegmentingSplitter,
     WhitespaceTokenSplitter,
     _align_camel_pieces,
+    _align_spaced_pieces,
     _camel_atbtok,
     resolve_word_splitter,
 )
@@ -295,3 +298,146 @@ def test_mixed_sample_uses_script_not_one_splitter():
     assert tokens[-1][2] == len(text)
     for token, start, end in tokens:
         assert text[start:end].lower() == token
+
+
+def test_align_spaced_pieces_keeps_the_source_space():
+    run = "Chàng trai 9x Quảng Trị khởi nghiệp từ nấm sò"
+    pieces = ["Chàng", "trai", "9", "x", "Quảng Trị", "khởi nghiệp", "từ", "nấm", "sò"]
+    rel = _align_spaced_pieces(run, pieces)
+    assert rel is not None
+    assert [run[start:end] for start, end in rel] == pieces
+    assert _align_spaced_pieces("thành phố", ["thành_phố"]) == [(0, len("thành phố"))]
+    assert _align_spaced_pieces("Hà Nội, Việt Nam", ["Hà Nội", ",", "Việt Nam"]) == [
+        (0, len("Hà Nội")),
+        (len("Hà Nội"), len("Hà Nội") + 1),
+        (len("Hà Nội, "), len("Hà Nội, Việt Nam")),
+    ]
+    assert _align_spaced_pieces("thành phố", ["thanh pho"]) is None
+    assert _align_spaced_pieces("thành phố", "thành_phố") is None
+
+
+def test_vietnamese_joins_syllables_as_source_slices():
+    def segment(run):
+        assert run == "thành phố Hồ Chí Minh"
+        return ["thành_phố", "Hồ Chí Minh"]
+
+    splitter = SegmentingSplitter(languages=("vi",), segmenters={"vi": segment})
+    text = "thành phố Hồ Chí Minh"
+    assert _surfaces(text, list(splitter(text, lower=False))) == ["thành phố", "Hồ Chí Minh"]
+
+
+def test_vietnamese_rewrite_keeps_whitespace_tokens(caplog):
+    caplog.set_level(logging.WARNING, logger="gliner2.processing.word_splitter")
+
+    def segment(_run):
+        return ["thanh pho"]
+
+    splitter = SegmentingSplitter(languages=("vi",), segmenters={"vi": segment})
+    text = "thành phố Hồ Chí Minh"
+    assert list(splitter(text, lower=False)) == list(WhitespaceTokenSplitter()(text, lower=False))
+    assert "segmenter vi returned a non-partition" in caplog.text
+
+
+def test_vietnamese_is_off_until_named():
+    def boom(_run):
+        raise AssertionError("vi")
+
+    splitter = SegmentingSplitter(segmenters={"vi": boom})
+    text = "thành phố Hồ Chí Minh"
+    assert splitter.languages == REFINER_LANGUAGES
+    assert list(splitter(text, lower=False)) == list(WhitespaceTokenSplitter()(text, lower=False))
+
+
+def test_vietnamese_alias_and_log(caplog):
+    caplog.set_level(logging.INFO, logger="gliner2.processing.word_splitter")
+    splitter = resolve_word_splitter("segmented:vie")
+    assert splitter.languages == ("vi",)
+    assert "vi -> underthesea word_tokenize" in caplog.text
+    assert "sample LID" not in caplog.text
+
+
+def test_vietnamese_and_english_use_sample_lid(caplog):
+    caplog.set_level(logging.INFO, logger="gliner2.processing.word_splitter")
+    seen = []
+
+    def segment(run):
+        seen.append(run)
+        return ["thành phố"]
+
+    def lid(text):
+        return "en" if text.startswith("Hello") else "vie"
+
+    splitter = SegmentingSplitter(
+        languages=("vi", "en"), segmenters={"vi": segment}, lid=lid
+    )
+    assert "latin choice -> sample LID" in caplog.text
+    english = "Hello city"
+    assert list(splitter(english, lower=False)) == list(WhitespaceTokenSplitter()(english, lower=False))
+    assert seen == []
+    text = "thành phố"
+    assert _surfaces(text, list(splitter(text, lower=False))) == ["thành phố"]
+    assert seen == [text]
+
+
+def test_vietnamese_alone_does_not_call_lid():
+    def lid(_text):
+        raise AssertionError("lid")
+
+    def segment(run):
+        return ["thành phố"] if run == "thành phố" else [run]
+
+    splitter = SegmentingSplitter(languages=("vi",), segmenters={"vi": segment}, lid=lid)
+    text = "thành phố"
+    assert _surfaces(text, list(splitter(text, lower=False))) == ["thành phố"]
+
+
+def test_vietnamese_stops_at_a_newline_and_at_another_script():
+    seen = []
+
+    def segment(run):
+        seen.append(run)
+        return [run]
+
+    splitter = SegmentingSplitter(languages=("vi",), segmenters={"vi": segment})
+    lines = "thành phố\nHồ Chí Minh"
+    assert _surfaces(lines, list(splitter(lines, lower=False))) == ["thành phố", "Hồ Chí Minh"]
+    assert seen == ["thành phố", "Hồ Chí Minh"]
+    seen.clear()
+    mixed = "thành phố สวัสดี"
+    tokens = list(splitter(mixed, lower=False))
+    assert [token for token, _, _ in tokens] == ["thành phố", "สวัสดี"]
+    assert seen == ["thành phố"]
+    for token, start, end in tokens:
+        assert mixed[start:end] == token
+
+
+def test_vietnamese_unavailable_keeps_whitespace(monkeypatch, caplog):
+    caplog.set_level(logging.WARNING, logger="gliner2.processing.word_splitter")
+    monkeypatch.setitem(word_splitter_mod._BUILTIN, "vi", lambda _run: None)
+    splitter = resolve_word_splitter("segmented:vi")
+    text = "thành phố Hồ Chí Minh"
+    assert list(splitter(text, lower=False)) == list(WhitespaceTokenSplitter()(text, lower=False))
+    assert "segmenter vi unavailable" in caplog.text
+
+
+def test_real_underthesea_matches_the_traced_sentences():
+    pytest.importorskip("underthesea")
+    splitter = resolve_word_splitter("segmented:vi")
+    traced = {
+        "Chàng trai 9x Quảng Trị khởi nghiệp từ nấm sò": [
+            "Chàng",
+            "trai",
+            "9",
+            "x",
+            "Quảng Trị",
+            "khởi nghiệp",
+            "từ",
+            "nấm",
+            "sò",
+        ],
+        "Hà Nội, Việt Nam": ["Hà Nội", ",", "Việt Nam"],
+        "thành phố Hồ Chí Minh": ["thành phố", "Hồ Chí Minh"],
+        "Tôi đang học tiếng Việt.": ["Tôi", "đang", "học", "tiếng", "Việt", "."],
+    }
+    for text, expected in traced.items():
+        assert _surfaces(text, list(splitter(text, lower=False))) == expected
