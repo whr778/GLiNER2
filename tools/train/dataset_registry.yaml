@@ -312,6 +312,24 @@ datasets:
     hf_jsonl: whr778/thainer_v2_2
     language: [th]
     description: "Thai news NER, already newmm-tokenized. 16 types. Official train/validation/test. CC-BY-3.0."
+  phoner_covid19:
+    name: PhoNER COVID-19
+    provenance: human
+    tasks: NER (Vietnamese, 10 types)
+    license: research use (VinAI); not redistributable
+    source_url: https://github.com/VinAIResearch/PhoNER_COVID19
+    language: [vi]
+    description: "Syllable-level COVID-19 NER (Truong, Dao, and Nguyen, NAACL 2021). Official train/dev/test, 10 types. Research and education only. The release forbids redistribution in any form, so there is no hf_jsonl mirror; convert_phoner_covid.py re-downloads the syllable files. Cite the NAACL paper when the corpus is used."
+  vietnamese_ecommerce_ner:
+    name: ViEcomNER
+    provenance: human
+    tasks: NER (Vietnamese product titles, 24 types)
+    license: cc-by-nc-sa-4.0
+    hf_id: tnhyen/vietnamese-ecommerce-ner
+    source_url: https://huggingface.co/datasets/tnhyen/vietnamese-ecommerce-ner
+    hf_jsonl: whr778/vietnamese_ecommerce_ner
+    language: [vi]
+    description: "Vietnamese product-title NER, 24 types, character offsets on the raw title. Official train/validation/test. CC-BY-NC-SA-4.0."
   # --- Relation extraction ---
   sentence_rex:
     name: sentence_rex
@@ -665,6 +683,15 @@ datasets:
     hf_jsonl: whr778/wojood_hadath
     language: [ar]
     description: "Arabic named-event mentions with hasAgent, hasLocation, and hasDate (Aljabari et al., ArabicNLP 2024). Official train/val/test, sentence-level, no source offsets. CC-BY-4.0 plus the authors' limit to non-malicious, peaceful, and non-military use. Cite that paper when the corpus is used."
+  bkee:
+    name: BKEE
+    provenance: human
+    tasks: Event extraction (Vietnamese, trigger + arguments)
+    license: cc-by-nc-4.0
+    source_url: https://github.com/nhungnt7/BKEE
+    hf_jsonl: whr778/bkee
+    language: [vi]
+    description: "Vietnamese ACE-style event extraction (Nguyen et al., LREC-COLING 2024). 33 subtypes and 28 roles, sentence-level, character offsets, official train/dev/test. Entity mentions are kept. CC-BY-NC-4.0. Cite that paper when the corpus is used."
   mendeley_ed:
     name: Event Detection Dataset (Mendeley)
     provenance: human

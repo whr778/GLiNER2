@@ -120,6 +120,14 @@ run_step klue_re             uv run python tools/data/convert_klue.py --task re 
 # CC-BY-3.0. Official train/validation/test.
 run_step thainer_v2_2        uv run python tools/data/convert_thainer.py --out data/thainer_v2_2.jsonl
 
+# Vietnamese NER. Both auto-download.
+# phoner_covid19 is research-only and the VinAI terms forbid redistribution, so
+# there is no hf_jsonl mirror: the converter re-downloads the syllable files.
+# vietnamese_ecommerce_ner is CC-BY-NC-SA-4.0 and restores from whr778/vietnamese_ecommerce_ner.
+run_step phoner_covid19     uv run python tools/data/convert_phoner_covid.py --out data/phoner_covid19.jsonl
+run_step vietnamese_ecommerce_ner uv run python tools/data/convert_vietnamese_ecommerce_ner.py \
+                                 --out data/vietnamese_ecommerce_ner.jsonl
+
 # BioRED (biomedical NER + RE) from the NCBI release (~2 MB zip).
 run_step biored              uv run python tools/data/convert_biored.py --out data/biored.jsonl
 # SciERC (scientific NER + RE) from the AI2 release. NB: the default download is
@@ -177,6 +185,10 @@ WOJOOD_HADATH_ROOT="${WOJOOD_HADATH_ROOT:-data/WojoodHadath}"
 run_optional wojood_hadath "$WOJOOD_HADATH_ROOT/train/train.json" \
     uv run python tools/data/convert_wojood_hadath.py \
         --input "$WOJOOD_HADATH_ROOT" --out data/wojood_hadath.jsonl
+
+# BKEE — Vietnamese event extraction. Auto-downloads the processed JSONL.
+# CC-BY-NC-4.0. The converted splits restore from whr778/bkee.
+run_step bkee             uv run python tools/data/convert_bkee.py --out data/bkee.jsonl
 
 # CMNEE — Chinese military event extraction. Manual Google Drive download.
 run_optional cmnee_train data/cmnee/CMNEE/train.json \
