@@ -5,8 +5,9 @@ VinAI ships the annotation on syllable tokens (Truong, Dao, and Nguyen, NAACL
 run becomes ``{text, start, end}``. Official train/dev/test are kept. A text
 that also appears in a held-out split is dropped from train, then val.
 
-The release terms allow research and education and forbid redistribution, so
-this converter re-downloads the syllable files and nothing here is mirrored.
+The release terms allow research and education and forbid redistribution.
+The converted splits are mirrored privately at ``whr778/phoner_covid19`` so
+``restore_from_hf.py`` can bring them back. That mirror is not a publication.
 
 Usage::
 

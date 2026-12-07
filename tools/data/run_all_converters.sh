@@ -121,8 +121,8 @@ run_step klue_re             uv run python tools/data/convert_klue.py --task re 
 run_step thainer_v2_2        uv run python tools/data/convert_thainer.py --out data/thainer_v2_2.jsonl
 
 # Vietnamese NER. Both auto-download.
-# phoner_covid19 is research-only and the VinAI terms forbid redistribution, so
-# there is no hf_jsonl mirror: the converter re-downloads the syllable files.
+# phoner_covid19 is research-only. The private mirror whr778/phoner_covid19 is
+# for restore_from_hf.py only; the VinAI terms forbid republication.
 # vietnamese_ecommerce_ner is CC-BY-NC-SA-4.0 and restores from whr778/vietnamese_ecommerce_ner.
 run_step phoner_covid19     uv run python tools/data/convert_phoner_covid.py --out data/phoner_covid19.jsonl
 run_step vietnamese_ecommerce_ner uv run python tools/data/convert_vietnamese_ecommerce_ner.py \

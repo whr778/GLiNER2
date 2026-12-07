@@ -47,7 +47,7 @@ All corpora listed in `TRAINING_DATA.md` can be used for **internal / non-commer
 
 ### Research-Only / Licensed / Publisher-Text Caches (Research Permitted, NOT Redistributable)
 - `ace2005` (`ace2005_eng`, `ace2005_ara`, `ace2005_zho`, `ace2005_off`) — `LDC (LDC2006T06)` (**usable for research only by organizations/seats holding the LDC2006T06 license**; [LDC2006T06](https://catalog.ldc.upenn.edu/LDC2006T06))
-- `phoner_covid19` (`PhoNER COVID-19`) — research and education only; the VinAI terms forbid redistribution in any original or modified form, so there is no `hf_jsonl` mirror ([VinAIResearch/PhoNER_COVID19](https://github.com/VinAIResearch/PhoNER_COVID19)). Cite Truong, Dao, and Nguyen (NAACL 2021) when the corpus is used.
+- `phoner_covid19` (`PhoNER COVID-19`) — research and education only; the VinAI terms forbid redistribution in any original or modified form. The private mirror [`whr778/phoner_covid19`](https://huggingface.co/datasets/whr778/phoner_covid19) exists only so `restore_from_hf.py` can recover the converted splits. Do not make it public. Cite Truong, Dao, and Nguyen (NAACL 2021) when the corpus is used. ([source](https://github.com/VinAIResearch/PhoNER_COVID19))
 - `scierc` (`SciERC`) — `research use (AI2)` ([AI2 SciIE](http://nlp.cs.washington.edu/sciIE/))
 - `docee` & `docee_zh` (`DocEE`) — academic benchmark over third-party publisher-copyright news text ([`tongmeihan1995/docee`](https://github.com/tongmeihan1995/docee))
 - `turkish_event` (`turkish_event_type`, `turkish_pool_general`) — LLM-annotated Turkish news ([`umutertugrul/turkish-news-1.8M-tokenized`](https://huggingface.co/datasets/umutertugrul/turkish-news-1.8M-tokenized))
@@ -66,7 +66,7 @@ All corpora listed in `TRAINING_DATA.md` can be used for **internal / non-commer
 
 ### A. Explicitly Non-Redistributable (Restricted by LDC, Research-Only Terms, or Publisher Copyright)
 - `ace2005` (`ace2005_eng`, `ace2005_ara`, `ace2005_zho`, `ace2005_off`) — `LDC (LDC2006T06)`; explicitly barred from redistribution and kept off Hugging Face entirely (`TRAINING.md` §3a).
-- `phoner_covid19` (`PhoNER COVID-19`) — VinAI terms forbid redistribution in any original or modified form. No Hub mirror. The converter re-downloads the syllable files.
+- `phoner_covid19` (`PhoNER COVID-19`) — VinAI terms forbid redistribution in any original or modified form. `whr778/phoner_covid19` is a private restore mirror only, the same rule as SciERC. Do not republish it.
 - `scierc` (`SciERC`) — `research use (AI2)`; explicitly marked non-redistributable in `TRAINING.md` §3a (any Hub mirror must remain private for internal recovery only).
 - `turkish_event` (plus `turkish_event_type`, `turkish_event_type_pilots`, `turkish_pool_general`) — `not redistributable`; underlying news text remains publisher copyright.
 - `cc_news_haiku45`, `cc_news_events_haiku45`, `cc_news_events_sonnet55_v2` (and `*_coref_llm`) — `unknown` upstream card license + publisher-copyright news text; documented in `TRAINING_DATA.md` as *"a private research cache and not redistributable"*.

@@ -7,7 +7,9 @@ Sentences with no placeable trigger are dropped. Official train/dev/test are
 kept. A sentence that also appears in a held-out split is dropped from train,
 then val.
 
-License: CC-BY-NC-4.0. Cite the paper when the corpus is used.
+License: CC-BY-NC-4.0. Cite the paper when the corpus is used. The converted
+splits are mirrored privately at ``whr778/bkee`` and restored by
+``tools/data/restore_from_hf.py``.
 
 Usage::
 

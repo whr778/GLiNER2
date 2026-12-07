@@ -318,8 +318,9 @@ datasets:
     tasks: NER (Vietnamese, 10 types)
     license: research use (VinAI); not redistributable
     source_url: https://github.com/VinAIResearch/PhoNER_COVID19
+    hf_jsonl: whr778/phoner_covid19
     language: [vi]
-    description: "Syllable-level COVID-19 NER (Truong, Dao, and Nguyen, NAACL 2021). Official train/dev/test, 10 types. Research and education only. The release forbids redistribution in any form, so there is no hf_jsonl mirror; convert_phoner_covid.py re-downloads the syllable files. Cite the NAACL paper when the corpus is used."
+    description: "Syllable-level COVID-19 NER (Truong, Dao, and Nguyen, NAACL 2021). Official train/dev/test, 10 types. Research and education only. The VinAI terms forbid redistribution, so the mirror is private and is only for restoring this machine. Cite the NAACL paper when the corpus is used."
   vietnamese_ecommerce_ner:
     name: ViEcomNER
     provenance: human

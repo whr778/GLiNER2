@@ -1,7 +1,9 @@
 """Convert ViEcomNER product-title NER to GLiNER2 JSONL.
 
 ``tnhyen/vietnamese-ecommerce-ner`` is Vietnamese product titles with character
-offsets and 24 labels (CC-BY-NC-SA-4.0). The stored entity text is ignored when
+offsets and 24 labels (CC-BY-NC-SA-4.0). The converted splits are mirrored
+privately at ``whr778/vietnamese_ecommerce_ner`` and restored by
+``tools/data/restore_from_hf.py``. The stored entity text is ignored when
 it disagrees with the slice: the slice is the gold. Official
 train/validation/test are kept. A title that also appears in a held-out split
 is dropped from train, then val.
