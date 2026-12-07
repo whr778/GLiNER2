@@ -1,0 +1,48 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Python: Current File (uv)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${file}",
+            "console": "integratedTerminal",
+            "justMyCode": false
+        },
+        {
+            "name": "ETL: RAMS convert",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "/Users/williamroe/development/git/GLiNER2/tools/data/convert_rams.py",
+            "args": [
+                "--input",
+                "data/RAMS_1.0c/data/train.jsonlines",
+                "--out",
+                "out/debug-etl/rams.sample.jsonl",
+                "--max-records",
+                "2"
+            ],
+            "python": "/Users/williamroe/development/git/GLiNER2/.venv/bin/python",
+            "cwd": "/Users/williamroe/development/git/GLiNER2",
+            "console": "integratedTerminal",
+            "justMyCode": false,
+            "stopOnEntry": true
+        },
+        {
+            "name": "Train: events (short, stop after first batches)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "/Users/williamroe/development/git/GLiNER2/tools/train/train.py",
+            "args": [
+                "--config",
+                "tools/train/config/events/wikievents-eb23a.yaml"
+            ],
+            "python": "/Users/williamroe/development/git/GLiNER2/.venv/bin/python",
+            "cwd": "/Users/williamroe/development/git/GLiNER2",
+            "console": "integratedTerminal",
+            "justMyCode": false,
+            "stopOnEntry": true
+        }
+    ]
+}
+
