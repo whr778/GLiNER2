@@ -123,3 +123,31 @@ def test_segmented_th_splits_a_whitespace_token(tmp_path):
     assert tokens(plain.processor.word_splitter) == [_THAI]
     assert tokens(model.processor.word_splitter) == ["ทักษิณ", "ชินวัตร"]
     assert tokens(reloaded.processor.word_splitter) == ["ทักษิณ", "ชินวัตร"]
+
+
+class _ProbeModel:
+    def __init__(self, spec, tokens):
+        self.config = type("Cfg", (), {"word_splitter": spec})()
+        self.processor = type("Proc", (), {})()
+        self.processor.word_splitter = lambda text, lower=False: [
+            (tok, 0, len(tok)) for tok in tokens
+        ]
+
+
+def test_camel_proof_accepts_the_real_split(capsys):
+    _train().prove_camel_splitter(_ProbeModel("segmented:ar", ["و", "الشرطة"]))
+    assert "[treatment-gate] word_splitter=segmented:ar والشرطة -> ['و', 'الشرطة']" in capsys.readouterr().out
+
+
+def test_camel_proof_refuses_a_word_that_stayed_whole():
+    with pytest.raises(SystemExit):
+        _train().prove_camel_splitter(_ProbeModel("segmented:ar", ["والشرطة"]))
+
+
+def test_camel_proof_ignores_a_spec_that_does_not_name_arabic():
+    def explode(text, lower=False):
+        raise AssertionError("splitter should not be called")
+
+    model = _ProbeModel("segmented:th", [])
+    model.processor.word_splitter = explode
+    _train().prove_camel_splitter(model)

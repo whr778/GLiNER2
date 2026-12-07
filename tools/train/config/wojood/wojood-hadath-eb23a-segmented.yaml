@@ -1,0 +1,80 @@
+# Wojood Hadath, same recipe as wojood-hadath-eb23a.yaml, plus CAMeL.
+#
+# The only config change from that file is model.word_splitter. The published
+# whitespace model (commit 8cd4a806, event_argument strict micro-F1 0.6677)
+# stays the control. This train runs current HEAD, so a delta against 0.6677
+# also includes the boundary-loss, task_lr, and threshold-selection commits
+# after 8cd4a806. It is not a splitter-only delta.
+#
+# Train+val edge-hit rate was 3042/3042 on both splitters (gained 0, lost 0).
+# 2130/28602 whitespace tokens became more than one slice. The job refuses to
+# train unless والشرطة splits to و + الشرطة.
+#
+# Single-run noise floor: ±0.02 strict micro-F1.
+model:
+  pretrained: whr778/gliner2-eb23a
+  architecture: boundary
+  word_splitter: "segmented:ar"
+
+training:
+  checkpoint_restart: null
+  output_dir: ./out/wojood-hadath-eb23a-segmented
+  experiment_name: wojood_hadath_eb23a_segmented
+  data_parallel: false
+  num_epochs: 6
+  batch_size: 4
+  gradient_accumulation_steps: 4
+  encoder_lr: 2.0e-5
+  task_lr: 2.0e-4
+  encoder_lr_backbone_only: true
+  warmup_ratio: 0.10
+  scheduler_type: cosine
+  bf16: true
+  fp16: false
+  max_grad_norm: 1.0
+  gold_injection_start: 0.75
+  gold_injection_end: 0.25
+  eval_strategy: epoch
+  metric_for_best: eval_event_argument_strict_micro_f1
+  greater_is_better: true
+  save_best: true
+  save_total_limit: 2
+  save_epoch_checkpoint: true
+  logging_steps: 10
+  num_workers: 2
+  validate_data: false
+  allow_invalid_samples: true
+  error_policy: skip
+  on_capacity_exceeded: truncate_with_warning
+  negative_pools: auto
+  negative_labels_per_dim:
+    entities: 4
+    events: 6
+  negative_label_seed: 42
+  negative_gold_full_roles: true
+  schema_dropout: false
+  sliding_window: true
+  max_len: 4096
+  window_stride: 3072
+  gradient_checkpointing: true
+  pin_memory: true
+  early_stopping: false
+  seed: 42
+  default_schema_mode: dataset
+
+eval:
+  batch_size: 2
+  threshold: 0.3
+  threshold_sweep: true
+  calibration_menu: model_schema
+  global_decode: true
+  eval_by_language: true
+  metric_sweep: true
+  model_schema: true
+
+labels_file: labels/unified-full-v4.yaml
+
+data:
+  corpora:
+    - data/wojood_hadath
+  event_files: {}

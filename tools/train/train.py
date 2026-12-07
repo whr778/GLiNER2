@@ -2436,6 +2436,31 @@ def _build_training_config(cfg: Dict) -> TrainingConfig:
     return config
 
 
+_CAMEL_PROBE = "والشرطة"
+_CAMEL_PROBE_TOKENS = ["و", "الشرطة"]
+
+
+def prove_camel_splitter(model) -> None:
+    """Print one line showing CAMeL split a real word, or refuse to train.
+
+    The startup log names the splitter even when every analysis is rejected
+    and the words stay whole. This calls the splitter and exits unless
+    ``والشرطة`` comes back as ``و`` + ``الشرطة``.
+    """
+    spec = getattr(getattr(model, "config", None), "word_splitter", None)
+    if not isinstance(spec, str) or not spec.startswith("segmented:"):
+        return
+    names = {part.strip().lower() for part in spec.split(":", 1)[1].split(",") if part.strip()}
+    if "ar" not in names and "ara" not in names:
+        return
+    splitter = model.processor.word_splitter
+    tokens = [tok for tok, _, _ in splitter(_CAMEL_PROBE, lower=False)]
+    line = f"[treatment-gate] word_splitter={spec} {_CAMEL_PROBE} -> {tokens}"
+    print(line, flush=True)
+    if tokens != _CAMEL_PROBE_TOKENS:
+        raise SystemExit(f"{line} -- refusing to train")
+
+
 def main(config_path: str) -> None:
     # Under torchrun (DDP) only rank 0 estimates ETA and writes results/blind-test;
     # all ranks run trainer.train(). LOCAL_RANK is unset (-> -1) for single-process.
@@ -2463,6 +2488,7 @@ def main(config_path: str) -> None:
 
     print(f"[seed] model init seeded with {_seed_model_init(cfg)} before the build", flush=True)
     model = _build_model(cfg["model"])
+    prove_camel_splitter(model)
     base_default_schema = copy.deepcopy(getattr(model.config, "default_schema", None))
 
     # Popped before TrainingConfig: it is a data-pipeline gate, not a trainer field.
