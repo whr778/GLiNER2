@@ -180,8 +180,11 @@ def _unalignable_entity_error(
         "Han, hiragana, katakana, and hangul are already one character per token. "
         "Thai, Lao, Khmer, and Myanmar are unspaced and stay one token until "
         "word_splitter=\"segmented\" cuts them with a dictionary. That setting also "
-        "splits a Farsi word on ZWNJ. A dictionary result that is not a partition of "
-        "the original string is discarded and these whitespace tokens are kept."
+        "splits a Farsi word on ZWNJ. Naming ar in the spec cuts Arabic clitics with "
+        "CAMeL when the pieces are slices of the original word. Whitespace codes such "
+        "as en stay on this splitter. Naming both ar and fa uses the sample language "
+        "to choose CAMeL or the ZWNJ cut. A dictionary result that is not a partition "
+        "of the original string is discarded and these whitespace tokens are kept."
     )
     return ValueError(" ".join(detail))
 

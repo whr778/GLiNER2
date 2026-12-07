@@ -998,10 +998,14 @@ class BaseExtractorModel(PreTrainedModel):
 
         ``"segmented"`` dictionary-cuts Thai, Lao, Khmer, Myanmar, and Farsi
         ZWNJ. Merging Chinese, Japanese, or Korean characters into words is a
-        different training contract: name those languages explicitly. Changing
-        a pretrained model's word boundaries can affect quality unless training
-        used the same splitter. A string spec is stored on the config and
-        reloaded with the checkpoint. A checkpoint that never set one has no
+        different training contract: name those languages explicitly.
+        ``"segmented:ar,en,zh,th"`` adds CAMeL for Arabic, leaves English on
+        whitespace, and merges Chinese. A whitespace language code is accepted
+        and does not change tokenization. When both ``ar`` and ``fa`` are
+        named, each sample's language chooses the Arabic-script splitter.
+        Changing a pretrained model's word boundaries can affect quality unless
+        training used the same splitter. A string spec is stored on the config
+        and reloaded with the checkpoint. A checkpoint that never set one has no
         field and reloads as whitespace.
         """
         from gliner2.processing.word_splitter import resolve_word_splitter

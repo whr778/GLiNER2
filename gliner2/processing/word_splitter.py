@@ -117,9 +117,59 @@ logger = logging.getLogger(__name__)
 # Dictionary cuts. Refiners split a whitespace token into smaller slices.
 # Mergers join the character tokens WhitespaceTokenSplitter already emitted.
 # Farsi is a refiner with no dictionary: it only splits on ZWNJ.
+# Arabic is off until named: CAMeL decides the clitics, and only slices of the
+# original word are kept. Whitespace codes are accepted so a mixed spec can
+# name them; they add no segmenter.
 REFINER_LANGUAGES = ("th", "lo", "km", "my", "fa")
 MERGER_LANGUAGES = ("zh", "ja", "ko")
-KNOWN_SEGMENT_LANGUAGES = REFINER_LANGUAGES + MERGER_LANGUAGES
+WHITESPACE_LANGUAGES = ("en", "de", "fr", "es", "it", "nl", "pl", "pt", "tr", "kk")
+SEGMENT_LANGUAGES = REFINER_LANGUAGES + MERGER_LANGUAGES + ("ar",)
+KNOWN_SEGMENT_LANGUAGES = SEGMENT_LANGUAGES + WHITESPACE_LANGUAGES
+
+_SPLITTER_LABEL = {
+    "ar": "CAMeL MLE atbtok",
+    "fa": "ZWNJ split",
+    "zh": "jieba3 cut_text",
+    "ja": "janome",
+    "ko": "kiwipiepy",
+    "th": "pythainlp newmm",
+    "lo": "laonlp",
+    "km": "khmernltk",
+    "my": "pyidaungsu",
+}
+
+# ISO 639-2 codes lumi and the corpus census emit, plus the bibliographic duplicates.
+_LANG_ALIASES = {
+    "ara": "ar",
+    "eng": "en",
+    "deu": "de",
+    "ger": "de",
+    "fra": "fr",
+    "fre": "fr",
+    "spa": "es",
+    "ita": "it",
+    "nld": "nl",
+    "dut": "nl",
+    "pol": "pl",
+    "por": "pt",
+    "tur": "tr",
+    "kaz": "kk",
+    "zho": "zh",
+    "chi": "zh",
+    "tha": "th",
+    "fas": "fa",
+    "per": "fa",
+    "jpn": "ja",
+    "kor": "ko",
+    "lao": "lo",
+    "khm": "km",
+    "mya": "my",
+    "bur": "my",
+}
+
+# Harakat CAMeL strips from atbtok. The slice we keep is still the original surface.
+_CAMEL_DIACRITICS = dict.fromkeys(list(range(0x064B, 0x0656)) + [0x0670])
+_LID_WARNED = False
 
 _REFINER_FAMILY = {
     "khmer": "km",
@@ -343,6 +393,117 @@ def _segment_my(run: str) -> Optional[list[str]]:
     return list(tokenized)
 
 
+def _canonical_lang(name: str) -> str:
+    code = name.strip().lower()
+    return _LANG_ALIASES.get(code, code)
+
+
+def _camel_dediac(text: str) -> str:
+    return text.translate(_CAMEL_DIACRITICS)
+
+
+def _flatten_camel(raw: Sequence[Any]) -> Optional[list[str]]:
+    """Split CAMeL's underscore-joined atbtok field into piece strings."""
+    flat: list[str] = []
+    for piece in raw:
+        if not isinstance(piece, str) or piece == "":
+            return None
+        parts = [part for part in piece.split("_") if part]
+        if not parts:
+            return None
+        flat.extend(parts)
+    return flat
+
+
+def _align_camel_pieces(run: str, pieces: Sequence[Any]) -> Optional[list[str]]:
+    """Map CAMeL pieces onto slices of ``run``.
+
+    A piece is kept when it is the next slice. ``ل`` + ``ال`` is the one
+    rewrite that still has a surface: ``للبيت`` is ``ل`` + ``ل`` + ``بيت``,
+    because the article's alef is not written. Anything else returns None
+    and the whitespace word stays whole.
+    """
+    flat = _flatten_camel(pieces)
+    if not flat:
+        return None
+    cleaned = [_camel_dediac(piece) for piece in flat]
+    if any(piece == "" for piece in cleaned):
+        return None
+    out: list[str] = []
+    i = 0
+    for piece in cleaned:
+        if run.startswith(piece, i):
+            out.append(run[i : i + len(piece)])
+            i += len(piece)
+            continue
+        if (
+            piece == "ال"
+            and out
+            and _camel_dediac(out[-1]) == "ل"
+            and i < len(run)
+            and run[i] == "ل"
+        ):
+            out.append(run[i : i + 1])
+            i += 1
+            continue
+        return None
+    if i != len(run) or not out:
+        return None
+    return out
+
+
+def _arabic_disambiguator() -> Any:
+    """CAMeL MLE disambiguator, loaded on the first Arabic batch."""
+    if "ar" in _ENGINES:
+        return _ENGINES["ar"]
+    mod = _load("camel_tools.disambig.mle")
+    if mod is None:
+        return None
+    engine = mod.MLEDisambiguator.pretrained()
+    _ENGINES["ar"] = engine
+    return engine
+
+
+def _camel_atbtok(words: list[str]) -> list[Any]:
+    """One atbtok analysis per word, in order, aligned onto each surface."""
+    dis = _arabic_disambiguator()
+    if dis is None:
+        return [None] * len(words)
+    analyzed = dis.disambiguate(words)
+    if len(analyzed) != len(words):
+        return [None] * len(words)
+    out: list[Any] = []
+    for word, item in zip(words, analyzed):
+        analyses = getattr(item, "analyses", None) or []
+        if not analyses:
+            out.append([word])
+            continue
+        tok = analyses[0].analysis.get("atbtok")
+        if not tok or tok == "NOAN":
+            out.append([word])
+            continue
+        aligned = _align_camel_pieces(word, str(tok).split("_"))
+        out.append(aligned if aligned is not None else str(tok).split("_"))
+    return out
+
+
+def _detect_sample_lang(text: str) -> Optional[str]:
+    """ISO 639-1 code for one sample, or None when LID is unavailable."""
+    global _LID_WARNED
+    mod = _load("lumi_language_id")
+    if mod is None:
+        if not _LID_WARNED:
+            _LID_WARNED = True
+            logger.warning(
+                "sample LID unavailable; arabic-script runs stay on whitespace"
+            )
+        return None
+    lang, _score = mod.detect_language(text)
+    if not lang:
+        return None
+    return _canonical_lang(str(lang))
+
+
 _BUILTIN: dict[str, Callable[[str], Optional[Sequence[str]]]] = {
     "zh": _segment_zh,
     "ja": _segment_ja,
@@ -370,29 +531,95 @@ class SegmentingSplitter(WhitespaceTokenSplitter):
     ``fa``. Chinese, Japanese, and Korean merge characters into words and are
     off until named, because that changes spans a character-token model
     already learned. ``fa`` splits on ZWNJ only. There is no Farsi dictionary
-    here: the usual ones rewrite the string before they cut it.
+    here: the usual ones rewrite the string before they cut it. ``ar`` runs
+    CAMeL ``atbtok`` on Arabic-script words and keeps a piece only when it is
+    a slice of the original word. Whitespace codes (``en``, ``de``, ``fr``,
+    and the rest of :data:`WHITESPACE_LANGUAGES`) are logged and left on this
+    parent splitter. Script chooses the splitter inside one sample. When the
+    spec names both ``ar`` and ``fa``, the sample language chooses, because
+    those two share the Arabic script.
     """
 
     def __init__(
         self,
         languages: Optional[tuple[str, ...]] = None,
         segmenters: Optional[dict[str, Callable[[str], Optional[Sequence[str]]]]] = None,
+        lid: Optional[Callable[[str], Any]] = None,
     ) -> None:
         if languages is None:
             languages = REFINER_LANGUAGES
-        chosen = tuple(languages)
+        chosen: list[str] = []
+        seen: set[str] = set()
+        for lang in languages:
+            code = _canonical_lang(lang)
+            if code in seen:
+                continue
+            seen.add(code)
+            chosen.append(code)
         unknown = [lang for lang in chosen if lang not in KNOWN_SEGMENT_LANGUAGES]
         if unknown:
-            known = ", ".join(KNOWN_SEGMENT_LANGUAGES)
-            raise ValueError(f"Unknown segment language {unknown!r}. Known: {known}.")
-        self.languages = chosen
+            segmenters_known = ", ".join(SEGMENT_LANGUAGES)
+            whitespace = ", ".join(WHITESPACE_LANGUAGES)
+            raise ValueError(
+                f"Unknown segment language {unknown!r}. "
+                f"Segmenters: {segmenters_known}. Whitespace: {whitespace}."
+            )
+        self.languages = tuple(chosen)
         self.segmenters = segmenters
+        self._lid = lid
         self._warned: set[tuple[str, str]] = set()
+        self._log_splitters()
+
+    def _log_splitters(self) -> None:
+        for lang in self.languages:
+            logger.info(
+                "word_splitter %s -> %s",
+                lang,
+                _SPLITTER_LABEL.get(lang, "WhitespaceTokenSplitter"),
+            )
+        if "ar" in self.languages and "fa" in self.languages:
+            logger.info(
+                "word_splitter arabic-script choice -> sample LID "
+                "(ar CAMeL, fa ZWNJ, else whitespace)"
+            )
+
+    def _arabic_choice(self, text: str) -> Optional[str]:
+        """``ar``, ``fa``, or None for the Arabic-script runs in this sample."""
+        has_ar = "ar" in self.languages
+        has_fa = "fa" in self.languages
+        if has_ar and has_fa:
+            code = self._lid(text) if self._lid is not None else _detect_sample_lang(text)
+            if code is None:
+                return None
+            code = _canonical_lang(str(code))
+            if code in ("ar", "fa"):
+                return code
+            return None
+        if has_ar:
+            return "ar"
+        if has_fa:
+            return "fa"
+        return None
 
     def __call__(self, text: str, lower: bool = True) -> Iterator[Tuple[str, int, int]]:
+        choice = self._arabic_choice(text)
+        raw = list(super().__call__(text, lower=False))
+        prepared = [self._prepare_token(text, token, start, end, choice) for token, start, end in raw]
+        words = [
+            atom
+            for kind, payload in prepared
+            if kind == "refine"
+            for (atom, _start, _end, _family), lang in payload
+            if lang == "ar"
+        ]
+        arabic_parts = self._segment_arabic_many(words) if words else []
+        if len(arabic_parts) != len(words):
+            self._warn("ar", "unavailable")
+            arabic_parts = [None] * len(words)
+        arabic = iter(arabic_parts)
         refined: list[tuple[str, int, int]] = []
-        for token, start, end in super().__call__(text, lower=False):
-            refined.extend(self._refine_token(text, token, start, end))
+        for (token, start, end), (kind, payload) in zip(raw, prepared):
+            refined.extend(self._apply_token(token, start, end, kind, payload, arabic))
         for token, start, end in self._merge(text, refined):
             yield (token.lower() if lower else token), start, end
 
@@ -406,14 +633,16 @@ class SegmentingSplitter(WhitespaceTokenSplitter):
             reason,
         )
 
-    def _refiner_lang(self, family: Optional[str]) -> Optional[str]:
+    def _lang_for(self, family: Optional[str], arabic_choice: Optional[str]) -> Optional[str]:
         if family is None:
             return None
         code = _REFINER_FAMILY.get(family)
         if code is not None and code in self.languages:
             return code
-        if family == "arabic" and "fa" in self.languages and self._has_fa_segmenter():
+        if family == "arabic" and arabic_choice == "fa" and self._has_fa_segmenter():
             return "fa"
+        if family == "arabic" and arabic_choice == "ar":
+            return "ar"
         return None
 
     def _has_fa_segmenter(self) -> bool:
@@ -427,33 +656,83 @@ class SegmentingSplitter(WhitespaceTokenSplitter):
             return None
         return fn(run)
 
-    def _refine_token(
-        self, text: str, token: str, start: int, end: int
-    ) -> list[tuple[str, int, int]]:
+    def _segment_arabic_many(self, words: list[str]) -> list[Any]:
+        """CAMeL over the sample's Arabic words, in order, so context is kept."""
+        if self.segmenters is not None and "ar" in self.segmenters:
+            fn = self.segmenters["ar"]
+            out: list[Any] = []
+            for word in words:
+                raw = fn(word)
+                if raw is None:
+                    out.append(None)
+                    continue
+                try:
+                    seq = list(raw)
+                except TypeError:
+                    out.append(None)
+                    continue
+                aligned = _align_camel_pieces(word, seq)
+                out.append(aligned if aligned is not None else seq)
+            return out
+        return _camel_atbtok(words)
+
+    def _prepare_token(
+        self,
+        text: str,
+        token: str,
+        start: int,
+        end: int,
+        arabic_choice: Optional[str],
+    ) -> tuple[str, Any]:
         if _keep_whole(token) or not self.languages:
+            return "keep", None
+        atoms, dropped_zwnj = self._atoms(
+            text, start, end, split_zwnj=(arabic_choice == "fa")
+        )
+        langs = [self._lang_for(family, arabic_choice) for *_, family in atoms]
+        if not dropped_zwnj and all(lang is None for lang in langs):
+            return "keep", None
+        if dropped_zwnj and all(lang is None for lang in langs):
+            return "zwnj", atoms
+        return "refine", list(zip(atoms, langs))
+
+    def _apply_token(
+        self,
+        token: str,
+        start: int,
+        end: int,
+        kind: str,
+        payload: Any,
+        arabic: Iterator[Any],
+    ) -> list[tuple[str, int, int]]:
+        if kind == "keep":
             return [(token, start, end)]
-        atoms, dropped_zwnj = self._atoms(text, start, end)
-        if not dropped_zwnj and not any(self._refiner_lang(family) for *_, family in atoms):
-            return [(token, start, end)]
-        if dropped_zwnj and not any(self._refiner_lang(family) for *_, family in atoms):
-            return [(atom, atom_start, atom_end) for atom, atom_start, atom_end, _ in atoms]
+        if kind == "zwnj":
+            return [(atom, atom_start, atom_end) for atom, atom_start, atom_end, _family in payload]
+        local = [next(arabic) for (_atom, _s, _e, _family), lang in payload if lang == "ar"]
         pieces: list[tuple[str, int, int]] = []
-        for atom, atom_start, atom_end, family in atoms:
-            lang = self._refiner_lang(family)
+        seen = 0
+        for (atom, atom_start, atom_end, _family), lang in payload:
             if lang is None:
                 pieces.append((atom, atom_start, atom_end))
                 continue
-            parts = self._segment(lang, atom)
+            if lang == "ar":
+                parts = local[seen]
+                seen += 1
+            else:
+                parts = self._segment(lang, atom)
             rel = _partition_offsets(atom, parts)
             if rel is None:
                 self._warn(lang, "unavailable" if parts is None else "returned a non-partition")
                 return [(token, start, end)]
             for rel_start, rel_end in rel:
-                pieces.append((atom[rel_start:rel_end], atom_start + rel_start, atom_start + rel_end))
+                pieces.append(
+                    (atom[rel_start:rel_end], atom_start + rel_start, atom_start + rel_end)
+                )
         return pieces
 
     def _atoms(
-        self, text: str, start: int, end: int
+        self, text: str, start: int, end: int, split_zwnj: bool
     ) -> tuple[list[tuple[str, int, int, Optional[str]]], bool]:
         atoms: list[tuple[str, int, int, Optional[str]]] = []
         dropped_zwnj = False
@@ -464,7 +743,7 @@ class SegmentingSplitter(WhitespaceTokenSplitter):
         while i < end:
             ch = text[i]
             if (
-                "fa" in self.languages
+                split_zwnj
                 and ch == "\u200c"
                 and started
                 and buf_family == "arabic"

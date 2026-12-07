@@ -110,6 +110,9 @@ segment = [
     # Thai dictionary segmentation for word_splitter "segmented:th".
     # Lazy-imported by SegmentingSplitter. Not a base dependency.
     "pythainlp>=5.1",
+    # Arabic clitic segmentation for word_splitter "segmented:ar".
+    # Lazy-imported. The MLE database downloads on first use.
+    "camel-tools>=1.5.2",
 ]
 local = [
     "torch",
