@@ -65,12 +65,18 @@ ATBTOK = {
 def test_align_camel_pieces_onto_the_surface():
     assert _align_camel_pieces("والشرطة", ["و", "الشرطة"]) == ["و", "الشرطة"]
     assert _align_camel_pieces("والشرطة", ["و_الشرطة"]) == ["و", "الشرطة"]
+    assert _align_camel_pieces("والشرطة", ["وَ+_الشُّرْطَةِ"]) == ["و", "الشرطة"]
+    assert _align_camel_pieces("لبغداد", ["لِ+_بَغْداد"]) == ["ل", "بغداد"]
+    assert _align_camel_pieces("واعتقلتها", ["وَ+_اِعْتَقَلَت_+ها"]) == ["و", "اعتقلت", "ها"]
     assert _align_camel_pieces("للبيت", ["ل", "ال", "بيت"]) == ["ل", "ل", "بيت"]
+    assert _align_camel_pieces("للبيت", ["لِ+_البَيْتِ"]) == ["ل", "لبيت"]
     assert _align_camel_pieces("بغداد", ["بغداد"]) == ["بغداد"]
-    assert _align_camel_pieces("بغداد", ["بَغداد"]) == ["بغداد"]
+    assert _align_camel_pieces("بغداد", ["بَغْداد"]) == ["بغداد"]
+    assert _align_camel_pieces("وزير", ["وَزِيرُ"]) == ["وزير"]
     # و + زير is a real slice of وزير. The analyzer is what must not emit it.
     assert _align_camel_pieces("وزير", ["و", "زير"]) == ["و", "زير"]
-    assert _align_camel_pieces("للبيت", ["ل", "البيت"]) is None
+    # Hamza is a different letter. CAMeL's أَنْتَعِش is not a slice of انتعش.
+    assert _align_camel_pieces("انتعش", ["أَنْتَعِش"]) is None
 
 
 def test_spec_names_each_splitter(caplog):
@@ -148,10 +154,10 @@ def test_rewritten_camel_piece_keeps_the_whitespace_word(caplog):
     caplog.set_level(logging.WARNING)
 
     def segment(_run):
-        return ["ل", "البيت"]
+        return ["أَنْتَعِش"]
 
     splitter = SegmentingSplitter(languages=("ar",), segmenters={"ar": segment})
-    text = "للبيت"
+    text = "انتعش"
     assert list(splitter(text, lower=False)) == [(text, 0, len(text))]
     assert "non-partition" in caplog.text
 

@@ -402,6 +402,11 @@ def _camel_dediac(text: str) -> str:
     return text.translate(_CAMEL_DIACRITICS)
 
 
+def _camel_surface(piece: str) -> str:
+    """Drop CAMeL's ``+`` clitic mark and harakat. Neither is in the source word."""
+    return _camel_dediac(piece.replace("+", ""))
+
+
 def _flatten_camel(raw: Sequence[Any]) -> Optional[list[str]]:
     """Split CAMeL's underscore-joined atbtok field into piece strings."""
     flat: list[str] = []
@@ -418,15 +423,16 @@ def _flatten_camel(raw: Sequence[Any]) -> Optional[list[str]]:
 def _align_camel_pieces(run: str, pieces: Sequence[Any]) -> Optional[list[str]]:
     """Map CAMeL pieces onto slices of ``run``.
 
-    A piece is kept when it is the next slice. ``ل`` + ``ال`` is the one
-    rewrite that still has a surface: ``للبيت`` is ``ل`` + ``ل`` + ``بيت``,
-    because the article's alef is not written. Anything else returns None
-    and the whitespace word stays whole.
+    A piece is kept when it is the next slice. CAMeL writes ``+`` between
+    clitics and stores short vowels on the letters; both are removed before
+    matching. ``ل`` + ``البيت`` is written ``للبيت``: the article's alef is
+    not in the source, so the second slice is ``لبيت``. Anything else returns
+    None and the whitespace word stays whole.
     """
     flat = _flatten_camel(pieces)
     if not flat:
         return None
-    cleaned = [_camel_dediac(piece) for piece in flat]
+    cleaned = [_camel_surface(piece) for piece in flat]
     if any(piece == "" for piece in cleaned):
         return None
     out: list[str] = []
@@ -436,15 +442,16 @@ def _align_camel_pieces(run: str, pieces: Sequence[Any]) -> Optional[list[str]]:
             out.append(run[i : i + len(piece)])
             i += len(piece)
             continue
+        # li + Al: the alef of ال is not written after the preposition lam.
         if (
-            piece == "ال"
+            piece.startswith("ال")
             and out
             and _camel_dediac(out[-1]) == "ل"
-            and i < len(run)
-            and run[i] == "ل"
+            and run.startswith(piece[1:], i)
         ):
-            out.append(run[i : i + 1])
-            i += 1
+            take = piece[1:]
+            out.append(run[i : i + len(take)])
+            i += len(take)
             continue
         return None
     if i != len(run) or not out:
