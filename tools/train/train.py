@@ -2489,7 +2489,22 @@ def prove_vietnamese_splitter(model) -> None:
         raise SystemExit(f"{line} -- refusing to train")
 
 
+def _line_buffer_stdout() -> None:
+    """Line-buffer stdout when it is not a tty.
+
+    Slurm sends stdout to a file. Python then block-buffers it, and a finished
+    epoch's eval print stays invisible until the next chunk fills the buffer.
+    """
+    stream = sys.stdout
+    if stream is None or stream.isatty():
+        return
+    reconfigure = getattr(stream, "reconfigure", None)
+    if reconfigure is not None:
+        reconfigure(line_buffering=True)
+
+
 def main(config_path: str) -> None:
+    _line_buffer_stdout()
     # Under torchrun (DDP) only rank 0 estimates ETA and writes results/blind-test;
     # all ranks run trainer.train(). LOCAL_RANK is unset (-> -1) for single-process.
     is_main = int(os.environ.get("LOCAL_RANK", -1)) <= 0

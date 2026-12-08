@@ -778,12 +778,16 @@ def _print_micro_report(metrics: Dict[str, Any], label: str | None = None) -> No
     header = "\n[eval] micro precision / recall / f1  (strict -> relaxed)"
     if label:
         header += f"  [{label}]"
-    print(header)
+    # stdout is block-buffered when it is not a tty (Slurm's log file). Without
+    # flush the finished epoch stays in that buffer until a later write fills it,
+    # so epoch N's table shows up only while epoch N+1 is evaluating.
+    print(header, flush=True)
     for c in present:
         print(f"  {c:<15} "
               f"P={val(c, 'strict', 'precision'):.4f}->{val(c, 'relaxed', 'precision'):.4f}  "
               f"R={val(c, 'strict', 'recall'):.4f}->{val(c, 'relaxed', 'recall'):.4f}  "
-              f"F1={val(c, 'strict', 'f1'):.4f}->{val(c, 'relaxed', 'f1'):.4f}")
+              f"F1={val(c, 'strict', 'f1'):.4f}->{val(c, 'relaxed', 'f1'):.4f}",
+              flush=True)
 
     # Fair regime (Ortmann 2022) exists only for span categories; show it as a
     # compact extra line rather than a column so the strict->relaxed table stays
@@ -791,7 +795,8 @@ def _print_micro_report(metrics: Dict[str, Any], label: str | None = None) -> No
     fair = [c for c in categories if f"eval_{c}_fair_micro_f1" in metrics]
     if fair:
         print("  fair (Ortmann) micro F1:  "
-              + "  ".join(f"{c}={val(c, 'fair', 'f1'):.4f}" for c in fair))
+              + "  ".join(f"{c}={val(c, 'fair', 'f1'):.4f}" for c in fair),
+              flush=True)
 
 
 # ---------------------------------------------------------------------------
@@ -2165,7 +2170,7 @@ def make_sweeping_compute_metrics(
         best = dict(by_t[best_t])
         best["eval_chosen_threshold"] = best_t
         print(f"\n[eval sweep] {metric_key}={score(best_t):.4f} at threshold={best_t}  "
-              f"(grid {list(grid)}; per-epoch checkpoint selection)")
+              f"(grid {list(grid)}; per-epoch checkpoint selection)", flush=True)
         _print_micro_report(best, label=f"swept@{best_t}")
         return best
 
