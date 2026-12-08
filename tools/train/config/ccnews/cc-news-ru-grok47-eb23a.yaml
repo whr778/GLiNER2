@@ -86,7 +86,9 @@ training:
   default_schema_mode: dataset
 
 eval:
-  batch_size: 8
+  # Model-schema sequences on eb23a are about 21,000 tokens. Batch 8 asks for
+  # an attention buffer that does not fit. Batch size does not change the score.
+  batch_size: 1
   threshold: 0.3
   threshold_sweep: true
   calibration_menu: model_schema
