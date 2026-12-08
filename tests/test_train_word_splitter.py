@@ -151,3 +151,29 @@ def test_camel_proof_ignores_a_spec_that_does_not_name_arabic():
     model = _ProbeModel("segmented:th", [])
     model.processor.word_splitter = explode
     _train().prove_camel_splitter(model)
+
+
+def test_vietnamese_proof_accepts_the_real_split(capsys):
+    _train().prove_vietnamese_splitter(
+        _ProbeModel("segmented:vi", ["thành phố", "Hồ Chí Minh"])
+    )
+    assert (
+        "[treatment-gate] word_splitter=segmented:vi thành phố Hồ Chí Minh -> "
+        "['thành phố', 'Hồ Chí Minh']"
+    ) in capsys.readouterr().out
+
+
+def test_vietnamese_proof_refuses_syllables_that_stayed_separate():
+    with pytest.raises(SystemExit):
+        _train().prove_vietnamese_splitter(
+            _ProbeModel("segmented:vi", ["thành", "phố", "Hồ", "Chí", "Minh"])
+        )
+
+
+def test_vietnamese_proof_ignores_a_spec_that_does_not_name_vietnamese():
+    def explode(text, lower=False):
+        raise AssertionError("splitter should not be called")
+
+    model = _ProbeModel("segmented:ar", [])
+    model.processor.word_splitter = explode
+    _train().prove_vietnamese_splitter(model)

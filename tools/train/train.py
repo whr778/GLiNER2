@@ -2461,6 +2461,34 @@ def prove_camel_splitter(model) -> None:
         raise SystemExit(f"{line} -- refusing to train")
 
 
+_VI_PROBE = "thành phố Hồ Chí Minh"
+_VI_PROBE_TOKENS = ["thành phố", "Hồ Chí Minh"]
+
+
+def prove_vietnamese_splitter(model) -> None:
+    """Print one line showing underthesea joined a real phrase, or refuse to train.
+
+    Call this only after ``GLiNER2Trainer`` has run ``_setup_logging``. A line
+    emitted earlier is not evidence the live splitter joined anything. The
+    startup log names ``segmented:vi`` even when underthesea is missing and
+    the syllables stay separate. This calls the live splitter and exits unless
+    ``thành phố Hồ Chí Minh`` comes back as ``thành phố`` + ``Hồ Chí Minh``.
+    """
+    spec = getattr(getattr(model, "config", None), "word_splitter", None)
+    if not isinstance(spec, str) or not spec.startswith("segmented:"):
+        return
+    names = {part.strip().lower() for part in spec.split(":", 1)[1].split(",") if part.strip()}
+    if "vi" not in names and "vie" not in names:
+        return
+    splitter = model.processor.word_splitter
+    tokens = [tok for tok, _, _ in splitter(_VI_PROBE, lower=False)]
+    line = f"[treatment-gate] word_splitter={spec} {_VI_PROBE} -> {tokens}"
+    logging.getLogger(__name__).info(line)
+    print(line, flush=True)
+    if tokens != _VI_PROBE_TOKENS:
+        raise SystemExit(f"{line} -- refusing to train")
+
+
 def main(config_path: str) -> None:
     # Under torchrun (DDP) only rank 0 estimates ETA and writes results/blind-test;
     # all ranks run trainer.train(). LOCAL_RANK is unset (-> -1) for single-process.
@@ -2689,6 +2717,7 @@ def main(config_path: str) -> None:
         gate_msg = format_treatment_gate(trainer.model, trainer.config)
         logging.getLogger(__name__).info(gate_msg)
         print(gate_msg, flush=True)
+    prove_vietnamese_splitter(trainer.model)
     if is_main and not streaming:
         # ETA counts records up front; a streaming source has no length.
         from gliner2.training.eta import _count_records as _eta_count
@@ -2736,6 +2765,7 @@ def main(config_path: str) -> None:
         model = _build_model({**load, "pretrained": str(main_best)})
         config = phase_config
         trainer = GLiNER2Trainer(model, config, eval_data=eval_data, compute_metrics=compute_metrics_hook)
+        prove_vietnamese_splitter(trainer.model)
         results = trainer.train(train_data=train_data)
 
     # Only rank 0 writes results and runs the blind test; other ranks are done.
