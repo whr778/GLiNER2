@@ -42,8 +42,11 @@ training:
   experiment_name: cc_news_ru_grok47_eb23a
   data_parallel: false
   num_epochs: 6
-  batch_size: 8
-  gradient_accumulation_steps: 2
+  # Batch 8 OOM'd on the 40GB A100 (2026-12-08, step 1 wanted 6.40 GiB more
+  # with 38.30 GiB already in use). Micro-batch 4, accumulation 4.
+  # Effective batch stays 16.
+  batch_size: 4
+  gradient_accumulation_steps: 4
   encoder_lr: 2.0e-5
   task_lr: 2.0e-4
   encoder_lr_backbone_only: true

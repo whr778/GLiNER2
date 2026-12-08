@@ -2,6 +2,8 @@
 # Fine-tune eb23a on the Russian CC-News split. Launch this only after the
 # zero-shot instance has terminated. The box terminates itself.
 # Stops: JOB_TIMEOUT 8h on train.py and on the wrapper, HARD_DEADLINE 9h.
+# The config is batch 4 x accumulation 4 (effective 16). KEEP_BATCH_SHAPE=1
+# so a 40GB card does not put the micro-batch back to 8, which OOM'd.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 export BRANCH=$(git rev-parse --abbrev-ref HEAD)
