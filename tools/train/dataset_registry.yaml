@@ -205,6 +205,15 @@ datasets:
     hf_jsonl: whr778/pile_ner_phrase_labels
     language: [en]
     description: "Paired phrase-key arm of pile_ner_def. Each entity key is its description phrase exactly; identical phrases in one record merge spans and case-different phrases stay two keys. Train records whose cleaned input matches a cleaned val or test input are dropped. Files data/pile_ner_phrase_labels.{train,val,test}.jsonl."
+  pile_ner_standard_labels:
+    name: Pile-NER-definition (v4 entity labels)
+    tasks: NER
+    license: see card
+    hf_id: Universal-NER/Pile-NER-definition
+    source_url: https://huggingface.co/datasets/Universal-NER/Pile-NER-definition
+    hf_jsonl: whr778/pile_ner_standard_labels
+    language: [en]
+    description: "Same inputs as pile_ner_phrase_labels. Each entity key is replaced by the v4 label in tools/train/config/labels/pile_phrase_to_entity.py. A phrase absent from that map is omitted. Spans stay the source strings. Records with no mapped mention are kept with an empty entity dict (10,246 train, 1,285 val, 1,249 test). Not in the frozen TRAINING_DATA.md generated total. Files data/pile_ner_standard_labels.{train,val,test}.jsonl."
   pile_ner_def_ab:
     name: Pile-NER-definition (paired control)
     tasks: NER (typed + definitions)

@@ -192,6 +192,7 @@ Push with [`push_corpus_hf.py`](push_corpus_hf.py) for split files and
 | `data/paraloq_json.*.jsonl` | test/train/val | [`whr778/gliner2-corpora-archive`](https://huggingface.co/datasets/whr778/gliner2-corpora-archive) | archive only | [census](docs/paraloq_json.md) |
 | `data/phoner_covid19.*.jsonl` | test/train/val | [`whr778/phoner_covid19`](https://huggingface.co/datasets/whr778/phoner_covid19) | registry `hf_jsonl` | |
 | `data/pile_ner_def.*.jsonl` | single/test/train/val | [`whr778/pile_ner_def`](https://huggingface.co/datasets/whr778/pile_ner_def) | registry `hf_jsonl` | [census](docs/pile_ner_def.md) |
+| `data/pile_ner_standard_labels.*.jsonl` | test/train/val | [`whr778/pile_ner_standard_labels`](https://huggingface.co/datasets/whr778/pile_ner_standard_labels) | registry `hf_jsonl` | |
 | `data/professorbob_re.*.jsonl` | test/train/val | [`whr778/gliner2-corpora-archive`](https://huggingface.co/datasets/whr778/gliner2-corpora-archive) | archive only | [census](docs/professorbob_re.md) |
 | `data/pubmed_abstracts_ner.*.jsonl` | test/train/val | [`whr778/pubmed_abstracts_ner`](https://huggingface.co/datasets/whr778/pubmed_abstracts_ner) | registry `hf_jsonl` | [census](docs/pubmed_abstracts_ner.md) |
 | `data/rams.*.jsonl` | dev/test/train/val | [`whr778/rams`](https://huggingface.co/datasets/whr778/rams) | registry `hf_jsonl` | [census](docs/rams.md) |
@@ -743,6 +744,9 @@ professorbob_re's `no relation` (37% of its gold), dropped in `labels/unified-fu
 | ViEcomNER | NER (vi, 24 types) | 2,396 | 298 | 299 | cc-by-nc-sa-4.0 | [HF](https://huggingface.co/datasets/tnhyen/vietnamese-ecommerce-ner) | |
 | BKEE | NER + events (vi) | 3,395 | 1,307 | 1,213 | cc-by-nc-4.0 | [GitHub](https://github.com/nhungnt7/BKEE) | |
 | Rows added 2026-12-08 (the three above, not in the total) | | 10,373 | 3,505 | 4,397 | | | |
+| **Pile-NER standard labels (added 2026-12-08; not in the total above)** | | | | | | | |
+| Pile-NER-definition (v4 entity labels) | NER | 37,991 | 4,739 | 4,715 | see card | [HF](https://huggingface.co/datasets/Universal-NER/Pile-NER-definition) | |
+| Rows added 2026-12-08 (the one above, not in the total) | | 37,991 | 4,739 | 4,715 | | | |
 
 † Val column includes the `dev` split for WikiEvents and RAMS. MAVEN ships only a
 labelled train split (dev/test labels are held out for the leaderboard).
@@ -1003,6 +1007,31 @@ events, CC-BY-NC-4.0. Official train/dev/test written as 3,395 / 1,307 / 1,213.
 Entity mentions: 7,046 / 2,716 / 2,630. Events: 4,410 / 1,660 / 1,508 (33 event
 types, 28 roles, 12 entity types). Private mirror
 [`whr778/bkee`](https://huggingface.co/datasets/whr778/bkee).
+
+### Pile-NER standard labels
+
+Added 2026-12-08. This row is **not** in the frozen generated total
+(1,933,577 / 249,880 / 276,572). Same documents as
+`data/pile_ner_phrase_labels.{train,val,test}.jsonl`. Each entity key is
+replaced by the v4 label in `tools/train/config/labels/pile_phrase_to_entity.py`.
+A phrase absent from that map is omitted (`classify` returns None). Spans stay
+the source strings. `entity_descriptions` is the standard label, the same
+string as the key. License is the upstream card (`see card`), the same entry
+as `pile_ner_def`.
+
+Record counts are 37,991 / 4,739 / 4,715. Source mention counts are
+509,897 / 63,623 / 63,163. Written mention counts are
+109,175 / 13,651 / 13,498: remapped mention counts
+109,079 / 13,633 / 13,479, and already-standard mention counts
+96 / 18 / 19 (`Person`, `Country`, `Organization`, and the other keys that
+already spelled the v4 label). Unmapped mention counts are
+400,722 / 49,972 / 49,665 (distinct phrases 227,319 / 31,504 / 31,840).
+Frequent omitted phrases include `concept`, `location`, `event`, `date`, and
+`measurement`. Empty-entity record counts are 10,246 / 1,285 / 1,249.
+Every written span is a string that still occurs in that record's input.
+Exact and whitespace-normalized inputs are unique within each split, and
+cross-split overlap is 0. Private mirror
+[`whr778/pile_ner_standard_labels`](https://huggingface.co/datasets/whr778/pile_ner_standard_labels).
 
 ### MasakhaNER 2.0 — `masakhane/masakhaner2`
 Human-annotated NER over **20 African languages** (Adelani et al., EMNLP 2022),
