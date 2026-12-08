@@ -1061,6 +1061,16 @@ datasets:
       domain coverage is skewed (244 domains, but taiwannews.com.tw alone is 18%); and
       events/structures are sparse on real news (0.26 and 0.08 per document) versus
       synthetic, where they are guaranteed by construction."
+  cc_news_ru_grok47:
+    name: Russian CC-News, Grok 4.7 five-task annotation plus coreference
+    provenance: llm_real
+    tasks: multi-task IE (NER, relations, events, classification, structures) + coreference
+    license: see source (multilingual CC-News licence unknown, publisher copyright -- PRIVATE only)
+    hf_id: hotchpotch/multilingual_cc_news
+    hf_jsonl: whr778/cc_news_ru_grok47
+    source_url: https://huggingface.co/datasets/hotchpotch/multilingual_cc_news
+    language: [ru]
+    description: "1,000 Russian news articles from hotchpotch/multilingual_cc_news config ru, annotated by grok-4.7 at reasoning effort low (one earlier document has no effort field). Five tasks plus coref_clusters. English labels, Russian spans. Seeded 80/10/10 split, seed 42, written 799/100/101. Cross-split overlap of the normalized text is 0. Train holds 222 entity types, 334 relation types, 903 event types (620 of them once), 511 structure types, and 12 classification tasks. Not in the frozen TRAINING_DATA.md generated total. Files data/cc_news_ru_grok47.{train,val,test}.jsonl."
   synthetic_haiku45_5k_coerced:
     name: Synthetic Haiku-4.5 multi-task 5K (coerced entity types)
     provenance: llm_synthetic

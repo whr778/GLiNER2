@@ -54,6 +54,7 @@ All corpora listed in `TRAINING_DATA.md` can be used for **internal / non-commer
 - `docee` & `docee_zh` (`DocEE`) — academic benchmark over third-party publisher-copyright news text ([`tongmeihan1995/docee`](https://github.com/tongmeihan1995/docee))
 - `turkish_event` (`turkish_event_type`, `turkish_pool_general`) — LLM-annotated Turkish news ([`umutertugrul/turkish-news-1.8M-tokenized`](https://huggingface.co/datasets/umutertugrul/turkish-news-1.8M-tokenized))
 - `cc_news_haiku45`, `cc_news_events_haiku45`, `cc_news_events_sonnet55_v2` (and `*_coref_llm`) — private research caches over [`vblagoje/cc_news`](https://huggingface.co/datasets/vblagoje/cc_news)
+- `cc_news_ru_grok47` — private research cache over [`hotchpotch/multilingual_cc_news`](https://huggingface.co/datasets/hotchpotch/multilingual_cc_news) config `ru`. Mirror [`whr778/cc_news_ru_grok47`](https://huggingface.co/datasets/whr778/cc_news_ru_grok47)
 - `gate2` (`gate2_tr`, `gate3`, `gate3_eb22g`) & `casualty_docee`, `casualty_events`, `casualty_ml` (`casualty_ml_eb22g`, `casualty_full_ml`) — real-news casualty/gate corpora derived from `docee`, `cc_news`, `duee`, and Turkish/Chinese news
 
 ### Public Academic / Hugging Face Benchmarks with Unspecified Redistribution Terms (Research Permitted Under Upstream Release Terms)
@@ -74,6 +75,7 @@ All corpora listed in `TRAINING_DATA.md` can be used for **internal / non-commer
 - `scierc` (`SciERC`) — `research use (AI2)`; explicitly marked non-redistributable in `TRAINING.md` §3a (any Hub mirror must remain private for internal recovery only).
 - `turkish_event` (plus `turkish_event_type`, `turkish_event_type_pilots`, `turkish_pool_general`) — `not redistributable`; underlying news text remains publisher copyright.
 - `cc_news_haiku45`, `cc_news_events_haiku45`, `cc_news_events_sonnet55_v2` (and `*_coref_llm`) — `unknown` upstream card license + publisher-copyright news text; documented in `TRAINING_DATA.md` as *"a private research cache and not redistributable"*.
+- `cc_news_ru_grok47` — same constraint on Russian CC-News text. Private mirror [`whr778/cc_news_ru_grok47`](https://huggingface.co/datasets/whr778/cc_news_ru_grok47).
 - `docee` & `docee_zh` (`DocEE`) — `none declared (see source; not redistributable)` in `dataset_registry.yaml`; underlying news text is third-party publisher copyright.
 - `gate2` (`gate2_tr`, `gate3`, `gate3_eb22g`) — `none declared (derived; not redistributable)`; inherits `docee`, `cc_news`, `duee`, and Turkish news text.
 - `casualty_docee`, `casualty_events`, `casualty_loc_muted`, `casualty_loc_split`, `casualty_loc_probe_focal_last`, `casualty_multi_loc`, `casualty_natural`, `casualty_anchorless`, `casualty_ml` (`casualty_ml_eb22g`, `casualty_full_ml`, `tr_dose*`, `loc_control`) — inherit `docee`, `cc_news`, and Turkish/Chinese publisher news text (`TRAINING.md` §3a).

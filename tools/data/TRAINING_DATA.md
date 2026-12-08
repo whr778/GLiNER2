@@ -747,6 +747,9 @@ professorbob_re's `no relation` (37% of its gold), dropped in `labels/unified-fu
 | **Pile-NER standard labels (added 2026-12-08; not in the total above)** | | | | | | | |
 | Pile-NER-definition (v4 entity labels) | NER | 37,991 | 4,739 | 4,715 | see card | [HF](https://huggingface.co/datasets/Universal-NER/Pile-NER-definition) | |
 | Rows added 2026-12-08 (the one above, not in the total) | | 37,991 | 4,739 | 4,715 | | | |
+| **Russian CC-News, Grok 4.7 (added 2026-12-08; not in the total above)** | | | | | | | |
+| cc_news_ru_grok47 | Multi-task IE + coref (ru) | 799 | 100 | 101 | see source | [HF](https://huggingface.co/datasets/hotchpotch/multilingual_cc_news) | |
+| Rows added 2026-12-08 (the one above, not in the total) | | 799 | 100 | 101 | | | |
 
 † Val column includes the `dev` split for WikiEvents and RAMS. MAVEN ships only a
 labelled train split (dev/test labels are held out for the leaderboard).
@@ -1007,6 +1010,27 @@ events, CC-BY-NC-4.0. Official train/dev/test written as 3,395 / 1,307 / 1,213.
 Entity mentions: 7,046 / 2,716 / 2,630. Events: 4,410 / 1,660 / 1,508 (33 event
 types, 28 roles, 12 entity types). Private mirror
 [`whr778/bkee`](https://huggingface.co/datasets/whr778/bkee).
+
+### Russian CC-News, Grok 4.7
+
+Added 2026-12-08. This row is **not** in the frozen generated total
+(1,933,577 / 249,880 / 276,572). Language is `ru`. Record counts are lines in
+the written JSONL. Mention counts below are mention counts, not F1. The
+normalized text does not overlap across splits, and every coreference mention
+satisfies `input[start:end] == text`.
+
+**cc_news_ru_grok47.** 1,000 articles from
+[`hotchpotch/multilingual_cc_news`](https://huggingface.co/datasets/hotchpotch/multilingual_cc_news)
+config `ru`, annotated by `grok-4.7` (reasoning effort low; one earlier
+document has no effort field). Five tasks plus `coref_clusters`. Labels are
+English and spans are verbatim Russian. `split_cc_news_ru_grok47.py` writes
+the seeded 80/10/10 split, seed 42: **799 / 100 / 101**. Train mention counts:
+entities 24,064, events 3,851, relations 5,016, coreference clusters 18,829.
+Train label counts: 222 entity types, 334 relation types, 903 event types
+(620 occur once), 511 structure types, 12 classification tasks. The upstream
+card license is unknown and the articles stay publisher copyright, so the
+mirror is private.
+[`whr778/cc_news_ru_grok47`](https://huggingface.co/datasets/whr778/cc_news_ru_grok47).
 
 ### Pile-NER standard labels
 

@@ -1,0 +1,103 @@
+# Russian CC-News, Grok 4.7, warm-started from eb23a.
+# Language ru. Tasks: entities, relations, events, classifications, structures.
+# Coreference clusters are on the records. expand_argument_coref stays false:
+# those clusters must not be copied into event-argument gold.
+# Private Hub: whr778/cc_news_ru_grok47. This file does not start a job.
+#
+# Zero-shot blind test of the warm start. eval.py needs a local checkpoint
+# directory (a Hub id is not one). --model-schema, test split.
+# Single-run floor ±0.02 strict micro-F1.
+#
+#   uv run python tools/train/eval.py \
+#     --checkpoint /Volumes/Development/tmp/gliner2-eb23a \
+#     --config tools/train/config/ccnews/cc-news-ru-grok47-eb23a.yaml \
+#     --split test --model-schema
+#
+# Measured 2026-12-08 on this 32 GB Mac: the pass does not score. The schema
+# is 16 classifications, 318 events, 904 relations. One test document encodes
+# to 21032-22325 tokens (max position 8192). Batch 8 asks Metal for 172.31 GiB
+# and batch 1 asks for 20.24 GiB. Both die in scaled_dot_product_attention.
+# No test_metrics.json was written.
+#
+# Russian is already space-separated, so this config sets no word_splitter.
+# Splits are data/cc_news_ru_grok47.{train,val,test}.jsonl: 799 / 100 / 101,
+# seed 42, ratios 0.8/0.1/0.1. Normalized-text overlap across splits is 0.
+# Train holds 222 entity types, 334 relation types, 903 event types (620 once),
+# 511 structure types, and 12 classification tasks. The 4/6 dose is the hadath
+# dose, not the ontology size. There is no relations key: relation gold stays
+# gold-only, as in nerel-eb23a.yaml.
+# Longest train input is 1,109 whitespace words, so the window is 2048 and
+# sliding_window is off.
+# labels/unified-full-v4.yaml is the eb23a map. No inline labels block.
+# Source tags stay in the JSONL. Unmapped labels pass through.
+model:
+  pretrained: whr778/gliner2-eb23a
+  architecture: boundary
+  boundary_head:
+    relation_keep_gold_pairs: true
+
+training:
+  checkpoint_restart: null
+  output_dir: ./out/cc-news-ru-grok47-eb23a
+  experiment_name: cc_news_ru_grok47_eb23a
+  data_parallel: false
+  num_epochs: 6
+  batch_size: 8
+  gradient_accumulation_steps: 2
+  encoder_lr: 2.0e-5
+  task_lr: 2.0e-4
+  encoder_lr_backbone_only: true
+  warmup_ratio: 0.10
+  scheduler_type: cosine
+  bf16: true
+  fp16: false
+  max_grad_norm: 1.0
+  gold_injection_start: 0.75
+  gold_injection_end: 0.25
+  eval_strategy: epoch
+  metric_for_best: eval_overall_strict_head_macro_f1
+  greater_is_better: true
+  save_best: true
+  save_total_limit: 2
+  save_epoch_checkpoint: true
+  logging_steps: 10
+  num_workers: 2
+  validate_data: false
+  allow_invalid_samples: true
+  error_policy: skip
+  ignore_missing_entities: true
+  on_capacity_exceeded: truncate_with_warning
+  relation_gold_pairs: nearest
+  negative_pools: auto
+  negative_labels_per_dim:
+    entities: 4
+    events: 6
+  negative_label_seed: 42
+  negative_gold_full_roles: true
+  schema_dropout: false
+  expand_argument_coref: false
+  coref_clusters: enable
+  sliding_window: false
+  max_len: 2048
+  gradient_checkpointing: true
+  pin_memory: true
+  early_stopping: false
+  seed: 42
+  default_schema_mode: dataset
+
+eval:
+  batch_size: 8
+  threshold: 0.3
+  threshold_sweep: true
+  calibration_menu: model_schema
+  global_decode: true
+  eval_by_language: false
+  metric_sweep: true
+  model_schema: true
+
+labels_file: labels/unified-full-v4.yaml
+
+data:
+  corpora:
+    - data/cc_news_ru_grok47
+  event_files: {}
