@@ -16,6 +16,34 @@ from _split import clean_text, dumps_record, normalize_group_key
 HELD_OUT_FIRST = ("test", "val", "train")
 
 
+def _linear_index(text: str, cleaned: str) -> Optional[List[int]]:
+    """Prefix lengths when ``clean_text`` of each character concatenates to ``cleaned``.
+
+    That is the same map as ``len(clean_text(text[:i]))`` for NBSP, numero sign,
+    ellipsis, and the other single-character folds in these corpora. A combining
+    mark does not concatenate, and this returns None so the caller can build
+    the prefix map directly.
+    """
+    index = [0]
+    parts: List[str] = []
+    for ch in text:
+        piece = clean_text(ch)
+        parts.append(piece)
+        index.append(index[-1] + len(piece))
+    if "".join(parts) != cleaned or index[-1] != len(cleaned):
+        return None
+    if any(index[i] > index[i + 1] for i in range(len(text))):
+        return None
+    return index
+
+
+def _prefix_index(text: str, cleaned: str) -> Optional[List[int]]:
+    index = [len(clean_text(text[:i])) for i in range(len(text) + 1)]
+    if index[-1] != len(cleaned) or any(index[i] > index[i + 1] for i in range(len(text))):
+        return None
+    return index
+
+
 def clean_with_index(text: str) -> Optional[Tuple[str, Optional[List[int]]]]:
     """``(cleaned, None)`` when the text is unchanged, else an ``old -> new`` index.
 
@@ -24,8 +52,10 @@ def clean_with_index(text: str) -> Optional[Tuple[str, Optional[List[int]]]]:
     cleaned = clean_text(text)
     if cleaned == text:
         return cleaned, None
-    index = [len(clean_text(text[:i])) for i in range(len(text) + 1)]
-    if index[-1] != len(cleaned) or any(index[i] > index[i + 1] for i in range(len(text))):
+    index = _linear_index(text, cleaned)
+    if index is None:
+        index = _prefix_index(text, cleaned)
+    if index is None:
         return None
     return cleaned, index
 

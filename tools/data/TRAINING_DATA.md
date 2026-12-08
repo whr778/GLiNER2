@@ -91,6 +91,7 @@ Push with [`push_corpus_hf.py`](push_corpus_hf.py) for split files and
 | `data/bionlp13ge.*.jsonl` | test/train/val | [`whr778/gliner2-corpora-archive`](https://huggingface.co/datasets/whr778/gliner2-corpora-archive) | archive only | [census](docs/bionlp13ge.md) |
 | `data/bionlp13pc.*.jsonl` | test/train/val | [`whr778/gliner2-corpora-archive`](https://huggingface.co/datasets/whr778/gliner2-corpora-archive) | archive only | [census](docs/bionlp13pc.md) |
 | `data/biored.*.jsonl` | test/train/val | [`whr778/biored`](https://huggingface.co/datasets/whr778/biored) | registry `hf_jsonl` | [census](docs/biored.md) |
+| `data/bkee.*.jsonl` | test/train/val | [`whr778/bkee`](https://huggingface.co/datasets/whr778/bkee) | registry `hf_jsonl` | |
 | `data/casie.*.jsonl` | test/train/val | [`whr778/casie`](https://huggingface.co/datasets/whr778/casie) | registry `hf_jsonl` | [census](docs/casie.md) |
 | `data/casualty_anchorless.*.jsonl` | train | [`whr778/casualty_anchorless`](https://huggingface.co/datasets/whr778/casualty_anchorless) | registry `hf_jsonl` | [census](docs/casualty_anchorless.md) |
 | `data/casualty_docee.*.jsonl` | test/train/val | [`whr778/casualty_docee`](https://huggingface.co/datasets/whr778/casualty_docee) | registry `hf_jsonl` | [census](docs/casualty_docee.md) |
@@ -108,6 +109,7 @@ Push with [`push_corpus_hf.py`](push_corpus_hf.py) for split files and
 | `data/cc_news_haiku45.*.jsonl` | test/train/val | [`whr778/cc_news_haiku45`](https://huggingface.co/datasets/whr778/cc_news_haiku45) | registry `hf_jsonl` | [census](docs/cc_news_haiku45.md) |
 | `data/chfinann.*.jsonl` | test/train/val | [`whr778/chfinann`](https://huggingface.co/datasets/whr778/chfinann) | registry `hf_jsonl` | [census](docs/chfinann.md) |
 | `data/cmnee.*.jsonl` | test/train/val | [`whr778/cmnee`](https://huggingface.co/datasets/whr778/cmnee) | registry `hf_jsonl` | [census](docs/cmnee.md) |
+| `data/collection3.*.jsonl` | test/train/val | [`whr778/collection3`](https://huggingface.co/datasets/whr778/collection3) | registry `hf_jsonl` | |
 | `data/craft.*.jsonl` | test/train/val | [`whr778/craft`](https://huggingface.co/datasets/whr778/craft) | registry `hf_jsonl` | [census](docs/craft.md) |
 | `data/docee.*.jsonl` | test/train/val | [`whr778/docee`](https://huggingface.co/datasets/whr778/docee) | registry `hf_jsonl` | [census](docs/docee.md) |
 | `data/docfee.*.jsonl` | test/train/val | [`whr778/docfee`](https://huggingface.co/datasets/whr778/docfee) | registry `hf_jsonl` | [census](docs/docfee.md) |
@@ -115,6 +117,7 @@ Push with [`push_corpus_hf.py`](push_corpus_hf.py) for split files and
 | `data/duee.*.jsonl` | train/val | [`whr778/duee`](https://huggingface.co/datasets/whr778/duee) | registry `hf_jsonl` | [census](docs/duee.md) |
 | `data/events_biotech.*.jsonl` | single/test/train/val | [`whr778/events_biotech`](https://huggingface.co/datasets/whr778/events_biotech) | registry `hf_jsonl` | [census](docs/events_biotech.md) |
 | `data/ex_ptm.*.jsonl` | test/train/val | [`whr778/gliner2-corpora-archive`](https://huggingface.co/datasets/whr778/gliner2-corpora-archive) | archive only | [census](docs/ex_ptm.md) |
+| `data/factrueval.*.jsonl` | test/train | [`whr778/factrueval`](https://huggingface.co/datasets/whr778/factrueval) | registry `hf_jsonl` | |
 | `data/finer_ord.*.jsonl` | test/train/val | [`whr778/finer_ord`](https://huggingface.co/datasets/whr778/finer_ord) | registry `hf_jsonl` | [census](docs/finer_ord.md) |
 | `data/gate2.*.jsonl` | test/train/val | [`whr778/gate2-casualty-relevance`](https://huggingface.co/datasets/whr778/gate2-casualty-relevance) | registry `hf_jsonl` | [census](docs/gate2.md) |
 | `data/gate_ann.*.jsonl` | single | [`whr778/gate2-casualty-relevance`](https://huggingface.co/datasets/whr778/gate2-casualty-relevance) | raw adjudication | [census](docs/gate_ann.md) |
@@ -184,8 +187,10 @@ Push with [`push_corpus_hf.py`](push_corpus_hf.py) for split files and
 | `data/mix_anchorless.*.jsonl` | test/train/val | [`whr778/mix_anchorless`](https://huggingface.co/datasets/whr778/mix_anchorless) | registry `hf_jsonl` | [census](docs/mix_anchorless.md) |
 | `data/mix_natural.*.jsonl` | test/train/val | [`whr778/gliner2-corpora-archive`](https://huggingface.co/datasets/whr778/gliner2-corpora-archive) | archive only | [census](docs/mix_natural.md) |
 | `data/ncbi_disease.*.jsonl` | test/train/val | [`whr778/ncbi_disease`](https://huggingface.co/datasets/whr778/ncbi_disease) | registry `hf_jsonl` | [census](docs/ncbi_disease.md) |
+| `data/nerel.*.jsonl` | test/train/val | [`whr778/nerel`](https://huggingface.co/datasets/whr778/nerel) | registry `hf_jsonl` | |
 | `data/nuner_full.*.jsonl` | single/test/train/val | [`whr778/nuner_full`](https://huggingface.co/datasets/whr778/nuner_full) | registry `hf_jsonl` | [census](docs/nuner_full.md) |
 | `data/paraloq_json.*.jsonl` | test/train/val | [`whr778/gliner2-corpora-archive`](https://huggingface.co/datasets/whr778/gliner2-corpora-archive) | archive only | [census](docs/paraloq_json.md) |
+| `data/phoner_covid19.*.jsonl` | test/train/val | [`whr778/phoner_covid19`](https://huggingface.co/datasets/whr778/phoner_covid19) | registry `hf_jsonl` | |
 | `data/pile_ner_def.*.jsonl` | single/test/train/val | [`whr778/pile_ner_def`](https://huggingface.co/datasets/whr778/pile_ner_def) | registry `hf_jsonl` | [census](docs/pile_ner_def.md) |
 | `data/professorbob_re.*.jsonl` | test/train/val | [`whr778/gliner2-corpora-archive`](https://huggingface.co/datasets/whr778/gliner2-corpora-archive) | archive only | [census](docs/professorbob_re.md) |
 | `data/pubmed_abstracts_ner.*.jsonl` | test/train/val | [`whr778/pubmed_abstracts_ner`](https://huggingface.co/datasets/whr778/pubmed_abstracts_ner) | registry `hf_jsonl` | [census](docs/pubmed_abstracts_ner.md) |
@@ -193,6 +198,7 @@ Push with [`push_corpus_hf.py`](push_corpus_hf.py) for split files and
 | `data/redocred.*.jsonl` | test/train/val | [`whr778/redocred`](https://huggingface.co/datasets/whr778/redocred) | registry `hf_jsonl` | [census](docs/redocred.md) |
 | `data/replay_137k30.*.jsonl` | test/train/val | [`whr778/replay_137k30`](https://huggingface.co/datasets/whr778/replay_137k30) | registry `hf_jsonl` | [census](docs/replay_137k30.md) |
 | `data/replay_pile30.*.jsonl` | test/train/val | [`whr778/replay_pile30`](https://huggingface.co/datasets/whr778/replay_pile30) | registry `hf_jsonl` | [census](docs/replay_pile30.md) |
+| `data/runne.*.jsonl` | test/train | [`whr778/runne`](https://huggingface.co/datasets/whr778/runne) | registry `hf_jsonl` | |
 | `data/scientific_text.*.jsonl` | single/test/train/val | [`whr778/scientific_text`](https://huggingface.co/datasets/whr778/scientific_text) | registry `hf_jsonl` | [census](docs/scientific_text.md) |
 | `data/scierc.*.jsonl` | test/train/val | [`whr778/gliner2-corpora-archive`](https://huggingface.co/datasets/whr778/gliner2-corpora-archive) | archive only | [census](docs/scierc.md) |
 | `data/sentence_rex.*.jsonl` | single/test/train/val | [`whr778/sentence_rex`](https://huggingface.co/datasets/whr778/sentence_rex) | registry `hf_jsonl` | [census](docs/sentence_rex.md) |
@@ -202,6 +208,7 @@ Push with [`push_corpus_hf.py`](push_corpus_hf.py) for split files and
 | `data/synthetic_haiku45_5k_coerced.*.jsonl` | test/train/val | [`whr778/synthetic_haiku45_5k-coerced`](https://huggingface.co/datasets/whr778/synthetic_haiku45_5k-coerced) | registry `hf_jsonl` | [census](docs/synthetic_haiku45_5k_coerced.md) |
 | `data/synthetic_sonnet5_1k.*.jsonl` | test/train/val | [`whr778/synthetic_sonnet5_1k`](https://huggingface.co/datasets/whr778/synthetic_sonnet5_1k) | registry `hf_jsonl` | [census](docs/synthetic_sonnet5_1k.md) |
 | `data/text2json.*.jsonl` | test/train/val | [`whr778/text2json`](https://huggingface.co/datasets/whr778/text2json) | registry `hf_jsonl` | [census](docs/text2json.md) |
+| `data/vietnamese_ecommerce_ner.*.jsonl` | test/train/val | [`whr778/vietnamese_ecommerce_ner`](https://huggingface.co/datasets/whr778/vietnamese_ecommerce_ner) | registry `hf_jsonl` | |
 | `data/warmstart_mix.*.jsonl` | train/val | [`whr778/warmstart_mix`](https://huggingface.co/datasets/whr778/warmstart_mix) | registry `hf_jsonl` | [census](docs/warmstart_mix.md) |
 | `data/wikievents.*.jsonl` | dev/test/train | [`whr778/wikievents`](https://huggingface.co/datasets/whr778/wikievents) | registry `hf_jsonl` | [census](docs/wikievents.md) |
 
@@ -725,6 +732,17 @@ professorbob_re's `no relation` (37% of its gold), dropped in `labels/unified-fu
 | casualty_multi | Structured extraction (multi-event) | 29,030 | 1,297 | 1,023 | generated here | [`disaster_streams/`](../../datasets/disaster_streams) | [census](docs/casualty_multi.md) |
 | **Total (generated)** | | **1,933,577** | **249,880** | **276,572** | | | |
 | Rows added 2026-10-14 (the eight above, not in the total) | | 93,962 | 10,724 | 10,607 | | | |
+| **Russian (added 2026-12-08; not in the total above)** | | | | | | | |
+| NEREL v1.1 | NER + relations (nested) | 746 | 94 | 93 | CC BY 2.5 (Wikinews text); paper CC BY 4.0 | [GitHub](https://github.com/nerel-ds/NEREL) | |
+| RuNNE | NER (nested, 29 types) | 461 | — | 93 | CC BY 2.5 (Wikinews text) | [GitHub](https://github.com/dialogue-evaluation/RuNNE) | |
+| FactRuEval-2016 | NER + relations + occupation events | 122 | — | 132 | MIT (software); news text see source | [GitHub](https://github.com/dialogue-evaluation/factRuEval-2016) | |
+| Collection3 | NER (PER/ORG/LOC) | 7,308 | 1,637 | 1,562 | other | [HF](https://huggingface.co/datasets/RCC-MSU/collection3) | |
+| Rows added 2026-12-08 (the four above, not in the total) | | 8,637 | 1,731 | 1,880 | | | |
+| **Vietnamese (added 2026-12-08; not in the total above)** | | | | | | | |
+| PhoNER COVID-19 | NER (vi, 10 types) | 4,582 | 1,900 | 2,885 | research use (VinAI); not redistributable | [GitHub](https://github.com/VinAIResearch/PhoNER_COVID19) | |
+| ViEcomNER | NER (vi, 24 types) | 2,396 | 298 | 299 | cc-by-nc-sa-4.0 | [HF](https://huggingface.co/datasets/tnhyen/vietnamese-ecommerce-ner) | |
+| BKEE | NER + events (vi) | 3,395 | 1,307 | 1,213 | cc-by-nc-4.0 | [GitHub](https://github.com/nhungnt7/BKEE) | |
+| Rows added 2026-12-08 (the three above, not in the total) | | 10,373 | 3,505 | 4,397 | | | |
 
 † Val column includes the `dev` split for WikiEvents and RAMS. MAVEN ships only a
 labelled train split (dev/test labels are held out for the leaderboard).
@@ -894,6 +912,97 @@ Organization, Location, Date, Time, Money, Facility, URL, Percent, Phone, Email,
 LEN, AGO, Law, ZIP, Temperature. LEN, AGO, and ZIP stay those spellings. The
 registry fetch target is the private mirror [`whr778/thainer_v2_2`](https://huggingface.co/datasets/whr778/thainer_v2_2).
 *Stats: 16 entity types; 11,132 mentions over 3,627 train records.*
+
+### Russian — NEREL, RuNNE, FactRuEval-2016, Collection3
+
+Added 2026-12-08. These four rows are **not** in the frozen generated total above.
+Record counts are lines in the written JSONL. Mention counts below are mention
+counts, not F1. Within each corpus, cross-split overlap of the normalized text
+is 0. Russian is space-separated, so no segmenter was added.
+
+**NEREL v1.1** ([GitHub](https://github.com/nerel-ds/NEREL); Loukachevitch et al.,
+[LRE 2023](https://doi.org/10.1007/s10579-023-09674-z)). Wikinews text is CC BY 2.5
+and the paper is CC BY 4.0. The repo has no LICENSE file. Official train/dev/test
+are 746 / 94 / 93 documents, all kept. Entity mentions written: 44,737 / 5,583 /
+5,810 (56,130). Relations: 31,166 / 4,001 / 4,067 (39,234). 151 discontinuous
+Brat spans were dropped, and 262 relations whose head or tail was one of those
+spans were dropped with them. 0 contiguous slices failed. 38,325 Wikidata link
+lines were skipped. 3 exact duplicate spans were collapsed. `EVENT` stays an
+entity type. Private mirror [`whr778/nerel`](https://huggingface.co/datasets/whr778/nerel).
+
+**RuNNE** ([GitHub](https://github.com/dialogue-evaluation/RuNNE)). Same Wikinews
+text, CC BY 2.5. Train is 461 documents. Dev is unlabeled and was not converted,
+so there is no val file. The labeled test is `test_with_answers.jsonl` joined to
+`test.jsonl` by id: 93 / 93 joined, 0 missing. Entity mentions: 27,727 train and
+5,838 test. Ends are inclusive. 21 exact duplicate spans were collapsed. Every
+converted RuNNE text is also a NEREL text: all 461 train documents match NEREL
+train, and all 93 test documents match NEREL test. 461 of those 554 documents
+have the same entity-mention set; the other 93 differ by 186 mentions present
+only in RuNNE and 28 present only in NEREL (NEREL drops a discontinuous span;
+RuNNE keeps the pieces as separate spans). NEREL also carries the relations.
+Neither corpus was deleted. Private mirror [`whr778/runne`](https://huggingface.co/datasets/whr778/runne).
+
+**FactRuEval-2016** ([GitHub](https://github.com/dialogue-evaluation/factRuEval-2016)).
+The repository LICENSE is MIT and covers the software. The news text has no
+license in that file. `devset` is train (122) and `testset` is test (132). There
+is no official val, and none was invented. `testset/list.txt` is a filename
+index and was skipped. Entity mentions: 2,597 train and 4,962 test (7,559),
+after dropping 65 mentions with a letter or digit in a span gap and collapsing
+6 exact duplicate spans. Relations: 68 train and 382 test (450), covering
+Ownership, isPartOf, Deal, and Meeting. Events are Occupation only, and only
+when a Position or Job span can be the trigger: 198 / 409 events (607), with
+395 / 815 arguments. 48 occupations had no trigger and were not written as
+events. Eight isPartOf facts are encoded as two Company lines; those are read
+in order as part then whole. Private mirror [`whr778/factrueval`](https://huggingface.co/datasets/whr778/factrueval).
+
+**Collection3** ([`RCC-MSU/collection3`](https://huggingface.co/datasets/RCC-MSU/collection3)).
+The Hub card license is `other`. Source sentences are 9,301 / 2,153 / 1,922,
+matching the card. One record is one sentence, not one document. Sentences with
+no entity are dropped (2,671). After held-out dedupe the written splits are
+7,308 / 1,637 / 1,562. Leakage drops: train duplicate 105, train held in val 41,
+train held in test 31, val duplicate 7, val held in test 5, test duplicate 9.
+Entity mentions: 17,882 / 4,091 / 3,981. Labels stay PER, ORG, and LOC.
+Private mirror [`whr778/collection3`](https://huggingface.co/datasets/whr778/collection3).
+
+**Not converted: Figshare 23254856.** Version 3 is the current version of that
+record (versions 1–3 exist; the article endpoint returns version 3,
+[10.6084/m9.figshare.23254856.v3](https://doi.org/10.6084/m9.figshare.23254856.v3)).
+The Scientific Data article that cites it, Neuman and Cohen,
+["A Dataset of 10,000 Situations…"](https://doi.org/10.1038/s41597-023-02406-6)
+(CC BY 4.0), cites version 2. Version 3 is Yohai Cohen, "Set-Fit model for the
+Q-Sort of FUNDER by GPT". `Situations_Dataset.csv` is 10,000 English
+GPT-generated situation sentences (columns `index`, `FUNDER_idx`,
+`FUNDER_sub_idx`, `FUNDER_text`) for the Riverside Situational Q-sort. There is
+no Cyrillic and there are no character spans. The Figshare license field is
+empty. It is not Situations-1000 and it was not converted.
+
+### Vietnamese — PhoNER COVID-19, ViEcomNER, BKEE
+
+Added 2026-12-08. These three rows are **not** in the frozen generated total
+(1,933,577 / 249,880 / 276,572). Language is `vi`. Record counts are lines in
+the written JSONL. Mention counts below are mention counts, not F1. Within
+each corpus, cross-split overlap of the normalized text is 0, and every stored
+span is a slice of that record's input.
+
+**PhoNER COVID-19** ([GitHub](https://github.com/VinAIResearch/PhoNER_COVID19);
+Truong, Dao, and Nguyen, NAACL 2021). NER, 10 types. Official train/dev/test
+written as 4,582 / 1,900 / 2,885. Entity mentions: 15,719 / 7,464 / 11,733.
+Research and education only; the VinAI terms forbid redistribution. Private
+mirror [`whr778/phoner_covid19`](https://huggingface.co/datasets/whr778/phoner_covid19).
+
+**ViEcomNER** (`vietnamese_ecommerce_ner`;
+[`tnhyen/vietnamese-ecommerce-ner`](https://huggingface.co/datasets/tnhyen/vietnamese-ecommerce-ner)).
+NER, 24 types, CC-BY-NC-SA-4.0. Official train/validation/test written as
+2,396 / 298 / 299. Entity mentions: 15,006 / 1,888 / 1,935. The test split has
+no `SKIN_TYPE` mention (31 train, 1 val). Private mirror
+[`whr778/vietnamese_ecommerce_ner`](https://huggingface.co/datasets/whr778/vietnamese_ecommerce_ner).
+
+**BKEE** ([GitHub](https://github.com/nhungnt7/BKEE); Nguyen et al.,
+[LREC-COLING 2024](https://aclanthology.org/2024.lrec-main.217/)). NER plus
+events, CC-BY-NC-4.0. Official train/dev/test written as 3,395 / 1,307 / 1,213.
+Entity mentions: 7,046 / 2,716 / 2,630. Events: 4,410 / 1,660 / 1,508 (33 event
+types, 28 roles, 12 entity types). Private mirror
+[`whr778/bkee`](https://huggingface.co/datasets/whr778/bkee).
 
 ### MasakhaNER 2.0 — `masakhane/masakhaner2`
 Human-annotated NER over **20 African languages** (Adelani et al., EMNLP 2022),

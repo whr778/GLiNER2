@@ -331,6 +331,47 @@ datasets:
     hf_jsonl: whr778/vietnamese_ecommerce_ner
     language: [vi]
     description: "Vietnamese product-title NER, 24 types, character offsets on the raw title. Official train/validation/test. CC-BY-NC-SA-4.0."
+  # --- Russian ---
+  # Figshare 10.6084/m9.figshare.23254856 version 3 is the current version of that
+  # record (the Nature paper cites v2). It is Neuman and Cohen's 10,000 English
+  # GPT situations, not Situations-1000, and it was not converted. See TRAINING_DATA.md.
+  nerel:
+    name: NEREL v1.1
+    provenance: human
+    tasks: NER + relations (Russian, nested)
+    license: CC BY 2.5 (Wikinews text); paper CC BY 4.0
+    source_url: https://github.com/nerel-ds/NEREL
+    hf_jsonl: whr778/nerel
+    language: [ru]
+    description: "Russian nested NER and relations on Wikinews (Loukachevitch et al., Language Resources and Evaluation, 2023, https://doi.org/10.1007/s10579-023-09674-z). Official train/dev/test. Discontinuous mentions are dropped. Wikidata link lines are not converted. EVENT is an entity type. Wikinews text is CC BY 2.5; the paper is CC BY 4.0. The GitHub repo has no LICENSE file."
+  runne:
+    name: RuNNE
+    provenance: human
+    tasks: NER (Russian, nested, 29 types)
+    license: CC BY 2.5 (Wikinews text)
+    source_url: https://github.com/dialogue-evaluation/RuNNE
+    hf_jsonl: whr778/runne
+    language: [ru]
+    description: "Russian nested NER from the Dialogue RuNNE shared task, the same Wikinews text as NEREL (CC BY 2.5). Official train, and the labeled test joined from test_with_answers.jsonl to test.jsonl by id. Dev is unlabeled and is not converted. There is no val split."
+  factrueval:
+    name: FactRuEval-2016
+    provenance: human
+    tasks: NER + relations + events (Russian)
+    license: MIT (repository software); news text see source
+    source_url: https://github.com/dialogue-evaluation/factRuEval-2016
+    hf_jsonl: whr778/factrueval
+    language: [ru]
+    description: "FactRuEval-2016 Russian mentions, relations, and occupation events (Dialogue 2016). devset is train and testset is test; there is no official val. A mention with a letter or digit in a span gap is dropped. The repository LICENSE is MIT and covers the software, not the news text."
+  collection3:
+    name: Collection3
+    provenance: human
+    tasks: NER (Russian, PER/ORG/LOC)
+    license: other
+    hf_id: RCC-MSU/collection3
+    source_url: https://huggingface.co/datasets/RCC-MSU/collection3
+    hf_jsonl: whr778/collection3
+    language: [ru]
+    description: "Collection3 Russian person, organization, and location NER. CoNLL token and BIO, one record per sentence, official train/validation/test. The Hub card license is other."
   # --- Relation extraction ---
   sentence_rex:
     name: sentence_rex

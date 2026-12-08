@@ -1,0 +1,88 @@
+# FactRuEval-2016, Russian entities, relations, and occupation events.
+# Warm-started from eb23a. Language ru.
+# Tasks: entities, relations, and events. Occupation is the only event type
+# and it has triggers. Other facts are relations.
+# Private Hub: whr778/factrueval. This file does not start a job.
+#
+# Event recipe matches wojood/wojood-hadath-eb23a.yaml. Russian is already
+# space-separated, so this config sets no word_splitter.
+# The converter writes train and test only. There is no val file, and this
+# config does not name one. eval_strategy is "no" (quoted: a bare no is false
+# in YAML), so a run would not select a best checkpoint. The test split stays
+# unscored by training.
+# Train holds 5 entity types, 4 relation types, and 1 event type. The dose
+# lists entities and events only, at the hadath 4/6 counts. Relation gold is
+# kept with relation_keep_gold_pairs, and pairs are nearest, as in eb23a.
+# Longest input is 18,648 characters, so the window is 4096 with stride 3072.
+# labels/unified-full-v4.yaml is the eb23a map. Source tags stay in the JSONL.
+model:
+  pretrained: whr778/gliner2-eb23a
+  architecture: boundary
+  boundary_head:
+    relation_keep_gold_pairs: true
+
+training:
+  checkpoint_restart: null
+  output_dir: ./out/factrueval-eb23a
+  experiment_name: factrueval_eb23a
+  data_parallel: false
+  num_epochs: 6
+  batch_size: 4
+  gradient_accumulation_steps: 4
+  encoder_lr: 2.0e-5
+  task_lr: 2.0e-4
+  encoder_lr_backbone_only: true
+  warmup_ratio: 0.10
+  scheduler_type: cosine
+  bf16: true
+  fp16: false
+  max_grad_norm: 1.0
+  gold_injection_start: 0.75
+  gold_injection_end: 0.25
+  eval_strategy: "no"
+  metric_for_best: eval_overall_strict_head_macro_f1
+  greater_is_better: true
+  save_best: false
+  save_total_limit: 2
+  save_epoch_checkpoint: true
+  logging_steps: 10
+  num_workers: 2
+  validate_data: false
+  allow_invalid_samples: true
+  error_policy: skip
+  on_capacity_exceeded: truncate_with_warning
+  relation_gold_pairs: nearest
+  negative_pools: auto
+  negative_labels_per_dim:
+    entities: 4
+    events: 6
+  negative_label_seed: 42
+  negative_gold_full_roles: true
+  schema_dropout: false
+  sliding_window: true
+  max_len: 4096
+  window_stride: 3072
+  gradient_checkpointing: true
+  pin_memory: true
+  early_stopping: false
+  seed: 42
+  default_schema_mode: dataset
+
+eval:
+  batch_size: 2
+  threshold: 0.3
+  threshold_sweep: true
+  calibration_menu: model_schema
+  global_decode: true
+  eval_by_language: false
+  metric_sweep: true
+  model_schema: true
+
+labels_file: labels/unified-full-v4.yaml
+
+data:
+  corpora: []
+  event_files:
+    factrueval:
+      train: data/factrueval.train.jsonl
+      test: data/factrueval.test.jsonl

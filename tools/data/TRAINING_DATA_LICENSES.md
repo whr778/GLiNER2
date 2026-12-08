@@ -23,6 +23,8 @@ All corpora listed in `TRAINING_DATA.md` can be used for **internal / non-commer
 - `paraloq_json` (`json_data_extraction`) — `Apache-2.0` ([`paraloq/json_data_extraction`](https://huggingface.co/datasets/paraloq/json_data_extraction))
 - `gap_coref` (`GAP`) — `Apache-2.0` ([`coref-data/gap_raw`](https://huggingface.co/datasets/coref-data/gap_raw))
 - `kaznerd` (`KazNERD`) — `cc-by-4.0` ([`yeshpanovrustem/kaznerd`](https://huggingface.co/datasets/yeshpanovrustem/kaznerd))
+- `nerel` (`NEREL v1.1`) — Wikinews text is CC BY 2.5; the paper is CC BY 4.0 (Loukachevitch et al., LRE 2023, [doi:10.1007/s10579-023-09674-z](https://doi.org/10.1007/s10579-023-09674-z)). The [GitHub repo](https://github.com/nerel-ds/NEREL) has no LICENSE file. The private mirror [`whr778/nerel`](https://huggingface.co/datasets/whr778/nerel) is how `restore_from_hf.py` brings the converted splits back. Cite the LRE paper when the corpus is used.
+- `runne` (`RuNNE`) — the same Wikinews text, CC BY 2.5 ([RuNNE](https://github.com/dialogue-evaluation/RuNNE)). Private mirror [`whr778/runne`](https://huggingface.co/datasets/whr778/runne), for restore. Every converted RuNNE document is also in NEREL; both are kept.
 - `thainer_v2_2` (`Thai NER v2.2`) — `cc-by-3.0` ([`pythainlp/thainer-corpus-v2.2`](https://huggingface.co/datasets/pythainlp/thainer-corpus-v2.2); [Zenodo](https://doi.org/10.5281/zenodo.10795907))
 - `docfee` (`DocFEE`) — `cc-by-4.0` ([`tongzhou21/DocFEE`](https://github.com/tongzhou21/DocFEE))
 - `mendeley_ed` / `mendeley_ner` (`Mendeley-ED`) — `cc-by-4.0` ([Mendeley `7d54rvzxkr`](https://doi.org/10.17632/7d54rvzxkr.1))
@@ -56,6 +58,8 @@ All corpora listed in `TRAINING_DATA.md` can be used for **internal / non-commer
 
 ### Public Academic / Hugging Face Benchmarks with Unspecified Redistribution Terms (Research Permitted Under Upstream Release Terms)
 - **NER**: `pile_ner_def` (`Universal-NER/Pile-NER-definition`), `gliner_multilingual` (`knowledgator/gliner-multilingual-synthetic`), `bc4chemd` (`chintagunta85/bc4chemd`), `bc5cdr` (`tner/bc5cdr`), `wikiann` (`unimelb-nlp/wikiann`, streamed)
+- `collection3` (`Collection3`) — Hub card license is `other` ([`RCC-MSU/collection3`](https://huggingface.co/datasets/RCC-MSU/collection3)). Private mirror [`whr778/collection3`](https://huggingface.co/datasets/whr778/collection3) is for restore only. Do not treat `other` as a grant to republish.
+- `factrueval` (`FactRuEval-2016`) — the [repository LICENSE](https://github.com/dialogue-evaluation/factRuEval-2016) is MIT and covers the software. The news text has no license in that file, so the articles are not MIT. Private mirror [`whr778/factrueval`](https://huggingface.co/datasets/whr778/factrueval). Do not republish the text as MIT.
 - **MTL-Bioinformatics-2016** (`anatem`, `bc2gm`, `bionlp09`, `bionlp11epi`, `bionlp11id`, `bionlp13cg`, `bionlp13ge`, `bionlp13pc`, `craft`, `ex_ptm`, `jnlpba`, `ncbi_disease`, `linnaeus`) — wrapper repository is `cc-by-4.0`, while `TRAINING.md` §3a and `dataset_registry.yaml` keep individual shared-task sets as `see source` / research-use
 - **Relations / Classification / Structured**: `bio_ner_relations`, `redocred` (`tonytan48/Re-DocRED`), `professorbob_re` (`ProfessorBob/relation_extraction`), `scientific_text` (`knowledgator/Scientific-text-classification`), `text2json` (`knowledgator/text2json-training-data`)
 - **Events & Derived Event Views**: `wikievents` (`wikievents_off`, `wikievents_coref_llm`), `rams` (`rams_merged`), `maven` (`maven_ner`), `casie` (`casie_off`), `cmnee` (`cmnee_ner`, `cmnee_ner_off`), `duee` (`duee_ner`)
@@ -77,11 +81,15 @@ All corpora listed in `TRAINING_DATA.md` can be used for **internal / non-commer
 - `bionlp09`, `bionlp11epi`, `bionlp11id`, `bionlp13cg`, `bionlp13ge`, `bionlp13pc`, `anatem`, `ex_ptm` — explicitly flagged in `TRAINING.md` §3a alongside `ace2005` and `casualty_full_ml` as *"none of them may be REDISTRIBUTED"* due to upstream shared-task source restrictions.
 - Mixed replay / warm-start slices (`replay_137k30`, `replay_eb21_*`, `replay_eb22g_*`, `warmstart_mix`, `mix_natural`, `mix_anchorless`) — inherit the most restrictive non-redistributable corpus in their pool (`docee`, `cc_news_*`, `turkish_event`, `scierc`).
 
+### Inspected and not converted
+
+Figshare [10.6084/m9.figshare.23254856](https://doi.org/10.6084/m9.figshare.23254856) version 3 is the current version of that record. Neuman and Cohen, Scientific Data 2023 ([doi:10.1038/s41597-023-02406-6](https://doi.org/10.1038/s41597-023-02406-6), CC BY 4.0) cites version 2 of the same deposit. Version 3 is Yohai Cohen, "Set-Fit model for the Q-Sort of FUNDER by GPT": 10,000 English GPT situation sentences for the Riverside Situational Q-sort, with no character spans. The Figshare license field is empty. It is not the Russian Situations-1000 event corpus and it is not in the training catalog.
+
 ### B. Unverified License — Treat as Non-Redistributable Until Verified Upstream (`TRAINING_DATA.md` Footnote `‡`)
 Per `TRAINING_DATA.md` (`‡` *"verify before redistribution"*) and `model_card.py` (never upgrade an unverified license to a named SPDX license):
 - **Hugging Face `"see card"` / `"other"` (no explicit SPDX license declared on card)**:
-  - `pile_ner_def` (and `replay_pile30`), `gliner_multilingual`, `bc4chemd`, `bc5cdr` (`other`), `wikiann`, `bio_ner_relations`, `redocred`, `professorbob_re`, `scientific_text`, `text2json`
+  - `pile_ner_def` (and `replay_pile30`), `gliner_multilingual`, `bc4chemd`, `bc5cdr` (`other`), `collection3` (`other`), `wikiann`, `bio_ner_relations`, `redocred`, `professorbob_re`, `scientific_text`, `text2json`
 - **Academic manual/scripted downloads (`"see source"`)**:
-  - `wikievents` (`wikievents_off`, `wikievents_coref_llm`), `rams` (`rams_merged`), `maven` (`maven_ner`), `casie` (`casie_off`, `casie_typed`), `cmnee` (`cmnee_ner`, `cmnee_ner_off`, `cmnee_typed`, `cmnee_roles_ner`), `duee` (`duee_ner`, `duee_typed`), and the remaining MTL-Bioinformatics-2016 corpora (`bc2gm`, `craft`, `jnlpba`, `ncbi_disease`, `linnaeus`, recorded as `see source` in `dataset_registry.yaml`)
+  - `wikievents` (`wikievents_off`, `wikievents_coref_llm`), `rams` (`rams_merged`), `maven` (`maven_ner`), `casie` (`casie_off`, `casie_typed`), `cmnee` (`cmnee_ner`, `cmnee_ner_off`, `cmnee_typed`, `cmnee_roles_ner`), `duee` (`duee_ner`, `duee_typed`), `factrueval` (MIT covers the repository software; the news text is see source), and the remaining MTL-Bioinformatics-2016 corpora (`bc2gm`, `craft`, `jnlpba`, `ncbi_disease`, `linnaeus`, recorded as `see source` in `dataset_registry.yaml`)
 - **Partially unverified per-genre corpora**:
   - `gum_coref` (`conversation`, `speech`, `textbook`, `vlog` genres carry `UNVERIFIED` text provenance in `run_all_converters.sh`)

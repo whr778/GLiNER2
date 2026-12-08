@@ -128,6 +128,17 @@ run_step phoner_covid19     uv run python tools/data/convert_phoner_covid.py --o
 run_step vietnamese_ecommerce_ner uv run python tools/data/convert_vietnamese_ecommerce_ner.py \
                                  --out data/vietnamese_ecommerce_ner.jsonl
 
+# Russian. All four auto-download into raw_data/ when the cache is absent.
+# NEREL and RuNNE text is Wikinews (CC BY 2.5). The NEREL paper is CC BY 4.0.
+# FactRuEval-2016: repository software is MIT; the news text has no license in that file.
+# Collection3: Hub card license is "other".
+# Private restore mirrors: whr778/nerel, whr778/runne, whr778/factrueval, whr778/collection3.
+# Figshare 23254856 v3 is not Situations-1000 and is not converted (TRAINING_DATA.md).
+run_step nerel            uv run python tools/data/convert_nerel.py --out data/nerel.jsonl
+run_step runne            uv run python tools/data/convert_runne.py --out data/runne.jsonl
+run_step factrueval       uv run python tools/data/convert_factrueval.py --out data/factrueval.jsonl
+run_step collection3      uv run python tools/data/convert_collection3.py --out data/collection3.jsonl
+
 # BioRED (biomedical NER + RE) from the NCBI release (~2 MB zip).
 run_step biored              uv run python tools/data/convert_biored.py --out data/biored.jsonl
 # SciERC (scientific NER + RE) from the AI2 release. NB: the default download is

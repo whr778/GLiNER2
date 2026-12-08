@@ -1,0 +1,75 @@
+# NEREL v1.1, Russian nested NER and relations, warm-started from eb23a.
+# Language ru. Tasks: entities and relations. No events. EVENT is an entity type.
+# Private Hub: whr778/nerel. This file does not start a job.
+#
+# NER schedule matches ner/thainer-v2.2-eb23a.yaml, with the long-document
+# window from wojood-hadath-eb23a.yaml. Russian is already space-separated,
+# so this config sets no word_splitter.
+# Train/val/test are data/nerel.{train,val,test}.jsonl.
+# Train holds 29 entity types and 49 relation types, and 0 events, so there
+# is no event dose and no relation dose. Relation gold is kept with
+# relation_keep_gold_pairs, and pairs are nearest, as in eb23a.
+# Longest input is 12,932 characters, so the window is 4096 with stride 3072.
+# Selection is the macro across heads that have gold (entities and relations).
+# labels/unified-full-v4.yaml is the eb23a map. Source tags stay in the JSONL.
+model:
+  pretrained: whr778/gliner2-eb23a
+  architecture: boundary
+  boundary_head:
+    relation_keep_gold_pairs: true
+
+training:
+  checkpoint_restart: null
+  output_dir: ./out/nerel-eb23a
+  experiment_name: nerel_eb23a
+  data_parallel: false
+  num_epochs: 6
+  batch_size: 4
+  gradient_accumulation_steps: 4
+  encoder_lr: 2.0e-5
+  task_lr: 2.0e-4
+  encoder_lr_backbone_only: true
+  warmup_ratio: 0.10
+  scheduler_type: cosine
+  bf16: true
+  fp16: false
+  max_grad_norm: 1.0
+  eval_strategy: epoch
+  metric_for_best: eval_overall_strict_head_macro_f1
+  greater_is_better: true
+  save_best: true
+  save_total_limit: 2
+  save_epoch_checkpoint: true
+  logging_steps: 10
+  num_workers: 2
+  validate_data: false
+  allow_invalid_samples: true
+  error_policy: skip
+  on_capacity_exceeded: truncate_with_warning
+  relation_gold_pairs: nearest
+  schema_dropout: false
+  sliding_window: true
+  max_len: 4096
+  window_stride: 3072
+  gradient_checkpointing: true
+  pin_memory: true
+  early_stopping: false
+  seed: 42
+  default_schema_mode: dataset
+
+eval:
+  batch_size: 2
+  threshold: 0.3
+  threshold_sweep: true
+  calibration_menu: model_schema
+  global_decode: true
+  eval_by_language: false
+  metric_sweep: true
+  model_schema: true
+
+labels_file: labels/unified-full-v4.yaml
+
+data:
+  corpora:
+    - data/nerel
+  event_files: {}
