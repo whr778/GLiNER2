@@ -57,6 +57,125 @@ def test_merge_overrides_stay_off_until_set():
     ov = app._gate_overrides(app.Options(merge_coreferent="link", coref_threshold=0.7))
     assert ov["record_merge_coreferent"] == "link"
     assert ov["record_coref_link_threshold"] == 0.7
+    args = app._gate_overrides(app.Options(merge_coreferent="args"))
+    assert args == {"record_merge_coreferent": "args"}
+
+
+def test_entity_coref_overrides_map_onto_the_boundary_head():
+    assert "entity_coref_threshold" not in app._gate_overrides(app.Options())
+    assert "record_argument_coref_copy" not in app._gate_overrides(app.Options())
+    ov = app._gate_overrides(app.Options(
+        entity_coref_threshold=0.2,
+        argument_coref_match="relaxed",
+        argument_coref_copy="canonical",
+        argument_coref_min_score=0.4,
+    ))
+    assert ov["entity_coref_threshold"] == 0.2
+    assert ov["record_argument_coref_match"] == "relaxed"
+    assert ov["record_argument_coref_copy"] == "canonical"
+    assert ov["record_argument_coref_min_score"] == 0.4
+
+
+def _dummy_extractor(result):
+    import torch
+
+    class DummyModel:
+        def __init__(self):
+            self.config = SimpleNamespace(
+                boundary_head={"entity_coref_link": True},
+                label_map=None,
+                label_style=None,
+            )
+            self.boundary_settings = SimpleNamespace(
+                entity_coref_threshold=0.5,
+                record_argument_coref_match="strict",
+                record_argument_coref_copy="canonical",
+                record_argument_coref_min_score=0.0,
+            )
+            self.mention_link = object()
+            self._param = torch.zeros(1)
+
+        def parameters(self):
+            return iter([self._param])
+
+        def batch_extract_long(self, texts, schema, **kwargs):
+            return [dict(result)]
+
+    return DummyModel()
+
+
+def test_post_pass_keeps_clusters_the_engine_already_wrote(monkeypatch):
+    calls = []
+    monkeypatch.setattr(app, "_attach_entity_coref", lambda *a, **k: calls.append(k) or a[2])
+    monkeypatch.setattr(app, "_apply_gates", lambda model, gates: {})
+    monkeypatch.setattr(app, "get_model", lambda model_id, device=None: _dummy_extractor(
+        {"entities": {}, "coref_clusters": [[{"text": "Ann", "start": 0, "end": 3}]]}
+    ))
+    res = app.extract(app.ExtractRequest(
+        text="Ann said she left.",
+        schema={"entities": ["Person"]},
+        options=app.Options(entity_coref_threshold=0.2, argument_coref_copy="none"),
+    ))
+    assert calls == []
+    assert res["result"]["coref_clusters"][0][0]["text"] == "Ann"
+
+
+def test_post_pass_uses_the_request_when_decode_left_clusters_off(monkeypatch):
+    seen = {}
+
+    def fake_attach(model, text, result, threshold, match_mode=None, copy_mode=None, min_score=None):
+        seen.update(threshold=threshold, match_mode=match_mode, copy_mode=copy_mode, min_score=min_score)
+        result["coref_clusters"] = []
+        return result
+
+    monkeypatch.setattr(app, "_attach_entity_coref", fake_attach)
+    monkeypatch.setattr(app, "_apply_gates", lambda model, gates: {})
+    monkeypatch.setattr(app, "get_model", lambda model_id, device=None: _dummy_extractor({"entities": {}}))
+    res = app.extract(app.ExtractRequest(
+        text="Ann said she left.",
+        schema={"entities": ["Person"]},
+        options=app.Options(
+            entity_coref_threshold=0.2,
+            argument_coref_match="relaxed",
+            argument_coref_copy="none",
+            argument_coref_min_score=0.4,
+        ),
+    ))
+    assert seen == {"threshold": 0.2, "match_mode": "relaxed", "copy_mode": "none", "min_score": 0.4}
+    assert res["result"]["coref_clusters"] == []
+
+
+def test_copy_override_uses_the_checkpoint_cutoff_when_decode_left_clusters_off(monkeypatch):
+    seen = {}
+
+    def fake_attach(model, text, result, threshold, match_mode=None, copy_mode=None, min_score=None):
+        seen.update(threshold=threshold, copy_mode=copy_mode)
+        result["coref_clusters"] = []
+        return result
+
+    monkeypatch.setattr(app, "_attach_entity_coref", fake_attach)
+    monkeypatch.setattr(app, "_apply_gates", lambda model, gates: {})
+    monkeypatch.setattr(app, "get_model", lambda model_id, device=None: _dummy_extractor({"entities": {}}))
+    app.extract(app.ExtractRequest(
+        text="Ann said she left.",
+        schema={"entities": ["Person"]},
+        options=app.Options(argument_coref_copy="none"),
+    ))
+    assert seen == {"threshold": 0.5, "copy_mode": "none"}
+
+
+def test_no_coref_override_does_not_add_a_second_pass(monkeypatch):
+    calls = []
+    monkeypatch.setattr(app, "_attach_entity_coref", lambda *a, **k: calls.append(1))
+    monkeypatch.setattr(app, "_apply_gates", lambda model, gates: {})
+    monkeypatch.setattr(app, "get_model", lambda model_id, device=None: _dummy_extractor({"entities": {}}))
+    res = app.extract(app.ExtractRequest(
+        text="Ann said she left.",
+        schema={"entities": ["Person"]},
+        options=app.Options(),
+    ))
+    assert calls == []
+    assert "coref_clusters" not in res["result"]
 
 
 def test_candidate_mentions_keeps_the_entity_and_the_pronoun():

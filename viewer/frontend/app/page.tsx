@@ -169,6 +169,9 @@ export default function Home() {
         merge_coreferent: null,
         coref_threshold: null,
         entity_coref_threshold: null,
+        argument_coref_match: null,
+        argument_coref_copy: null,
+        argument_coref_min_score: null,
       }));
       if (shipped && Object.keys(shipped).length > 0) {
         // Open-vocab task types ship as an `open_vocab` marker; scaffold them into

@@ -29,6 +29,11 @@ def test_absent_coref_keys_read_as_off(tmp_path):
         "record_coref_link": False,
         "record_coref_link_threshold": 0.5,
         "entity_coref_link": False,
+        "entity_coref_threshold": None,
+        "record_argument_coref_match": "strict",
+        "record_argument_coref_copy": "all",
+        "record_argument_coref_min_score": 0.0,
+        "record_cluster_context": False,
     }
 
 
@@ -45,6 +50,27 @@ def test_link_threshold_is_read_from_config(tmp_path):
     assert coref["record_coref_link"] is True
     assert coref["record_coref_link_threshold"] == 0.7
     assert coref["entity_coref_link"] is True
+    assert coref["entity_coref_threshold"] is None
+    assert coref["record_argument_coref_copy"] == "all"
+    assert coref["record_cluster_context"] is False
+
+
+def test_argument_coref_and_cluster_context_are_read_from_config(tmp_path):
+    folder = tmp_path / "canonical"
+    _write(folder, {
+        "entity_coref_link": True,
+        "entity_coref_threshold": 0.5,
+        "record_argument_coref_match": "relaxed",
+        "record_argument_coref_copy": "canonical",
+        "record_argument_coref_min_score": 0.25,
+        "record_cluster_context": True,
+    })
+    coref = app.model_schema(str(folder))["coref"]
+    assert coref["entity_coref_threshold"] == 0.5
+    assert coref["record_argument_coref_match"] == "relaxed"
+    assert coref["record_argument_coref_copy"] == "canonical"
+    assert coref["record_argument_coref_min_score"] == 0.25
+    assert coref["record_cluster_context"] is True
 
 
 def test_local_checkpoint_variants_and_missing_paths(tmp_path, monkeypatch):

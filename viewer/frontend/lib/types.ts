@@ -46,8 +46,12 @@ export type ExtractOptions = {
   // null = the checkpoint's record_merge_coreferent and threshold. Set only when the user overrides.
   merge_coreferent?: "off" | "args" | "link" | null;
   coref_threshold?: number | null;
-  // null = do not cluster entity mentions. A number is the link-logit cut-off the user set.
+  // null = the checkpoint's entity_coref_threshold. A number replaces it for this request.
   entity_coref_threshold?: number | null;
+  // null = the checkpoint's argument-coref match, copy, and minimum score.
+  argument_coref_match?: "strict" | "relaxed" | null;
+  argument_coref_copy?: "all" | "canonical" | "gated" | "none" | null;
+  argument_coref_min_score?: number | null;
   // Per-head thresholds from config.json inference_defaults; null = use scalar threshold across all heads.
   per_head_thresholds?: Record<string, number> | null;
   // Strip leading stopwords/articles from extracted spans.
@@ -59,6 +63,11 @@ export type CorefInfo = {
   record_coref_link: boolean;
   record_coref_link_threshold: number;
   entity_coref_link: boolean;
+  entity_coref_threshold: number | null;
+  record_argument_coref_match: string;
+  record_argument_coref_copy: string;
+  record_argument_coref_min_score: number;
+  record_cluster_context: boolean;
 };
 
 export const DEFAULT_OPTIONS: ExtractOptions = {
@@ -74,6 +83,9 @@ export const DEFAULT_OPTIONS: ExtractOptions = {
   merge_coreferent: null,
   coref_threshold: null,
   entity_coref_threshold: null,
+  argument_coref_match: null,
+  argument_coref_copy: null,
+  argument_coref_min_score: null,
   per_head_thresholds: null,
   head_spans: false,
 };

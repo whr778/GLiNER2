@@ -120,8 +120,13 @@ class Options(BaseModel):
     # None keeps the checkpoint. Same fields as infer.py --merge-coreferent / --coref-threshold.
     merge_coreferent: Optional[Literal["off", "args", "link"]] = None
     coref_threshold: Optional[float] = None
-    # None leaves entity mention clusters out of the result. A number runs the mention link.
+    # None keeps the checkpoint's entity_coref_threshold. A number replaces it for
+    # this request, including in-engine cluster context.
     entity_coref_threshold: Optional[float] = None
+    # None keeps the checkpoint's argument-coref match, copy, and minimum score.
+    argument_coref_match: Optional[Literal["strict", "relaxed"]] = None
+    argument_coref_copy: Optional[Literal["all", "canonical", "gated", "none"]] = None
+    argument_coref_min_score: Optional[float] = None
     # Per-head operating thresholds from config.json (entity, relation, classification, structure, event).
     per_head_thresholds: Optional[Dict[str, float]] = None
     # Strip leading stopwords/articles from extracted spans.
@@ -197,6 +202,8 @@ def _gate_overrides(options: "Options") -> Dict[str, Any]:
 
     Merge fields match ``infer.py --merge-coreferent`` and ``--coref-threshold``.
     None leaves the checkpoint's ``record_merge_coreferent`` and threshold.
+    A set entity-coref cutoff and argument-coref match, copy, and minimum score
+    are written the same way, so decode and the post-pass share one request.
     """
     ov: Dict[str, Any] = {}
     if options.record_threshold is not None:
@@ -209,15 +216,44 @@ def _gate_overrides(options: "Options") -> Dict[str, Any]:
         ov["record_merge_coreferent"] = options.merge_coreferent
     if options.coref_threshold is not None:
         ov["record_coref_link_threshold"] = options.coref_threshold
+    if options.entity_coref_threshold is not None:
+        ov["entity_coref_threshold"] = options.entity_coref_threshold
+    if options.argument_coref_match is not None:
+        ov["record_argument_coref_match"] = options.argument_coref_match
+    if options.argument_coref_copy is not None:
+        ov["record_argument_coref_copy"] = options.argument_coref_copy
+    if options.argument_coref_min_score is not None:
+        ov["record_argument_coref_min_score"] = options.argument_coref_min_score
     return ov
 
 
-def _attach_entity_coref(model, text: str, result: Dict[str, Any], threshold: float) -> Dict[str, Any]:
-    """Cluster predicted entity spans and pronouns with the trained mention link.
+def _argument_coref_modes(options: "Options", model) -> tuple:
+    """Match, copy, and minimum score: the request, then the checkpoint."""
+    settings = getattr(model, "boundary_settings", None)
+    match_mode = options.argument_coref_match or getattr(settings, "record_argument_coref_match", "strict")
+    copy_mode = options.argument_coref_copy or getattr(settings, "record_argument_coref_copy", "all")
+    if options.argument_coref_min_score is not None:
+        min_score = float(options.argument_coref_min_score)
+    else:
+        min_score = float(getattr(settings, "record_argument_coref_min_score", 0.0) or 0.0)
+    return str(match_mode), str(copy_mode), min_score
 
-    The same call as ``infer.py --entity-coref``: multi-mention clusters only.
-    An argument span that equals a mention in exactly one cluster records that
-    index, and the cluster's other mentions are added as arguments of the same role.
+
+def _attach_entity_coref(
+    model,
+    text: str,
+    result: Dict[str, Any],
+    threshold: float,
+    *,
+    match_mode: Optional[str] = None,
+    copy_mode: Optional[str] = None,
+    min_score: Optional[float] = None,
+) -> Dict[str, Any]:
+    """Cluster predicted mentions when decode did not already write ``coref_clusters``.
+
+    The same call as ``infer.py --entity-coref``. Copy mode decides which cluster
+    mentions are added onto a linked argument: all, the canonical mention, the
+    gated mentions, or none.
     """
     if getattr(model, "mention_link", None) is None:
         raise HTTPException(
@@ -232,13 +268,85 @@ def _attach_entity_coref(model, text: str, result: Dict[str, Any], threshold: fl
     ]
     from gliner2.inference.argument_coref import attach_argument_clusters
     settings = getattr(model, "boundary_settings", None)
-    match_mode = getattr(settings, "record_argument_coref_match", "strict")
-    copy_mode = getattr(settings, "record_argument_coref_copy", "all")
-    min_score = float(getattr(settings, "record_argument_coref_min_score", 0.0) or 0.0)
+    if match_mode is None:
+        match_mode = getattr(settings, "record_argument_coref_match", "strict")
+    if copy_mode is None:
+        copy_mode = getattr(settings, "record_argument_coref_copy", "all")
+    if min_score is None:
+        min_score = float(getattr(settings, "record_argument_coref_min_score", 0.0) or 0.0)
     attach_argument_clusters(
         result, match_mode=match_mode, copy_mode=copy_mode, min_member_score=min_score
     )
     return result
+
+
+def _coref_from_boundary(bh: Dict[str, Any]) -> Dict[str, Any]:
+    """Coreference fields the model row and the controls read from config.json.
+
+    Absent match, copy, and minimum score are the head's own defaults. An absent
+    entity cutoff is null, which leaves clustering to whatever the checkpoint stored.
+    """
+    raw = bh.get("entity_coref_threshold")
+    threshold = float(raw) if isinstance(raw, (int, float)) and not isinstance(raw, bool) else None
+    return {
+        "record_merge_coreferent": bh.get("record_merge_coreferent") or "off",
+        "record_coref_link": bool(bh.get("record_coref_link")),
+        "record_coref_link_threshold": float(bh.get("record_coref_link_threshold", 0.5)),
+        "entity_coref_link": bool(bh.get("entity_coref_link")),
+        "entity_coref_threshold": threshold,
+        "record_argument_coref_match": bh.get("record_argument_coref_match") or "strict",
+        "record_argument_coref_copy": bh.get("record_argument_coref_copy") or "all",
+        "record_argument_coref_min_score": float(bh.get("record_argument_coref_min_score") or 0.0),
+        "record_cluster_context": bool(bh.get("record_cluster_context")),
+    }
+
+
+def _requested_coref_cutoff(options: "Options", model) -> Optional[float]:
+    """The cutoff for a post-pass, or None when this request should not add one.
+
+    A cutoff override is that number. A match, copy, or minimum-score override
+    with no cutoff uses the checkpoint's, so copy mode ``none`` still records
+    clusters when the engine left them off. No override leaves the decode result.
+    """
+    if options.entity_coref_threshold is not None:
+        return options.entity_coref_threshold
+    if (
+        options.argument_coref_match is None
+        and options.argument_coref_copy is None
+        and options.argument_coref_min_score is None
+    ):
+        return None
+    settings = getattr(model, "boundary_settings", None)
+    cutoff = getattr(settings, "entity_coref_threshold", None)
+    return float(cutoff) if cutoff is not None else None
+
+
+def _finish_entity_coref(model, texts, results, options: "Options"):
+    """Cluster only when this request asked for it and decode left ``coref_clusters`` off.
+
+    The cutoff is applied to the model before decode, so a checkpoint that already
+    clusters uses that cutoff and writes the key itself. A second attach would
+    replace those clusters. Copy mode ``none`` with the other in-engine switches
+    off leaves the key unset, and this pass writes it at the same cutoff.
+    """
+    threshold = _requested_coref_cutoff(options, model)
+    if threshold is None:
+        return results
+    match_mode, copy_mode, min_score = _argument_coref_modes(options, model)
+    finished = []
+    for text, result in zip(texts, results):
+        if isinstance(result, dict) and "coref_clusters" in result:
+            finished.append(result)
+            continue
+        attached = _attach_entity_coref(
+            model, text, result, threshold,
+            match_mode=match_mode, copy_mode=copy_mode, min_score=min_score,
+        )
+        if options.head_spans:
+            from gliner2.inference.head_spans import strip_leading_stopwords_from_results
+            attached = strip_leading_stopwords_from_results(attached)
+        finished.append(attached)
+    return finished
 
 
 def _apply_gates(model, gates: Dict[str, Any]) -> Dict[str, Any]:
@@ -283,8 +391,6 @@ def _run_inference_job(job) -> None:
             raise RuntimeError("trigger merge link needs a checkpoint trained with record_coref_link")
 
     def predict(texts, schemas):
-        from gliner2.inference.head_spans import strip_leading_stopwords_from_results
-
         prepared = [Schema.from_dict(_declare_records(schema)) for schema in schemas]
         out = model.batch_extract_long(
             texts,
@@ -300,12 +406,7 @@ def _run_inference_job(job) -> None:
             per_head_thresholds=opts.per_head_thresholds,
             head_spans=opts.head_spans,
         )
-        if opts.entity_coref_threshold is not None:
-            out = [_attach_entity_coref(model, text, result, opts.entity_coref_threshold)
-                   for text, result in zip(texts, out)]
-            if opts.head_spans:
-                out = [strip_leading_stopwords_from_results(r) for r in out]
-        return out
+        return _finish_entity_coref(model, texts, out, opts)
 
     with _GATE_LOCK:
         restore = _apply_gates(model, _gate_overrides(opts))
@@ -373,14 +474,9 @@ def extract(req: ExtractRequest) -> Dict[str, Any]:
                     per_head_thresholds=req.options.per_head_thresholds,
                     head_spans=req.options.head_spans,
                 )[0]
+                result = _finish_entity_coref(model, [req.text], [result], req.options)[0]
             finally:
                 _apply_gates(model, restore)
-            if req.options.entity_coref_threshold is not None:
-                result = _attach_entity_coref(
-                    model, req.text, result, req.options.entity_coref_threshold)
-                if req.options.head_spans:
-                    from gliner2.inference.head_spans import strip_leading_stopwords_from_results
-                    result = strip_leading_stopwords_from_results(result)
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 - surface extraction errors to the client
@@ -450,13 +546,7 @@ def model_schema(model: str) -> Dict[str, Any]:
                 "record_threshold": bh.get("record_anchor_threshold") if bh.get("record_anchor_threshold_wins") else None,
                 "argument_threshold": bh.get("record_field_threshold") if bh.get("record_field_threshold_wins") else None,
                 "boundary": bool(bh)},
-            # Absent merge mode is off. The threshold default is the head's own 0.5.
-            "coref": {
-                "record_merge_coreferent": bh.get("record_merge_coreferent") or "off",
-                "record_coref_link": bool(bh.get("record_coref_link")),
-                "record_coref_link_threshold": float(bh.get("record_coref_link_threshold", 0.5)),
-                "entity_coref_link": bool(bh.get("entity_coref_link")),
-            },
+            "coref": _coref_from_boundary(bh),
             "inference_defaults": getattr(cfg, "inference_defaults", None),
             "has_label_map": bool(getattr(cfg, "label_map", None))}
 

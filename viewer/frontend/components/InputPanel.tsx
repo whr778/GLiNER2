@@ -30,18 +30,34 @@ type Props = {
   coref?: CorefInfo | null;
 };
 
+function copySentence(mode: string): string {
+  if (mode === "canonical") return "When the argument is a pronoun, the longest non-pronoun mention is added.";
+  if (mode === "gated") return "Mentions at or above the minimum score are added.";
+  if (mode === "none") return "The cluster index is recorded and no mention is added.";
+  return "Every other mention in the cluster is added as an argument of the same role.";
+}
+
 function CorefLine({ coref }: { coref: CorefInfo }) {
   const link = coref.record_coref_link
     ? "The trigger link is trained."
     : "This checkpoint has no trigger link.";
   const merge = coref.record_merge_coreferent === "link"
-    ? `Trigger merge is link at threshold ${coref.record_coref_link_threshold}. Extra triggers on one event are merged mentions. Arguments are the representative's. Entity mention clusters stay off unless you turn them on.`
+    ? `Trigger merge is link at threshold ${coref.record_coref_link_threshold}. Extra triggers on one event are merged mentions. Arguments are the representative's.`
     : coref.record_merge_coreferent === "args"
       ? "Trigger merge is args. That joins triggers which share a high-scoring argument. It is not TriggerLink."
-      : `Trigger merge is off. Each selected trigger is its own event. ${link} Entity mention clusters are not part of Extract unless you turn them on.`;
+      : `Trigger merge is off. Each selected trigger is its own event. ${link}`;
+  const copy = coref.record_argument_coref_copy || "all";
+  const clusters = coref.entity_coref_link && coref.entity_coref_threshold != null
+    ? ` Entity mention clustering is on at ${Number(coref.entity_coref_threshold).toFixed(2)}. Copy mode is ${copy}.`
+    : coref.entity_coref_link
+      ? ` Entity mention clustering is off until a cutoff is set. Copy mode is ${copy}.`
+      : " This checkpoint has no entity mention link.";
+  const context = coref.record_cluster_context
+    ? " Record cluster context is on. Decode uses the entity-coref cutoff."
+    : "";
   return (
     <div className="hint" style={{ marginBottom: 8 }}>
-      {merge} Global decode joins overlapping trigger spans across windows. It is not TriggerLink.
+      {merge}{clusters}{context} Global decode joins overlapping trigger spans across windows. It is not TriggerLink.
     </div>
   );
 }
@@ -388,11 +404,17 @@ export default function InputPanel({ text, setText, options, setOptions, queuein
               <>
                 <select
                   value={options.merge_coreferent}
-                  onChange={(e) => set("merge_coreferent", e.target.value as "off" | "link")}
+                  onChange={(e) => set("merge_coreferent", e.target.value as "off" | "args" | "link")}
                 >
                   <option value="off">off</option>
+                  <option value="args">args</option>
                   <option value="link">link</option>
                 </select>
+                {options.merge_coreferent === "args" && (
+                  <div className="hint">
+                    Args joins triggers that share a high-scoring argument. It is not TriggerLink.
+                  </div>
+                )}
                 {options.merge_coreferent === "link" && (
                   <label>
                     <input
@@ -410,10 +432,15 @@ export default function InputPanel({ text, setText, options, setOptions, queuein
                     onChange={(e) => set("coref_threshold", parseFloat(e.target.value))}
                   />
                 )}
-                <div className="hint">
-                  Off until you check this. Link merges same-type triggers at the threshold; arguments stay the
-                  representative&apos;s. The checkpoint value is used when the threshold box is unchecked.
-                </div>
+                {options.merge_coreferent === "off" && (
+                  <div className="hint">Trigger merge is off for this request.</div>
+                )}
+                {options.merge_coreferent === "link" && (
+                  <div className="hint">
+                    Link merges same-type triggers at the threshold. Arguments stay the representative&apos;s.
+                    The checkpoint value is used when the threshold box is unchecked.
+                  </div>
+                )}
               </>
             )}
           </div>
@@ -424,9 +451,13 @@ export default function InputPanel({ text, setText, options, setOptions, queuein
               <input
                 type="checkbox" style={{ width: "auto", marginRight: 6 }}
                 checked={options.entity_coref_threshold != null}
-                onChange={(e) => set("entity_coref_threshold", e.target.checked ? 0.5 : null)}
+                onChange={(e) => set(
+                  "entity_coref_threshold",
+                  e.target.checked ? (coref.entity_coref_threshold ?? 0.5) : null,
+                )}
               />
-              Entity mention clusters{options.entity_coref_threshold != null ? `: ${options.entity_coref_threshold.toFixed(2)}` : ""}
+              Override entity-cluster cutoff
+              {options.entity_coref_threshold != null ? `: ${options.entity_coref_threshold.toFixed(2)}` : ""}
             </label>
             {options.entity_coref_threshold != null && (
               <input
@@ -435,9 +466,61 @@ export default function InputPanel({ text, setText, options, setOptions, queuein
                 onChange={(e) => set("entity_coref_threshold", parseFloat(e.target.value))}
               />
             )}
+            <label>
+              Argument match
+              <select
+                value={options.argument_coref_match ?? ""}
+                onChange={(e) => set(
+                  "argument_coref_match",
+                  (e.target.value || null) as ExtractOptions["argument_coref_match"],
+                )}
+              >
+                <option value="">checkpoint ({coref.record_argument_coref_match || "strict"})</option>
+                <option value="strict">strict</option>
+                <option value="relaxed">relaxed</option>
+              </select>
+            </label>
+            <label>
+              Argument copy
+              <select
+                value={options.argument_coref_copy ?? ""}
+                onChange={(e) => set(
+                  "argument_coref_copy",
+                  (e.target.value || null) as ExtractOptions["argument_coref_copy"],
+                )}
+              >
+                <option value="">checkpoint ({coref.record_argument_coref_copy || "all"})</option>
+                <option value="all">all</option>
+                <option value="canonical">canonical</option>
+                <option value="gated">gated</option>
+                <option value="none">none</option>
+              </select>
+            </label>
+            <label>
+              <input
+                type="checkbox" style={{ width: "auto", marginRight: 6 }}
+                checked={options.argument_coref_min_score != null}
+                onChange={(e) => set(
+                  "argument_coref_min_score",
+                  e.target.checked ? (coref.record_argument_coref_min_score ?? 0) : null,
+                )}
+              />
+              Minimum score: {options.argument_coref_min_score != null
+                ? options.argument_coref_min_score.toFixed(2)
+                : `checkpoint (${Number(coref.record_argument_coref_min_score ?? 0).toFixed(2)})`}
+            </label>
+            {options.argument_coref_min_score != null && (
+              <input
+                type="range" min={0} max={1} step={0.05}
+                value={options.argument_coref_min_score}
+                onChange={(e) => set("argument_coref_min_score", parseFloat(e.target.value))}
+              />
+            )}
             <div className="hint">
-              Off until you set a link-logit cut-off. That number is not from the checkpoint. Clusters are
-              predicted entity spans plus pronouns. An argument span that equals one cluster's mention is marked with that cluster, and the cluster's other mentions are added as arguments of the same role.
+              {options.entity_coref_threshold == null
+                ? `Cutoff stays the checkpoint's${coref.entity_coref_threshold != null ? ` (${Number(coref.entity_coref_threshold).toFixed(2)})` : ""}.`
+                : "This cutoff replaces the checkpoint's for this request."}{" "}
+              Match is {options.argument_coref_match ?? coref.record_argument_coref_match ?? "strict"}. Copy is {options.argument_coref_copy ?? coref.record_argument_coref_copy ?? "all"}. {copySentence(options.argument_coref_copy ?? coref.record_argument_coref_copy ?? "all")} The minimum score applies when copy is gated.
             </div>
           </div>
         )}
@@ -482,13 +565,13 @@ export default function InputPanel({ text, setText, options, setOptions, queuein
             : source === "jsonl" && !dataset
               ? "Choose a JSONL file, then Queue job."
               : schemaLoading
-                ? "Loading this model's schema. You can queue with the schema on screen."
+                ? "Loading this model's decode settings."
                 : "Returns a ticket. One model runs at a time."}
         </span>
         <button
           className="primary"
           onClick={onQueue}
-          disabled={queueing || (source === "text" ? !text.trim() : !dataset)}
+          disabled={queueing || schemaLoading || (source === "text" ? !text.trim() : !dataset)}
         >
           {queueing ? "Queuing…" : "Queue job"}
         </button>
