@@ -835,6 +835,7 @@ local = [
 [package.metadata]
 requires-dist = [
     { name = "anthropic", specifier = ">=0.120.2" },
+    { name = "camel-tools", marker = "extra == 'segment'", specifier = ">=1.5.2" },
     { name = "datasets", specifier = ">=3.1.0" },
     { name = "gliner" },
     { name = "huggingface-hub" },
@@ -850,6 +851,8 @@ requires-dist = [
     { name = "peft", marker = "extra == 'local'" },
     { name = "protobuf" },
     { name = "pydantic", specifier = ">=2.0.0" },
+    { name = "pyidaungsu", marker = "extra == 'segment'", specifier = "==0.1.4" },
+    { name = "pythainlp", marker = "extra == 'segment'", specifier = ">=5.1" },
     { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "requests", specifier = ">=2.28" },
     { name = "safetensors" },
@@ -859,9 +862,10 @@ requires-dist = [
     { name = "torch", marker = "extra == 'local'" },
     { name = "tqdm" },
     { name = "transformers", specifier = ">=5.13,<5.18" },
+    { name = "underthesea", marker = "extra == 'segment'", specifier = ">=6.8" },
     { name = "urllib3", specifier = ">=1.26" },
 ]
-provides-extras = ["local"]
+provides-extras = ["segment", "local"]
 
 [package.metadata.requires-dev]
 dev = [
