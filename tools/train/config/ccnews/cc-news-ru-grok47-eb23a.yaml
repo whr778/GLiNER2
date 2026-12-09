@@ -69,6 +69,9 @@ training:
   allow_invalid_samples: true
   error_policy: skip
   ignore_missing_entities: true
+  # Train split: 46 of 24,064 entity mentions miss a word boundary, and 6 of
+  # 7,330 gold entity types then have nothing left to find. Drop those queries.
+  suppress_orphaned_queries: true
   on_capacity_exceeded: truncate_with_warning
   relation_gold_pairs: nearest
   negative_pools: auto
