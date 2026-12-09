@@ -35,6 +35,18 @@ model:
   architecture: boundary
   boundary_head:
     relation_keep_gold_pairs: true
+    # Overrides the eb23a checkpoint: proposal 0.2, relation loss 1.0,
+    # record coref weight 0.3, copy canonical, boost 0.25.
+    relation_argument_proposal_threshold: 0.05
+    relation_loss_weight: 2.0
+    record_coref_link_weight: 0.0
+    record_argument_coref_copy: none
+    record_argument_coref_boost: 0.0
+    report_task_losses: true
+
+negative_sampling:
+  # Draws the absent-label count from 1..dose per record. The dose stays 4/6.
+  k_sampling: loguniform
 
 training:
   checkpoint_restart: null
