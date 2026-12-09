@@ -187,6 +187,7 @@ Push with [`push_corpus_hf.py`](push_corpus_hf.py) for split files and
 | `data/mix_anchorless.*.jsonl` | test/train/val | [`whr778/mix_anchorless`](https://huggingface.co/datasets/whr778/mix_anchorless) | registry `hf_jsonl` | [census](docs/mix_anchorless.md) |
 | `data/mix_natural.*.jsonl` | test/train/val | [`whr778/gliner2-corpora-archive`](https://huggingface.co/datasets/whr778/gliner2-corpora-archive) | archive only | [census](docs/mix_natural.md) |
 | `data/ncbi_disease.*.jsonl` | test/train/val | [`whr778/ncbi_disease`](https://huggingface.co/datasets/whr778/ncbi_disease) | registry `hf_jsonl` | [census](docs/ncbi_disease.md) |
+| `data/ner_uk.*.jsonl` | test/train | [`whr778/ner_uk`](https://huggingface.co/datasets/whr778/ner_uk) | registry `hf_jsonl` | |
 | `data/nerel.*.jsonl` | test/train/val | [`whr778/nerel`](https://huggingface.co/datasets/whr778/nerel) | registry `hf_jsonl` | |
 | `data/nuner_full.*.jsonl` | single/test/train/val | [`whr778/nuner_full`](https://huggingface.co/datasets/whr778/nuner_full) | registry `hf_jsonl` | [census](docs/nuner_full.md) |
 | `data/paraloq_json.*.jsonl` | test/train/val | [`whr778/gliner2-corpora-archive`](https://huggingface.co/datasets/whr778/gliner2-corpora-archive) | archive only | [census](docs/paraloq_json.md) |
@@ -750,6 +751,9 @@ professorbob_re's `no relation` (37% of its gold), dropped in `labels/unified-fu
 | **Russian CC-News, Grok 4.7 (added 2026-12-08; not in the total above)** | | | | | | | |
 | cc_news_ru_grok47 | Multi-task IE + coref (ru) | 799 | 100 | 101 | see source | [HF](https://huggingface.co/datasets/hotchpotch/multilingual_cc_news) | |
 | Rows added 2026-12-08 (the one above, not in the total) | | 799 | 100 | 101 | | | |
+| **Ukrainian (added 2026-12-09; not in the total above)** | | | | | | | |
+| NER-UK 2.0 | NER (uk, 13 types, nested) | 389 | — | 169 | cc-by-nc-sa-4.0 | [GitHub](https://github.com/lang-uk/ner-uk) | |
+| Rows added 2026-12-09 (the one above, not in the total) | | 389 | — | 169 | | | |
 
 † Val column includes the `dev` split for WikiEvents and RAMS. MAVEN ships only a
 labelled train split (dev/test labels are held out for the leaderboard).
@@ -1010,6 +1014,34 @@ events, CC-BY-NC-4.0. Official train/dev/test written as 3,395 / 1,307 / 1,213.
 Entity mentions: 7,046 / 2,716 / 2,630. Events: 4,410 / 1,660 / 1,508 (33 event
 types, 28 roles, 12 entity types). Private mirror
 [`whr778/bkee`](https://huggingface.co/datasets/whr778/bkee).
+
+### Ukrainian — NER-UK 2.0
+
+Added 2026-12-09. This row is **not** in the frozen generated total
+(1,933,577 / 249,880 / 276,572). Language is `uk`. Record counts are lines in
+the written JSONL. Mention counts below are mention counts, not F1. The
+normalized text does not overlap across splits, and every stored span is a
+slice of that record's input.
+
+**NER-UK 2.0** ([GitHub](https://github.com/lang-uk/ner-uk); Chaplynskyi and
+Romanyshyn, [UNLP 2024](https://aclanthology.org/2024.unlp-1.4/)). NER, 13
+types, nested spans kept. CC-BY-NC-SA-4.0. The split file is a DEV section of
+391 ids and a TEST section of 169. DEV is written as train and TEST as test.
+There is no third split and no val file. Two DEV texts (`605bc326eeaf`,
+`d027e35c242d`) have a zero-byte `.ann` and are absent, so train is 389.
+Entity mentions: 15,054 / 6,929. The README's 21,993 lines include 10 repeated
+`(type, start, end)` pairs, which are dropped, and 49 surfaces that were split
+across a newline in the `.ann` file, which are joined back. Written mention
+counts: PERS 6,230, ORG 5,213, LOC 2,997, DATE 2,046, JOB 1,982, MON 943, ART
+635, PERIOD 596, MISC 514, QUANT 382, PCT 263, DOC 142, TIME 40. Private
+mirror [`whr778/ner_uk`](https://huggingface.co/datasets/whr778/ner_uk).
+Training config `tools/train/config/ukrainian/ukrainian-eb23a.yaml`.
+
+AIDA Scenario 1 practice (LDC2024T02, source LDC2023T11) includes Ukrainian
+documents with mentions and argument slots. It is LDC-licensed and was not
+downloaded. MCECR (Pouran Ben Veyseh et al., Findings of NAACL 2024) is
+Ukrainian event triggers and coreference only, and no public download was
+found. It was not converted.
 
 ### Russian CC-News, Grok 4.7
 

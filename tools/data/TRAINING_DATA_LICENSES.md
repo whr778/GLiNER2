@@ -44,6 +44,7 @@ All corpora listed in `TRAINING_DATA.md` can be used for **internal / non-commer
 - `klue_re` (`KLUE-RE`) — `cc-by-sa-4.0` ([KLUE GitHub](https://github.com/KLUE-benchmark/KLUE))
 - `finer_ord` (`FiNER-ORD`) — `cc-by-nc-4.0` (research / non-commercial permitted; commercial prohibited; [`gtfintechlab/finer-ord`](https://huggingface.co/datasets/gtfintechlab/finer-ord))
 - `vietnamese_ecommerce_ner` (`ViEcomNER`) — `cc-by-nc-sa-4.0` ([`tnhyen/vietnamese-ecommerce-ner`](https://huggingface.co/datasets/tnhyen/vietnamese-ecommerce-ner))
+- `ner_uk` (`NER-UK 2.0`) — `cc-by-nc-sa-4.0` (Chaplynskyi and Romanyshyn, [UNLP 2024](https://aclanthology.org/2024.unlp-1.4/); [lang-uk/ner-uk](https://github.com/lang-uk/ner-uk)). Cite that paper when the corpus is used. Private mirror [`whr778/ner_uk`](https://huggingface.co/datasets/whr778/ner_uk) is how `restore_from_hf.py` brings the converted splits back. Do not make it public.
 - `bkee` (`BKEE`) — `cc-by-nc-4.0` ([Nguyen et al., LREC-COLING 2024](https://aclanthology.org/2024.lrec-main.217/); [GitHub](https://github.com/nhungnt7/BKEE)). Cite that paper when the corpus is used.
 - `gum_coref` (`GUM` via CorefUD 1.2) — per-genre `CC-BY` / `CC-BY-SA` / `CC-BY-NC-SA` (4 genres unverified; annotations `CC-BY-4.0`)
 
@@ -86,6 +87,8 @@ All corpora listed in `TRAINING_DATA.md` can be used for **internal / non-commer
 ### Inspected and not converted
 
 Figshare [10.6084/m9.figshare.23254856](https://doi.org/10.6084/m9.figshare.23254856) version 3 is the current version of that record. Neuman and Cohen, Scientific Data 2023 ([doi:10.1038/s41597-023-02406-6](https://doi.org/10.1038/s41597-023-02406-6), CC BY 4.0) cites version 2 of the same deposit. Version 3 is Yohai Cohen, "Set-Fit model for the Q-Sort of FUNDER by GPT": 10,000 English GPT situation sentences for the Riverside Situational Q-sort, with no character spans. The Figshare license field is empty. It is not the Russian Situations-1000 event corpus and it is not in the training catalog.
+
+AIDA Scenario 1 practice data, [LDC2024T02](https://catalog.ldc.upenn.edu/LDC2024T02) (source LDC2023T11), includes 76 Ukrainian documents with mentions and argument slots. It is LDC-licensed and was not downloaded. MCECR (Pouran Ben Veyseh et al., Findings of NAACL 2024, [2024.findings-naacl.245](https://aclanthology.org/2024.findings-naacl.245/)) annotates Ukrainian event triggers and coreference. No public download was found, and it was not converted.
 
 ### B. Unverified License — Treat as Non-Redistributable Until Verified Upstream (`TRAINING_DATA.md` Footnote `‡`)
 Per `TRAINING_DATA.md` (`‡` *"verify before redistribution"*) and `model_card.py` (never upgrade an unverified license to a named SPDX license):

@@ -1,0 +1,85 @@
+# Ukrainian NER, warm-started from eb23a. One config.
+# Language uk. Tasks: entities. No relations, no events.
+# Private Hub: whr778/ner_uk. This file does not start a job.
+#
+# NER-UK 2.0 is the only Ukrainian corpus converted. AIDA Scenario 1 practice
+# (LDC2024T02) is LDC and was not downloaded. MCECR (Findings of NAACL 2024)
+# has no public download and was not converted.
+#
+# Same NER recipe as ner/runne-eb23a.yaml. Ukrainian is space-separated, and
+# the whitespace splitter already separates punctuation, so this config sets
+# no word_splitter. 258 of 21,983 mentions sit inside a hyphenated token
+# (2012 inside 2012-2014) and do not land on a token edge. Those mentions are
+# skipped. In 5 documents a type then has nothing left (DATE in 2, QUANT in 2,
+# JOB in 1), and that query is dropped.
+#
+# The converter writes train and test only. DEV in dev-test-split.txt is the
+# train file (389 records; 2 DEV texts have an empty .ann and are absent).
+# TEST is the test file (169). There is no val file, and this config does not
+# name one. eval_strategy is "no" (quoted: a bare no is false in YAML), so a
+# run would not select a best checkpoint. The test split stays unscored by
+# training.
+#
+# Longest converted document is 2,851 word tokens and 5,425 subwords on the
+# eb23a tokenizer with special tokens off. A 2,048 word cap would cut 19
+# documents. 4,096 covers every document, and 5,425 is inside the 8,192
+# position encoder, so the window stays off.
+# labels/unified-full-v4.yaml is the eb23a map. Source tags stay in the JSONL.
+# That file has LOC, ORG, DATE, and TIME. It has no key for PERS, JOB, ART,
+# DOC, MISC, MON, PCT, PERIOD, or QUANT.
+model:
+  pretrained: whr778/gliner2-eb23a
+  architecture: boundary
+
+training:
+  checkpoint_restart: null
+  output_dir: ./out/ukrainian-eb23a
+  experiment_name: ukrainian_eb23a
+  data_parallel: false
+  num_epochs: 6
+  batch_size: 4
+  gradient_accumulation_steps: 4
+  encoder_lr: 2.0e-5
+  task_lr: 2.0e-4
+  encoder_lr_backbone_only: true
+  warmup_ratio: 0.10
+  scheduler_type: cosine
+  bf16: true
+  fp16: false
+  max_grad_norm: 1.0
+  eval_strategy: "no"
+  metric_for_best: eval_entity_strict_micro_f1
+  greater_is_better: true
+  save_best: false
+  save_total_limit: 2
+  save_epoch_checkpoint: true
+  logging_steps: 10
+  num_workers: 2
+  validate_data: false
+  allow_invalid_samples: true
+  error_policy: skip
+  ignore_missing_entities: true
+  suppress_orphaned_queries: true
+  on_capacity_exceeded: truncate_with_warning
+  schema_dropout: false
+  sliding_window: false
+  max_len: 4096
+  gradient_checkpointing: true
+  pin_memory: true
+  early_stopping: false
+  seed: 42
+  default_schema_mode: dataset
+
+eval:
+  batch_size: 2
+  threshold: 0.5
+  eval_by_language: false
+
+labels_file: labels/unified-full-v4.yaml
+
+data:
+  corpora: []
+  event_files:
+    ner_uk:
+      train: data/ner_uk.train.jsonl
+      test: data/ner_uk.test.jsonl

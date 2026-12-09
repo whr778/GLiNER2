@@ -139,6 +139,12 @@ run_step runne            uv run python tools/data/convert_runne.py --out data/r
 run_step factrueval       uv run python tools/data/convert_factrueval.py --out data/factrueval.jsonl
 run_step collection3      uv run python tools/data/convert_collection3.py --out data/collection3.jsonl
 
+# Ukrainian NER-UK 2.0. CC-BY-NC-SA-4.0. DEV is written as train and TEST as
+# test; there is no val. Private restore mirror: whr778/ner_uk.
+# AIDA Ukrainian (LDC2024T02) is LDC and is not downloaded.
+# MCECR has no public download and is not converted.
+run_step ner_uk            uv run python tools/data/convert_ner_uk.py --out data/ner_uk.jsonl
+
 # BioRED (biomedical NER + RE) from the NCBI release (~2 MB zip).
 run_step biored              uv run python tools/data/convert_biored.py --out data/biored.jsonl
 # SciERC (scientific NER + RE) from the AI2 release. NB: the default download is

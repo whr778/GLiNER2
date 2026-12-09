@@ -381,6 +381,18 @@ datasets:
     hf_jsonl: whr778/collection3
     language: [ru]
     description: "Collection3 Russian person, organization, and location NER. CoNLL token and BIO, one record per sentence, official train/validation/test. The Hub card license is other."
+  # --- Ukrainian ---
+  # AIDA Scenario 1 practice (LDC2024T02) includes Ukrainian documents and was not
+  # downloaded. MCECR (Findings of NAACL 2024) has no public release and was not converted.
+  ner_uk:
+    name: NER-UK 2.0
+    provenance: human
+    tasks: NER (Ukrainian, 13 types, nested)
+    license: cc-by-nc-sa-4.0
+    source_url: https://github.com/lang-uk/ner-uk
+    hf_jsonl: whr778/ner_uk
+    language: [uk]
+    description: "Ukrainian nested NER, 13 types (Chaplynskyi and Romanyshyn, UNLP 2024, https://aclanthology.org/2024.unlp-1.4/). The split file's DEV section is train and its TEST section is test. There is no val. Two DEV texts have an empty .ann and are not written. A repeated span is dropped. CC-BY-NC-SA-4.0. The private mirror is for restore."
   # --- Relation extraction ---
   sentence_rex:
     name: sentence_rex
