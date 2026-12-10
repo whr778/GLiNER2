@@ -17,6 +17,26 @@ Lengths are whitespace tokens (`WhitespaceTokenSplitter`), the same count as the
 | split | records | unique inputs | tokens median | tokens p90 | tokens max | entities | relations | classifications | structures | event triggers | event arguments |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | train | 199 | 199 | 562 | 1450 | 11271 | 16,094 | 0 | 0 | 0 | 2,263 | 4,198 |
+
+### Label descriptions
+
+What the abbreviations in this dataset stand for.
+ACE 2005 entity types, plus the AIDA types for a medical issue, a side, a commodity, and a crime.
+
+| label | description |
+| --- | --- |
+| COM | commodity |
+| CRM | crime |
+| FAC | facility: a building or other permanent structure |
+| GPE | geo-political entity: a country, city, or other region defined by a political group |
+| LOC | geographical place, such as a river, mountain, or area |
+| MHI | medical or health issue |
+| ORG | organization |
+| PER | person |
+| SID | side |
+| VEH | vehicle |
+| WEA | weapon |
+
 ### Language
 
 One language per record, from `train._detect_lang` (lumi, ISO 639-2), the same code `eval_by_language` uses. `und` is undetermined. The count is records.

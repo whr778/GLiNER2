@@ -64,6 +64,23 @@ None.
 None.
 
 
+### Label descriptions
+
+What the abbreviations in this dataset stand for.
+NER-UK annotation rules.
+
+| label | description |
+| --- | --- |
+| ART | artifact: a book, song, device, vehicle, or other made thing |
+| DOC | unique document, such as a contract, order, or bill |
+| LOC | location: a country, settlement, region, water, or named building |
+| MISC | named entity of none of the other types |
+| MON | sum of money, including the currency |
+| ORG | organization: a company, agency, institution, party, band, or named project |
+| PCT | percentage |
+| PERS | person: a human, a character, or a named animal |
+| QUANT | number with a unit of measure |
+
 ### Language
 
 One language per record, from `train._detect_lang` (lumi, ISO 639-2), the same code `eval_by_language` uses. `und` is undetermined. The count is records.

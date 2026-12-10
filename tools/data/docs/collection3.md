@@ -58,6 +58,17 @@ None.
 None.
 
 
+### Label descriptions
+
+What the abbreviations in this dataset stand for.
+CoNLL-style entity types.
+
+| label | description |
+| --- | --- |
+| LOC | location |
+| ORG | organization |
+| PER | person |
+
 ### Language
 
 One language per record, from `train._detect_lang` (lumi, ISO 639-2), the same code `eval_by_language` uses. `und` is undetermined. The count is records.

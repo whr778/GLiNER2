@@ -21,6 +21,26 @@ Lengths are whitespace tokens (`WhitespaceTokenSplitter`), the same count as the
 | train | 33,045 | 32,392 | 334 | 1199 | 20547 | 204,447 | 14,539 | 24,995 | 1,670 | 18,417 | 26,756 |
 | val | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | test | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+### Label descriptions
+
+What the abbreviations in this dataset stand for.
+ACE 2005 names the entity types. AIDA names MHI, SID, COM, and CRM when this dataset uses them.
+
+| label | description |
+| --- | --- |
+| COM | commodity |
+| CVE | Common Vulnerabilities and Exposures identifier |
+| FAC | facility: a building or other permanent structure |
+| GPE | geo-political entity: a country, city, or other region defined by a political group |
+| LOC | geographical place, such as a river, mountain, or area |
+| ORG | organization |
+| PER | person |
+| PII | personally identifiable information |
+| SID | side |
+| VEH | vehicle |
+| WEA | weapon |
+
 ### Language
 
 One language per record, from `train._detect_lang` (lumi, ISO 639-2), the same code `eval_by_language` uses. `und` is undetermined. The count is records.

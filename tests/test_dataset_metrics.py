@@ -213,6 +213,37 @@ def test_labels_overview_sums_splits_and_names_the_tail():
     assert "2 further labels omitted (`--top 1`)." in capped
 
 
+def test_label_descriptions_name_abbreviations_and_skip_words():
+    ace = dm.new_metrics()
+    ace["entities"] = Counter({"PER": 5, "GPE": 2, "LOC": 2, "SEN": 1, "person": 3, "DATE": 1})
+    text = dm.markdown_report({"bkee": {"train": ace}}, {}, top=0)
+    assert "### Label descriptions" in text
+    assert "| PER | person |" in text
+    assert "| GPE | geo-political entity: a country, city, or other region defined by a political group |" in text
+    assert "| LOC | geographical place, such as a river, mountain, or area |" in text
+    assert "| SEN | sentence: a penalty or prison term |" in text
+    described = text.split("### Label descriptions", 1)[1].split("### Language", 1)[0]
+    labels = [line.split("|")[1].strip() for line in described.splitlines() if line.startswith("| ")]
+    assert "DATE" not in labels
+    assert "person" not in labels
+    conll = dm.new_metrics()
+    conll["entities"] = Counter({"PER": 1, "ORG": 1, "LOC": 1})
+    conll_text = dm.markdown_report({"collection3": {"train": conll}}, {}, top=0)
+    assert "| LOC | location |" in conll_text.split("### Label descriptions", 1)[1]
+    uk = dm.new_metrics()
+    uk["entities"] = Counter({"PERS": 4, "LOC": 2, "MON": 1, "DATE": 3})
+    uk_text = dm.markdown_report({"ner_uk": {"train": uk}}, {}, top=0)
+    body = uk_text.split("### Label descriptions", 1)[1].split("### Language", 1)[0]
+    assert "| PERS | person: a human, a character, or a named animal |" in body
+    assert "| LOC | location: a country, settlement, region, water, or named building |" in body
+    assert "| MON | sum of money, including the currency |" in body
+    assert "DATE" not in body
+    plain = dm.new_metrics()
+    plain["entities"] = Counter({"person": 2, "location": 1})
+    plain_text = dm.markdown_report({"pile": {"train": plain}}, {}, top=0)
+    assert "### Label descriptions" not in plain_text
+
+
 def test_markdown_names_tvd_and_coref(tmp_path):
     _write(tmp_path / "x.train.jsonl", [
         COREF_RECORD,

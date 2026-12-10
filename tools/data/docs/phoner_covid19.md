@@ -65,6 +65,15 @@ None.
 None.
 
 
+### Label descriptions
+
+What the abbreviations in this dataset stand for.
+PhoNER_COVID19 annotation guidelines.
+
+| label | description |
+| --- | --- |
+| PATIENT_ID | identifier of a COVID-19 patient in Vietnam |
+
 ### Language
 
 One language per record, from `train._detect_lang` (lumi, ISO 639-2), the same code `eval_by_language` uses. `und` is undetermined. The count is records.

@@ -21,6 +21,20 @@ Lengths are whitespace tokens (`WhitespaceTokenSplitter`), the same count as the
 | train | 3,052 | 3,052 | 182 | 289 | 530 | 65,112 | 85,818 | 0 | 0 | 0 | 0 |
 | val | 500 | 500 | 185 | 300 | 487 | 10,660 | 17,277 | 0 | 0 | 0 | 0 |
 | test | 500 | 500 | 181 | 289 | 520 | 10,705 | 17,432 | 0 | 0 | 0 | 0 |
+
+### Label descriptions
+
+What the abbreviations in this dataset stand for.
+CoNLL-style entity types.
+
+| label | description |
+| --- | --- |
+| LOC | location |
+| MISC | miscellaneous |
+| NUM | number |
+| ORG | organization |
+| PER | person |
+
 ### Language
 
 One language per record, from `train._detect_lang` (lumi, ISO 639-2), the same code `eval_by_language` uses. `und` is undetermined. The count is records.

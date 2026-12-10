@@ -21,6 +21,21 @@ Lengths are whitespace tokens (`WhitespaceTokenSplitter`), the same count as the
 | train | 16,782 | 16,778 | 38 | 71 | 120 | 39,780 | 0 | 0 | 0 | 0 | 0 |
 | val | 2,116 | 2,116 | 36 | 71 | 116 | 5,055 | 0 | 0 | 0 | 0 | 0 |
 | test | 2,104 | 2,103 | 37 | 71 | 112 | 4,896 | 0 | 0 | 0 | 0 | 0 |
+
+### Label descriptions
+
+What the abbreviations in this dataset stand for.
+KLUE (Park et al., 2021).
+
+| label | description |
+| --- | --- |
+| DT | date, period, era, or age |
+| LC | location: a district, province, or geographical place |
+| OG | organization or enterprise |
+| PS | person: the name of an individual or a group |
+| QT | quantity or number, including a unit |
+| TI | time |
+
 ### Language
 
 One language per record, from `train._detect_lang` (lumi, ISO 639-2), the same code `eval_by_language` uses. `und` is undetermined. The count is records.

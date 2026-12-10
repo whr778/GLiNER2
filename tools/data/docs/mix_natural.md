@@ -21,6 +21,17 @@ Lengths are whitespace tokens (`WhitespaceTokenSplitter`), the same count as the
 | train | 84,279 | 83,828 | 151 | 376 | 1913 | 351,750 | 7,853 | 11,187 | 72,234 | 19,375 | 23,818 |
 | val | 1,719 | 1,676 | 154 | 351 | 1755 | 7,150 | 150 | 211 | 1,529 | 325 | 446 |
 | test | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+### Label descriptions
+
+What the abbreviations in this dataset stand for.
+
+| label | description |
+| --- | --- |
+| CVE | Common Vulnerabilities and Exposures identifier |
+| GPE | geo-political entity: a country, city, or other region defined by a political group |
+| PII | personally identifiable information |
+
 ### Language
 
 One language per record, from `train._detect_lang` (lumi, ISO 639-2), the same code `eval_by_language` uses. `und` is undetermined. The count is records.

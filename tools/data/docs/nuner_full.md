@@ -23,6 +23,16 @@ Lengths are whitespace tokens (`WhitespaceTokenSplitter`), the same count as the
 | val | 98,076 | 98,076 | 27 | 47 | 129 | 376,766 | 0 | 0 | 0 | 0 | 0 |
 | test | 98,275 | 98,275 | 27 | 47 | 188 | 376,207 | 0 | 0 | 0 | 0 | 0 |
 | all | 661,274 | 657,482 | 27 | 47 | 251 | 2,529,163 | 0 | 0 | 0 | 0 | 0 |
+
+### Label descriptions
+
+What the abbreviations in this dataset stand for.
+
+| label | description |
+| --- | --- |
+| CVE | Common Vulnerabilities and Exposures identifier |
+| PII | personally identifiable information |
+
 ### Language
 
 One language per record, from `train._detect_lang` (lumi, ISO 639-2), the same code `eval_by_language` uses. `und` is undetermined. The count is records.

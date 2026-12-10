@@ -21,6 +21,20 @@ Lengths are whitespace tokens (`WhitespaceTokenSplitter`), the same count as the
 | train | 8,291 | 8,291 | 27 | 49 | 426 | 25,567 | 0 | 0 | 0 | 0 | 0 |
 | val | 2,742 | 2,742 | 30 | 53 | 273 | 8,770 | 0 | 0 | 0 | 0 | 0 |
 | test | 5,652 | 5,652 | 28 | 51 | 327 | 17,097 | 0 | 0 | 0 | 0 | 0 |
+
+### Label descriptions
+
+What the abbreviations in this dataset stand for.
+CRAFT ontologies.
+
+| label | description |
+| --- | --- |
+| CHEBI | chemical, from the Chemical Entities of Biological Interest ontology |
+| CL | cell type, from the Cell Ontology |
+| GGP | gene or gene product |
+| GO | Gene Ontology concept |
+| SO | Sequence Ontology concept |
+
 ### Language
 
 One language per record, from `train._detect_lang` (lumi, ISO 639-2), the same code `eval_by_language` uses. `und` is undetermined. The count is records.

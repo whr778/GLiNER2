@@ -73,11 +73,13 @@ from gliner2.training.eval_metrics import _gold_event_argument_set, _gold_event_
 _ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_ROOT / "tools" / "train"))
 sys.path.insert(0, str(_ROOT / "tools" / "data"))
+sys.path.insert(0, str(_ROOT / "scripts"))
 import train as T  # noqa: E402
 from model_card import load_registry  # noqa: E402
 from adapt_ace2005_office import adapt_record, is_office_record  # noqa: E402
 from compare_label_distributions import tvd  # noqa: E402
 from measure_argument_inside_trigger import contained, measure_record, span_of  # noqa: E402
+from label_glossary import described  # noqa: E402
 
 # Same gates as tools/derive/data_health.py.
 TVD_WARN, TVD_STRONG = 0.15, 0.30
@@ -938,6 +940,39 @@ def _coref_section(splits: Dict[str, Dict], order: List[str]) -> List[str]:
     return lines
 
 
+def _label_names(splits: Dict[str, Dict]) -> set:
+    """Every label the counters hold, including ones the count tables cut off."""
+    names = set()
+    for metrics in splits.values():
+        names.update(metrics["entities"])
+        names.update(metrics["relations"])
+        names.update(metrics["event_triggers"])
+        for by_role in metrics["event_roles"].values():
+            names.update(by_role)
+        for task, labels in metrics["classifications"].items():
+            names.add(task)
+            names.update(labels)
+        for name, body in metrics["structures"].items():
+            names.add(name)
+            names.update(body)
+    return names
+
+
+def _label_descriptions(dataset: str, splits: Dict[str, Dict]) -> List[str]:
+    """What the abbreviated labels stand for. Omitted when every label is already a word."""
+    rows, notes = described(dataset, _label_names(splits))
+    if not rows:
+        return []
+    lines = ["### Label descriptions", ""]
+    lines.append("What the abbreviations in this dataset stand for.")
+    for note in notes:
+        lines.append(note)
+    lines.append("")
+    lines += _md_table(["label", "description"], [[label, text] for label, text in rows])
+    lines.append("")
+    return lines
+
+
 def _language_section(splits: Dict[str, Dict], order: List[str]) -> List[str]:
     """Every detected language and how many records it covers. A missing counter is not a zero."""
     lines = ["### Language", ""]
@@ -985,6 +1020,7 @@ def _dataset_markdown(dataset: str, splits: Dict[str, Dict], registry: Dict, top
          "entities", "relations", "classifications", "structures", "event triggers", "event arguments"],
         rows)
     lines += _labels_overview(splits, top)
+    lines += _label_descriptions(dataset, splits)
     lines += _language_section(splits, order)
 
     lines.append("### Cross-split uniqueness")

@@ -193,6 +193,22 @@ None.
 None.
 
 
+### Label descriptions
+
+What the abbreviations in this dataset stand for.
+ACE 2005 entity guidelines, which BKEE's annotation follows. SEN is the ACE sentence value.
+
+| label | description |
+| --- | --- |
+| FAC | facility: a building or other permanent structure |
+| GPE | geo-political entity: a country, city, or other region defined by a political group |
+| LOC | geographical place, such as a river, mountain, or area |
+| ORG | organization |
+| PER | person |
+| SEN | sentence: a penalty or prison term |
+| VEH | vehicle |
+| WEA | weapon |
+
 ### Language
 
 One language per record, from `train._detect_lang` (lumi, ISO 639-2), the same code `eval_by_language` uses. `und` is undetermined. The count is records.

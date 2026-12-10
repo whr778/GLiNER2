@@ -65,6 +65,17 @@ None.
 None.
 
 
+### Label descriptions
+
+What the abbreviations in this dataset stand for.
+Thai NER tag list. AGO is the age tag in that corpus.
+
+| label | description |
+| --- | --- |
+| AGO | age |
+| LEN | length |
+| ZIP | zip code |
+
 ### Language
 
 One language per record, from `train._detect_lang` (lumi, ISO 639-2), the same code `eval_by_language` uses. `und` is undetermined. The count is records.

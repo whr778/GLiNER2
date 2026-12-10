@@ -21,6 +21,18 @@ Lengths are whitespace tokens (`WhitespaceTokenSplitter`), the same count as the
 | train | 798 | 797 | 410 | 678 | 1272 | 15,946 | 0 | 0 | 0 | 6,110 | 17,817 |
 | val | 95 | 95 | 480 | 666 | 1248 | 1,927 | 0 | 0 | 0 | 765 | 2,171 |
 | test | 107 | 107 | 431 | 609 | 965 | 2,136 | 0 | 0 | 0 | 856 | 2,413 |
+
+### Label descriptions
+
+What the abbreviations in this dataset stand for.
+CASIE entity types. GPE is a geo-political entity.
+
+| label | description |
+| --- | --- |
+| CVE | Common Vulnerabilities and Exposures identifier |
+| GPE | geo-political entity: a country, city, or other region defined by a political group |
+| PII | personally identifiable information |
+
 ### Language
 
 One language per record, from `train._detect_lang` (lumi, ISO 639-2), the same code `eval_by_language` uses. `und` is undetermined. The count is records.
