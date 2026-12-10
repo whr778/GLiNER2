@@ -21,6 +21,58 @@ Lengths are whitespace tokens (`WhitespaceTokenSplitter`), the same count as the
 | train | 2,396 | 2,396 | 20 | 34 | 64 | 15,006 | 0 | 0 | 0 | 0 | 0 |
 | val | 298 | 298 | 21 | 33 | 59 | 1,888 | 0 | 0 | 0 | 0 | 0 |
 | test | 299 | 299 | 19 | 32 | 53 | 1,935 | 0 | 0 | 0 | 0 | 0 |
+### Labels
+
+Every split summed. The per-split tables below keep the same counts split by split.
+
+#### NER
+
+| label | count | share |
+| --- | --- | --- |
+| PRODUCT_TYPE | 4,265 | 22.65% |
+| ATTRIBUTE | 1,997 | 10.61% |
+| BRAND | 1,771 | 9.41% |
+| COMPAT | 1,569 | 8.33% |
+| MODEL | 1,424 | 7.56% |
+| EFFECT | 1,310 | 6.96% |
+| STYLE | 1,223 | 6.50% |
+| TARGET_GROUP | 818 | 4.34% |
+| MATERIAL | 634 | 3.37% |
+| SIZE | 581 | 3.09% |
+| SPEC | 562 | 2.98% |
+| OCCASION | 511 | 2.71% |
+| QUANTITY | 350 | 1.86% |
+| COMPONENT | 334 | 1.77% |
+| CONNECTIVITY | 282 | 1.50% |
+| VOLUME_WEIGHT | 274 | 1.46% |
+
+8 further labels cover the remaining 924 (4.91%). The table keeps the most common labels until they cover 95%, and at most 100.
+
+#### Relations
+
+None.
+
+
+#### Events
+
+None.
+
+
+#### Event roles
+
+None.
+
+
+#### Classifications
+
+None.
+
+
+#### Structures
+
+None.
+
+
 ### Language
 
 One language per record, from `train._detect_lang` (lumi, ISO 639-2), the same code `eval_by_language` uses. `und` is undetermined. The count is records.
@@ -127,13 +179,8 @@ No event arguments.
 | CONNECTIVITY | 239 | 1.59% |
 | VOLUME_WEIGHT | 217 | 1.45% |
 | COLOR | 194 | 1.29% |
-| INGREDIENT | 117 | 0.78% |
-| ORIGIN | 112 | 0.75% |
-| CAPACITY | 111 | 0.74% |
-| POWER | 78 | 0.52% |
-| BODY_PART | 73 | 0.49% |
-| CONCENTRATION | 40 | 0.27% |
-| SKIN_TYPE | 31 | 0.21% |
+
+7 further labels cover the remaining 562 (3.75%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 #### val
 
@@ -155,14 +202,8 @@ No event arguments.
 | COMPONENT | 27 | 1.43% |
 | VOLUME_WEIGHT | 27 | 1.43% |
 | COLOR | 21 | 1.11% |
-| CONNECTIVITY | 20 | 1.06% |
-| ORIGIN | 18 | 0.95% |
-| INGREDIENT | 17 | 0.90% |
-| CAPACITY | 14 | 0.74% |
-| POWER | 11 | 0.58% |
-| BODY_PART | 7 | 0.37% |
-| SKIN_TYPE | 1 | 0.05% |
-| CONCENTRATION | 1 | 0.05% |
+
+8 further labels cover the remaining 89 (4.71%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 #### test
 
@@ -184,13 +225,8 @@ No event arguments.
 | QUANTITY | 33 | 1.71% |
 | VOLUME_WEIGHT | 30 | 1.55% |
 | CONNECTIVITY | 23 | 1.19% |
-| COLOR | 23 | 1.19% |
-| INGREDIENT | 16 | 0.83% |
-| CAPACITY | 12 | 0.62% |
-| ORIGIN | 10 | 0.52% |
-| BODY_PART | 7 | 0.36% |
-| POWER | 7 | 0.36% |
-| CONCENTRATION | 3 | 0.16% |
+
+7 further labels cover the remaining 78 (4.03%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 ### Relations
 

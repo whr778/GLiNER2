@@ -21,6 +21,74 @@ Lengths are whitespace tokens (`WhitespaceTokenSplitter`), the same count as the
 | train | 37,991 | 37,991 | 234 | 264 | 3378 | 109,175 | 0 | 0 | 0 | 0 | 0 |
 | val | 4,739 | 4,739 | 234 | 263 | 636 | 13,651 | 0 | 0 | 0 | 0 | 0 |
 | test | 4,715 | 4,715 | 236 | 265 | 1525 | 13,498 | 0 | 0 | 0 | 0 | 0 |
+### Labels
+
+Every split summed. The per-split tables below keep the same counts split by split.
+
+#### NER
+
+| label | count | share |
+| --- | --- | --- |
+| Person | 52,809 | 38.74% |
+| Organization | 24,022 | 17.62% |
+| Country | 5,491 | 4.03% |
+| City | 4,482 | 3.29% |
+| Software | 4,301 | 3.15% |
+| Product | 3,358 | 2.46% |
+| Protein | 3,117 | 2.29% |
+| Medical_Procedure | 2,588 | 1.90% |
+| Organism | 2,313 | 1.70% |
+| Programming_Language | 2,111 | 1.55% |
+| Software_Library | 1,894 | 1.39% |
+| Drug | 1,743 | 1.28% |
+| Sports_Team | 1,512 | 1.11% |
+| Disease | 1,459 | 1.07% |
+| Chemical_Compound | 1,413 | 1.04% |
+| Species | 1,337 | 0.98% |
+| Government_Agency | 1,250 | 0.92% |
+| Facility | 1,212 | 0.89% |
+| Educational_Institution | 1,200 | 0.88% |
+| Film | 1,151 | 0.84% |
+| Vehicle | 1,132 | 0.83% |
+| Political_Party | 1,086 | 0.80% |
+| Event | 1,055 | 0.77% |
+| Geopolitical_Entity | 993 | 0.73% |
+| Location | 968 | 0.71% |
+| Award | 914 | 0.67% |
+| Book | 908 | 0.67% |
+| Operating_System | 854 | 0.63% |
+| Law | 795 | 0.58% |
+| Framework | 764 | 0.56% |
+| Software_Version | 704 | 0.52% |
+| Language | 674 | 0.49% |
+
+25 further labels cover the remaining 6,714 (4.93%). The table keeps the most common labels until they cover 95%, and at most 100.
+
+#### Relations
+
+None.
+
+
+#### Events
+
+None.
+
+
+#### Event roles
+
+None.
+
+
+#### Classifications
+
+None.
+
+
+#### Structures
+
+None.
+
+
 ### Language
 
 One language per record, from `train._detect_lang` (lumi, ISO 639-2), the same code `eval_by_language` uses. `und` is undetermined. The count is records.
@@ -175,30 +243,8 @@ No event arguments.
 | Framework | 622 | 0.57% |
 | Language | 570 | 0.52% |
 | Software_Version | 553 | 0.51% |
-| Song | 508 | 0.47% |
-| Publication | 481 | 0.44% |
-| Gene | 439 | 0.40% |
-| Symptom | 377 | 0.35% |
-| Disorder | 364 | 0.33% |
-| Protocol | 360 | 0.33% |
-| Building | 328 | 0.30% |
-| Database | 320 | 0.29% |
-| Cell | 308 | 0.28% |
-| Tissue | 299 | 0.27% |
-| Work_Of_Art | 288 | 0.26% |
-| Weapon | 247 | 0.23% |
-| Chemical | 214 | 0.20% |
-| Cell_Type | 201 | 0.18% |
-| Algorithm | 185 | 0.17% |
-| Chemical_Element | 167 | 0.15% |
-| Body_Part | 127 | 0.12% |
-| Software_Code | 83 | 0.08% |
-| Software_Extension | 23 | 0.02% |
-| Security_Vulnerability | 11 | 0.01% |
-| File_Name | 3 | 0.00% |
-| Date | 2 | 0.00% |
-| Url | 2 | 0.00% |
-| Money | 1 | 0.00% |
+
+24 further labels cover the remaining 5,338 (4.89%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 #### val
 
@@ -237,27 +283,8 @@ No event arguments.
 | Publication | 72 | 0.53% |
 | Gene | 61 | 0.45% |
 | Song | 60 | 0.44% |
-| Language | 59 | 0.43% |
-| Law | 59 | 0.43% |
-| Symptom | 51 | 0.37% |
-| Cell_Type | 51 | 0.37% |
-| Database | 48 | 0.35% |
-| Building | 46 | 0.34% |
-| Disorder | 45 | 0.33% |
-| Cell | 43 | 0.31% |
-| Protocol | 39 | 0.29% |
-| Tissue | 36 | 0.26% |
-| Weapon | 35 | 0.26% |
-| Chemical_Element | 26 | 0.19% |
-| Chemical | 22 | 0.16% |
-| Work_Of_Art | 22 | 0.16% |
-| Algorithm | 17 | 0.12% |
-| Body_Part | 16 | 0.12% |
-| Software_Code | 4 | 0.03% |
-| Software_Extension | 3 | 0.02% |
-| Security_Vulnerability | 2 | 0.01% |
-| Url | 1 | 0.01% |
-| Percent | 1 | 0.01% |
+
+21 further labels cover the remaining 626 (4.59%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 #### test
 
@@ -295,27 +322,8 @@ No event arguments.
 | Event | 74 | 0.55% |
 | Law | 70 | 0.52% |
 | Framework | 62 | 0.46% |
-| Gene | 57 | 0.42% |
-| Song | 56 | 0.41% |
-| Symptom | 50 | 0.37% |
-| Protocol | 48 | 0.36% |
-| Cell | 47 | 0.35% |
-| Building | 46 | 0.34% |
-| Language | 45 | 0.33% |
-| Cell_Type | 45 | 0.33% |
-| Disorder | 38 | 0.28% |
-| Tissue | 38 | 0.28% |
-| Database | 37 | 0.27% |
-| Weapon | 35 | 0.26% |
-| Work_Of_Art | 24 | 0.18% |
-| Chemical_Element | 17 | 0.13% |
-| Algorithm | 17 | 0.13% |
-| Software_Code | 16 | 0.12% |
-| Chemical | 15 | 0.11% |
-| Body_Part | 7 | 0.05% |
-| Software_Extension | 4 | 0.03% |
-| Security_Vulnerability | 2 | 0.01% |
-| File_Name | 2 | 0.01% |
+
+21 further labels cover the remaining 646 (4.79%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 ### Relations
 

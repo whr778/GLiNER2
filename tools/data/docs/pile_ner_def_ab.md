@@ -21,6 +21,58 @@ Lengths are whitespace tokens (`WhitespaceTokenSplitter`), the same count as the
 | train | 37,991 | 37,991 | 234 | 264 | 3378 | 509,897 | 0 | 0 | 0 | 0 | 0 |
 | val | 4,739 | 4,739 | 234 | 263 | 636 | 63,623 | 0 | 0 | 0 | 0 | 0 |
 | test | 4,715 | 4,715 | 236 | 265 | 1525 | 63,163 | 0 | 0 | 0 | 0 | 0 |
+### Labels
+
+Every split summed. The per-split tables below keep the same counts split by split.
+
+#### NER
+
+| label | count | share |
+| --- | --- | --- |
+| e_0 | 74,279 | 11.67% |
+| e_1 | 69,945 | 10.99% |
+| e_2 | 65,530 | 10.29% |
+| e_3 | 61,462 | 9.65% |
+| e_4 | 55,932 | 8.78% |
+| e_5 | 50,751 | 7.97% |
+| e_6 | 44,657 | 7.01% |
+| e_7 | 38,637 | 6.07% |
+| e_8 | 33,076 | 5.20% |
+| e_9 | 27,901 | 4.38% |
+| e_10 | 23,334 | 3.66% |
+| e_11 | 19,519 | 3.07% |
+| e_12 | 15,876 | 2.49% |
+| e_13 | 12,666 | 1.99% |
+| e_14 | 10,223 | 1.61% |
+| e_15 | 7,971 | 1.25% |
+
+24 further labels cover the remaining 24,924 (3.91%). The table keeps the most common labels until they cover 95%, and at most 100.
+
+#### Relations
+
+None.
+
+
+#### Events
+
+None.
+
+
+#### Event roles
+
+None.
+
+
+#### Classifications
+
+None.
+
+
+#### Structures
+
+None.
+
+
 ### Language
 
 One language per record, from `train._detect_lang` (lumi, ISO 639-2), the same code `eval_by_language` uses. `und` is undetermined. The count is records.
@@ -158,30 +210,8 @@ No event arguments.
 | e_13 | 10,143 | 1.99% |
 | e_14 | 8,233 | 1.61% |
 | e_15 | 6,437 | 1.26% |
-| e_16 | 5,011 | 0.98% |
-| e_17 | 3,886 | 0.76% |
-| e_18 | 2,950 | 0.58% |
-| e_19 | 2,261 | 0.44% |
-| e_20 | 1,656 | 0.32% |
-| e_21 | 1,278 | 0.25% |
-| e_22 | 960 | 0.19% |
-| e_23 | 671 | 0.13% |
-| e_24 | 506 | 0.10% |
-| e_25 | 357 | 0.07% |
-| e_26 | 251 | 0.05% |
-| e_27 | 179 | 0.04% |
-| e_28 | 139 | 0.03% |
-| e_29 | 93 | 0.02% |
-| e_30 | 60 | 0.01% |
-| e_31 | 41 | 0.01% |
-| e_32 | 25 | 0.00% |
-| e_33 | 11 | 0.00% |
-| e_34 | 6 | 0.00% |
-| e_35 | 6 | 0.00% |
-| e_36 | 4 | 0.00% |
-| e_37 | 1 | 0.00% |
-| e_38 | 1 | 0.00% |
-| e_39 | 1 | 0.00% |
+
+24 further labels cover the remaining 20,354 (3.99%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 #### val
 
@@ -202,24 +232,8 @@ No event arguments.
 | e_12 | 1,590 | 2.50% |
 | e_13 | 1,259 | 1.98% |
 | e_14 | 983 | 1.55% |
-| e_15 | 756 | 1.19% |
-| e_16 | 547 | 0.86% |
-| e_17 | 441 | 0.69% |
-| e_18 | 331 | 0.52% |
-| e_19 | 250 | 0.39% |
-| e_20 | 188 | 0.30% |
-| e_21 | 135 | 0.21% |
-| e_22 | 106 | 0.17% |
-| e_23 | 74 | 0.12% |
-| e_24 | 52 | 0.08% |
-| e_25 | 40 | 0.06% |
-| e_26 | 28 | 0.04% |
-| e_27 | 20 | 0.03% |
-| e_28 | 11 | 0.02% |
-| e_29 | 8 | 0.01% |
-| e_30 | 6 | 0.01% |
-| e_31 | 3 | 0.00% |
-| e_32 | 2 | 0.00% |
+
+18 further labels cover the remaining 2,998 (4.71%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 #### test
 
@@ -240,23 +254,8 @@ No event arguments.
 | e_12 | 1,544 | 2.44% |
 | e_13 | 1,264 | 2.00% |
 | e_14 | 1,007 | 1.59% |
-| e_15 | 778 | 1.23% |
-| e_16 | 607 | 0.96% |
-| e_17 | 456 | 0.72% |
-| e_18 | 358 | 0.57% |
-| e_19 | 247 | 0.39% |
-| e_20 | 195 | 0.31% |
-| e_21 | 147 | 0.23% |
-| e_22 | 107 | 0.17% |
-| e_23 | 70 | 0.11% |
-| e_24 | 51 | 0.08% |
-| e_25 | 33 | 0.05% |
-| e_26 | 22 | 0.03% |
-| e_27 | 16 | 0.03% |
-| e_28 | 9 | 0.01% |
-| e_29 | 5 | 0.01% |
-| e_31 | 3 | 0.00% |
-| e_30 | 2 | 0.00% |
+
+17 further labels cover the remaining 3,106 (4.92%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 ### Relations
 

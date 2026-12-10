@@ -187,6 +187,32 @@ def test_span_geometry_partitions_inside_and_outside(tmp_path):
     assert m["arg_place"]["unmeasured"] == 1
 
 
+def test_labels_overview_sums_splits_and_names_the_tail():
+    train, val = dm.new_metrics(), dm.new_metrics()
+    train["entities"] = Counter({"person": 90, "place": 6, "date": 4})
+    val["entities"] = Counter({"person": 10, "place": 4})
+    train["event_roles"] = {"Die": Counter({"Victim": 3})}
+    text = dm.markdown_report({"x": {"train": train, "val": val}}, {}, top=0)
+    # person alone is 87.7%, under 95%, so place is kept and only date is the tail.
+    assert "| person | 100 | 87.72% |" in text
+    assert "| place | 10 | 8.77% |" in text
+    assert "1 further labels cover the remaining 4 (3.51%)." in text
+    # A flat distribution stops at the cap and reports the share it left out.
+    wide = dm.new_metrics()
+    wide["entities"] = Counter({f"e{i}": 1 for i in range(dm.LABEL_CAP + 5)})
+    capped_wide = dm.markdown_report({"w": {"train": wide}}, {}, top=0)
+    assert f"{dm.LABEL_CAP + 5} labels" not in capped_wide
+    assert "5 further labels cover the remaining 5 (4.76%)." in capped_wide
+    assert "#### Event roles" in text
+    assert "| Die / Victim | 3 | 100.00% |" in text
+    # The per-split tables follow the same rule.
+    assert "#### train" in text and "| person | 90 | 90.00% |" in text
+    # An explicit cap still wins, and says so.
+    capped = dm.markdown_report({"x": {"train": train, "val": val}}, {}, top=1)
+    assert "| person | 100 | 87.72% |" in capped
+    assert "2 further labels omitted (`--top 1`)." in capped
+
+
 def test_markdown_names_tvd_and_coref(tmp_path):
     _write(tmp_path / "x.train.jsonl", [
         COREF_RECORD,

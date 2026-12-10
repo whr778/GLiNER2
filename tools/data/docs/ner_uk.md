@@ -19,6 +19,51 @@ Lengths are whitespace tokens (`WhitespaceTokenSplitter`), the same count as the
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | train | 389 | 389 | 345 | 1212 | 2665 | 15,054 | 0 | 0 | 0 | 0 | 0 |
 | test | 169 | 169 | 341 | 1358 | 2851 | 6,929 | 0 | 0 | 0 | 0 | 0 |
+### Labels
+
+Every split summed. The per-split tables below keep the same counts split by split.
+
+#### NER
+
+| label | count | share |
+| --- | --- | --- |
+| PERS | 6,230 | 28.34% |
+| ORG | 5,213 | 23.71% |
+| LOC | 2,997 | 13.63% |
+| DATE | 2,046 | 9.31% |
+| JOB | 1,982 | 9.02% |
+| MON | 943 | 4.29% |
+| ART | 635 | 2.89% |
+| PERIOD | 596 | 2.71% |
+| MISC | 514 | 2.34% |
+
+4 further labels cover the remaining 827 (3.76%). The table keeps the most common labels until they cover 95%, and at most 100.
+
+#### Relations
+
+None.
+
+
+#### Events
+
+None.
+
+
+#### Event roles
+
+None.
+
+
+#### Classifications
+
+None.
+
+
+#### Structures
+
+None.
+
+
 ### Language
 
 One language per record, from `train._detect_lang` (lumi, ISO 639-2), the same code `eval_by_language` uses. `und` is undetermined. The count is records.
@@ -101,10 +146,8 @@ No event arguments.
 | PERIOD | 411 | 2.73% |
 | ART | 398 | 2.64% |
 | MISC | 372 | 2.47% |
-| QUANT | 293 | 1.95% |
-| PCT | 173 | 1.15% |
-| DOC | 102 | 0.68% |
-| TIME | 30 | 0.20% |
+
+4 further labels cover the remaining 598 (3.97%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 #### test
 
@@ -119,10 +162,8 @@ No event arguments.
 | ART | 237 | 3.42% |
 | PERIOD | 185 | 2.67% |
 | MISC | 142 | 2.05% |
-| PCT | 90 | 1.30% |
-| QUANT | 89 | 1.28% |
-| DOC | 40 | 0.58% |
-| TIME | 10 | 0.14% |
+
+4 further labels cover the remaining 229 (3.30%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 ### Relations
 

@@ -19,6 +19,54 @@ Lengths are whitespace tokens (`WhitespaceTokenSplitter`), the same count as the
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | train | 122 | 122 | 202 | 387 | 1451 | 2,597 | 68 | 0 | 0 | 182 | 383 |
 | test | 132 | 132 | 309 | 723 | 3197 | 4,962 | 382 | 0 | 0 | 346 | 766 |
+### Labels
+
+Every split summed. The per-split tables below keep the same counts split by split.
+
+#### NER
+
+| label | count | share |
+| --- | --- | --- |
+| Org | 2,781 | 36.79% |
+| Person | 2,125 | 28.11% |
+| LocOrg | 1,395 | 18.45% |
+| Location | 1,246 | 16.48% |
+
+2 further labels cover the remaining 12 (0.16%). The table keeps the most common labels until they cover 95%, and at most 100.
+
+#### Relations
+
+| label | count | share |
+| --- | --- | --- |
+| Deal | 189 | 42.00% |
+| Ownership | 170 | 37.78% |
+| Meeting | 80 | 17.78% |
+
+1 further labels cover the remaining 11 (2.44%). The table keeps the most common labels until they cover 95%, and at most 100.
+
+#### Events
+
+| label | count | share |
+| --- | --- | --- |
+| Occupation | 607 | 100.00% |
+
+#### Event roles
+
+| label | count | share |
+| --- | --- | --- |
+| Occupation / Who | 606 | 50.08% |
+| Occupation / Where | 604 | 49.92% |
+
+#### Classifications
+
+None.
+
+
+#### Structures
+
+None.
+
+
 ### Language
 
 One language per record, from `train._detect_lang` (lumi, ISO 639-2), the same code `eval_by_language` uses. `und` is undetermined. The count is records.
@@ -50,7 +98,7 @@ TVD is total variation distance, `0.5 * sum |p - q|` over one category's label m
 | entities (per mention) | train / test | 0.1077 | 2,597 / 4,962 | Org 30%→40%, Location 20%→14%, LocOrg 21%→17%, Person 29%→28%, Project 0%→0% |
 | relations (per instance) | train / test | 0.2560 WARN | 68 / 382 | Ownership 24%→40%, isPartOf 15%→0%, Deal 51%→40%, Meeting 10%→19% |
 | event types (per trigger mention) | train / test | 0.0000 | 198 / 409 | Occupation 100%→100% |
-| event roles (per argument) | train / test | 0.0007 | 395 / 815 | Who 50%→50%, Where 50%→50% |
+| event roles (per argument) | train / test | 0.0007 | 395 / 815 | Where 50%→50%, Who 50%→50% |
 
 Unseen in train, present in test, entities (per mention): Facility ×2.
 Thin support in test, entities (per mention): 2 label(s) under 10 gold. Facility ×2, Project ×9.
@@ -147,7 +195,8 @@ No `coref_clusters`.
 | Person | 741 | 28.53% |
 | LocOrg | 553 | 21.29% |
 | Location | 527 | 20.29% |
-| Project | 1 | 0.04% |
+
+1 further labels cover the remaining 1 (0.04%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 #### test
 
@@ -157,8 +206,8 @@ No `coref_clusters`.
 | Person | 1,384 | 27.89% |
 | LocOrg | 842 | 16.97% |
 | Location | 719 | 14.49% |
-| Project | 9 | 0.18% |
-| Facility | 2 | 0.04% |
+
+2 further labels cover the remaining 11 (0.22%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 ### Relations
 
@@ -178,7 +227,8 @@ No `coref_clusters`.
 | Ownership | 154 | 40.31% |
 | Deal | 154 | 40.31% |
 | Meeting | 73 | 19.11% |
-| isPartOf | 1 | 0.26% |
+
+1 further labels cover the remaining 1 (0.26%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 ### Classifications
 

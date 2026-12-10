@@ -21,6 +21,178 @@ Lengths are whitespace tokens (`WhitespaceTokenSplitter`), the same count as the
 | train | 3,395 | 3,395 | 28 | 53 | 161 | 7,046 | 0 | 0 | 0 | 4,321 | 7,795 |
 | val | 1,307 | 1,307 | 29 | 55 | 136 | 2,716 | 0 | 0 | 0 | 1,632 | 2,973 |
 | test | 1,213 | 1,213 | 27 | 52 | 144 | 2,630 | 0 | 0 | 0 | 1,485 | 2,841 |
+### Labels
+
+Every split summed. The per-split tables below keep the same counts split by split.
+
+#### NER
+
+| label | count | share |
+| --- | --- | --- |
+| PER | 5,665 | 45.71% |
+| ORG | 1,619 | 13.06% |
+| TIME | 1,513 | 12.21% |
+| GPE | 1,026 | 8.28% |
+| LOC | 455 | 3.67% |
+| JOB | 384 | 3.10% |
+| FAC | 361 | 2.91% |
+| MONEY | 337 | 2.72% |
+| CRIME | 308 | 2.49% |
+| VEH | 288 | 2.32% |
+
+2 further labels cover the remaining 436 (3.52%). The table keeps the most common labels until they cover 95%, and at most 100.
+
+#### Relations
+
+None.
+
+
+#### Events
+
+| label | count | share |
+| --- | --- | --- |
+| Transport | 994 | 13.12% |
+| Attack | 963 | 12.71% |
+| Die | 613 | 8.09% |
+| Transfer-ownership | 447 | 5.90% |
+| Transfer-money | 422 | 5.57% |
+| Arrest-jail | 383 | 5.05% |
+| End-position | 349 | 4.61% |
+| Declare-bankruptcy | 327 | 4.32% |
+| Marry | 245 | 3.23% |
+| Meet | 243 | 3.21% |
+| Divorce | 233 | 3.07% |
+| Sentence | 192 | 2.53% |
+| Pardon | 184 | 2.43% |
+| Release-parole | 180 | 2.38% |
+| Elect | 173 | 2.28% |
+| Trial-hearing | 151 | 1.99% |
+| Demonstrate | 150 | 1.98% |
+| Injure | 146 | 1.93% |
+| Phone-write | 143 | 1.89% |
+| Start-org | 141 | 1.86% |
+| Be-born | 119 | 1.57% |
+| Execute | 95 | 1.25% |
+| Extradite | 86 | 1.13% |
+| End-org | 78 | 1.03% |
+| Start-position | 77 | 1.02% |
+| Appeal | 68 | 0.90% |
+
+7 further labels cover the remaining 376 (4.96%). The table keeps the most common labels until they cover 95%, and at most 100.
+
+#### Event roles
+
+| label | count | share |
+| --- | --- | --- |
+| Attack / Target | 620 | 4.54% |
+| Attack / Attacker | 604 | 4.42% |
+| Transport / Destination | 590 | 4.32% |
+| Transport / Artifact | 559 | 4.09% |
+| Die / Victim | 535 | 3.91% |
+| Transport / Agent | 491 | 3.59% |
+| Arrest-jail / Person | 368 | 2.69% |
+| Meet / Entity | 331 | 2.42% |
+| End-position / Person | 322 | 2.36% |
+| Marry / Person | 294 | 2.15% |
+| Divorce / Person | 258 | 1.89% |
+| Attack / Place | 243 | 1.78% |
+| Transfer-money / Money | 238 | 1.74% |
+| Attack / Instrument | 237 | 1.73% |
+| Transport / Time | 237 | 1.73% |
+| Declare-bankruptcy / Org | 236 | 1.73% |
+| Phone-write / Entity | 231 | 1.69% |
+| Transfer-money / Giver | 230 | 1.68% |
+| Transfer-ownership / Seller | 204 | 1.49% |
+| Die / Agent | 190 | 1.39% |
+| Transfer-ownership / Buyer | 180 | 1.32% |
+| Sentence / Sentence | 179 | 1.31% |
+| Arrest-jail / Agent | 178 | 1.30% |
+| Transfer-money / Recipient | 177 | 1.29% |
+| End-position / Position | 176 | 1.29% |
+| Sentence / Defendant | 169 | 1.24% |
+| Transport / Vehicle | 156 | 1.14% |
+| Transport / Origin | 141 | 1.03% |
+| Release-parole / Person | 140 | 1.02% |
+| Elect / Person | 139 | 1.02% |
+| Injure / Victim | 132 | 0.97% |
+| Arrest-jail / Time | 130 | 0.95% |
+| Elect / Position | 127 | 0.93% |
+| Start-org / Org | 125 | 0.91% |
+| Attack / Time | 121 | 0.89% |
+| Die / Place | 118 | 0.86% |
+| Be-born / Person | 118 | 0.86% |
+| Transfer-ownership / Artifact | 115 | 0.84% |
+| Pardon / Defendant | 115 | 0.84% |
+| Demonstrate / Entity | 109 | 0.80% |
+| End-position / Entity | 106 | 0.78% |
+| Trial-hearing / Defendant | 104 | 0.76% |
+| Sentence / Adjudicator | 101 | 0.74% |
+| Sentence / Crime | 98 | 0.72% |
+| Demonstrate / Place | 95 | 0.70% |
+| Meet / Time | 91 | 0.67% |
+| Be-born / Time | 90 | 0.66% |
+| Start-org / Agent | 80 | 0.59% |
+| Arrest-jail / Crime | 77 | 0.56% |
+| Pardon / Adjudicator | 75 | 0.55% |
+| Release-parole / Entity | 74 | 0.54% |
+| Start-position / Person | 72 | 0.53% |
+| End-org / Org | 72 | 0.53% |
+| Arrest-jail / Place | 70 | 0.51% |
+| Transfer-ownership / Price | 69 | 0.50% |
+| Die / Time | 69 | 0.50% |
+| Execute / Person | 68 | 0.50% |
+| Marry / Time | 68 | 0.50% |
+| Transfer-ownership / Time | 64 | 0.47% |
+| End-position / Time | 64 | 0.47% |
+| Sentence / Time | 62 | 0.45% |
+| Trial-hearing / Adjudicator | 58 | 0.42% |
+| Transfer-money / Time | 57 | 0.42% |
+| Start-org / Time | 57 | 0.42% |
+| Appeal / Defendant | 57 | 0.42% |
+| Demonstrate / Time | 56 | 0.41% |
+| Nominate / Person | 54 | 0.40% |
+| Extradite / Person | 54 | 0.40% |
+| Trial-hearing / Time | 52 | 0.38% |
+| Convict / Defendant | 52 | 0.38% |
+| Elect / Time | 51 | 0.37% |
+| Divorce / Time | 50 | 0.37% |
+| Charge-indict / Defendant | 48 | 0.35% |
+| Merge-org / Org | 48 | 0.35% |
+| Start-position / Position | 47 | 0.34% |
+| Sue / Plaintiff | 46 | 0.34% |
+| Elect / Entity | 45 | 0.33% |
+| Trial-hearing / Crime | 43 | 0.31% |
+| Fine / Entity | 42 | 0.31% |
+| Nominate / Position | 39 | 0.29% |
+| Arquit / Defendant | 38 | 0.28% |
+| Declare-bankruptcy / Time | 37 | 0.27% |
+| Meet / Place | 36 | 0.26% |
+| Sue / Defendant | 35 | 0.26% |
+| Be-born / Place | 35 | 0.26% |
+| Transfer-ownership / Place | 34 | 0.25% |
+| Transfer-ownership / Beneficiary | 34 | 0.25% |
+| Fine / Money | 34 | 0.25% |
+| Convict / Crime | 33 | 0.24% |
+| Transfer-money / Beneficiary | 32 | 0.23% |
+| Start-position / Time | 32 | 0.23% |
+| Release-parole / Time | 31 | 0.23% |
+| Injure / Agent | 28 | 0.20% |
+| Charge-indict / Crime | 28 | 0.20% |
+| Nominate / Agent | 27 | 0.20% |
+| Charge-indict / Prosecutor | 26 | 0.19% |
+
+57 further labels cover the remaining 660 (4.83%). The table keeps the most common labels until they cover 95%, and at most 100.
+
+#### Classifications
+
+None.
+
+
+#### Structures
+
+None.
+
+
 ### Language
 
 One language per record, from `train._detect_lang` (lumi, ISO 639-2), the same code `eval_by_language` uses. `und` is undetermined. The count is records.
@@ -102,12 +274,8 @@ Thin support in test, event roles (per argument): 2 label(s) under 10 gold. Plai
 | Charge-indict | 46 | 1.04% |
 | Sue | 44 | 1.00% |
 | Start-position | 43 | 0.98% |
-| Convict | 43 | 0.98% |
-| Appeal | 41 | 0.93% |
-| Nominate | 35 | 0.79% |
-| Merge-org | 26 | 0.59% |
-| Arquit | 25 | 0.57% |
-| Fine | 19 | 0.43% |
+
+6 further labels cover the remaining 189 (4.29%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 **val.** 1,660 instances in 1,307 records, 0 triggerless. Trigger gold 1,632. Argument gold 2,973. Arguments per instance, mean 1.80. Trigger length in whitespace tokens, mean 1.75, single-token share 32.3%.
 
@@ -140,14 +308,8 @@ Thin support in test, event roles (per argument): 2 label(s) under 10 gold. Plai
 | Appeal | 16 | 0.96% |
 | Start-position | 16 | 0.96% |
 | Be-born | 16 | 0.96% |
-| Extradite | 15 | 0.90% |
-| Nominate | 14 | 0.84% |
-| Sue | 14 | 0.84% |
-| Arquit | 8 | 0.48% |
-| Fine | 8 | 0.48% |
-| Convict | 8 | 0.48% |
-| Charge-indict | 6 | 0.36% |
-| Merge-org | 4 | 0.24% |
+
+8 further labels cover the remaining 77 (4.64%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 **test.** 1,508 instances in 1,213 records, 0 triggerless. Trigger gold 1,485. Argument gold 2,841. Arguments per instance, mean 1.89. Trigger length in whitespace tokens, mean 1.74, single-token share 33.9%.
 
@@ -179,15 +341,8 @@ Thin support in test, event roles (per argument): 2 label(s) under 10 gold. Plai
 | Trial-hearing | 21 | 1.39% |
 | Start-position | 18 | 1.19% |
 | Nominate | 18 | 1.19% |
-| Appeal | 11 | 0.73% |
-| Charge-indict | 11 | 0.73% |
-| Extradite | 11 | 0.73% |
-| Sue | 9 | 0.60% |
-| Execute | 9 | 0.60% |
-| Arquit | 8 | 0.53% |
-| Convict | 7 | 0.46% |
-| End-org | 6 | 0.40% |
-| Merge-org | 1 | 0.07% |
+
+9 further labels cover the remaining 73 (4.84%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 ### Argument inside a trigger
 
@@ -358,8 +513,8 @@ No `coref_clusters`.
 | MONEY | 196 | 2.78% |
 | CRIME | 171 | 2.43% |
 | VEH | 147 | 2.09% |
-| WEA | 139 | 1.97% |
-| SEN | 90 | 1.28% |
+
+2 further labels cover the remaining 229 (3.25%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 #### val
 
@@ -375,8 +530,8 @@ No `coref_clusters`.
 | MONEY | 71 | 2.61% |
 | FAC | 68 | 2.50% |
 | JOB | 66 | 2.43% |
-| WEA | 65 | 2.39% |
-| SEN | 45 | 1.66% |
+
+2 further labels cover the remaining 110 (4.05%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 #### test
 
@@ -392,8 +547,8 @@ No `coref_clusters`.
 | VEH | 65 | 2.47% |
 | FAC | 56 | 2.13% |
 | CRIME | 56 | 2.13% |
-| WEA | 54 | 2.05% |
-| SEN | 43 | 1.63% |
+
+2 further labels cover the remaining 97 (3.69%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 ### Relations
 

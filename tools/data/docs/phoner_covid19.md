@@ -21,6 +21,50 @@ Lengths are whitespace tokens (`WhitespaceTokenSplitter`), the same count as the
 | train | 4,582 | 4,582 | 32 | 56 | 186 | 15,719 | 0 | 0 | 0 | 0 | 0 |
 | val | 1,900 | 1,900 | 33 | 60 | 200 | 7,464 | 0 | 0 | 0 | 0 | 0 |
 | test | 2,885 | 2,885 | 33 | 60 | 186 | 11,733 | 0 | 0 | 0 | 0 | 0 |
+### Labels
+
+Every split summed. The per-split tables below keep the same counts split by split.
+
+#### NER
+
+| label | count | share |
+| --- | --- | --- |
+| LOCATION | 12,544 | 35.93% |
+| PATIENT_ID | 6,511 | 18.65% |
+| DATE | 5,296 | 15.17% |
+| SYMPTOM_AND_DISEASE | 3,335 | 9.55% |
+| ORGANIZATION | 2,455 | 7.03% |
+| AGE | 1,624 | 4.65% |
+| GENDER | 1,280 | 3.67% |
+| NAME | 855 | 2.45% |
+
+2 further labels cover the remaining 1,016 (2.91%). The table keeps the most common labels until they cover 95%, and at most 100.
+
+#### Relations
+
+None.
+
+
+#### Events
+
+None.
+
+
+#### Event roles
+
+None.
+
+
+#### Classifications
+
+None.
+
+
+#### Structures
+
+None.
+
+
 ### Language
 
 One language per record, from `train._detect_lang` (lumi, ISO 639-2), the same code `eval_by_language` uses. `und` is undetermined. The count is records.
@@ -105,9 +149,8 @@ No event arguments.
 | ORGANIZATION | 1,135 | 7.22% |
 | AGE | 681 | 4.33% |
 | GENDER | 541 | 3.44% |
-| NAME | 349 | 2.22% |
-| TRANSPORTATION | 226 | 1.44% |
-| JOB | 205 | 1.30% |
+
+3 further labels cover the remaining 780 (4.96%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 #### val
 
@@ -121,8 +164,8 @@ No event arguments.
 | AGE | 361 | 4.84% |
 | GENDER | 277 | 3.71% |
 | NAME | 188 | 2.52% |
-| JOB | 132 | 1.77% |
-| TRANSPORTATION | 87 | 1.17% |
+
+2 further labels cover the remaining 219 (2.93%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 #### test
 
@@ -136,8 +179,8 @@ No event arguments.
 | AGE | 582 | 4.96% |
 | GENDER | 462 | 3.94% |
 | NAME | 318 | 2.71% |
-| TRANSPORTATION | 193 | 1.64% |
-| JOB | 173 | 1.47% |
+
+2 further labels cover the remaining 366 (3.12%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 ### Relations
 

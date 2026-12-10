@@ -19,6 +19,59 @@ Lengths are whitespace tokens (`WhitespaceTokenSplitter`), the same count as the
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | train | 461 | 461 | 236 | 380 | 1991 | 27,727 | 0 | 0 | 0 | 0 | 0 |
 | test | 93 | 93 | 253 | 407 | 1652 | 5,838 | 0 | 0 | 0 | 0 | 0 |
+### Labels
+
+Every split summed. The per-split tables below keep the same counts split by split.
+
+#### NER
+
+| label | count | share |
+| --- | --- | --- |
+| PERSON | 5,480 | 16.33% |
+| PROFESSION | 5,467 | 16.29% |
+| ORGANIZATION | 4,738 | 14.12% |
+| EVENT | 3,599 | 10.72% |
+| COUNTRY | 2,977 | 8.87% |
+| DATE | 2,807 | 8.36% |
+| CITY | 1,341 | 4.00% |
+| NUMBER | 1,256 | 3.74% |
+| AGE | 692 | 2.06% |
+| ORDINAL | 672 | 2.00% |
+| NATIONALITY | 460 | 1.37% |
+| LAW | 456 | 1.36% |
+| STATE_OR_PROVINCE | 455 | 1.36% |
+| AWARD | 454 | 1.35% |
+| FACILITY | 434 | 1.29% |
+| IDEOLOGY | 343 | 1.02% |
+| LOCATION | 336 | 1.00% |
+
+12 further labels cover the remaining 1,598 (4.76%). The table keeps the most common labels until they cover 95%, and at most 100.
+
+#### Relations
+
+None.
+
+
+#### Events
+
+None.
+
+
+#### Event roles
+
+None.
+
+
+#### Classifications
+
+None.
+
+
+#### Structures
+
+None.
+
+
 ### Language
 
 One language per record, from `train._detect_lang` (lumi, ISO 639-2), the same code `eval_by_language` uses. `und` is undetermined. The count is records.
@@ -110,18 +163,8 @@ No event arguments.
 | AWARD | 332 | 1.20% |
 | IDEOLOGY | 300 | 1.08% |
 | LOCATION | 274 | 0.99% |
-| PRODUCT | 238 | 0.86% |
-| CRIME | 182 | 0.66% |
-| MONEY | 171 | 0.62% |
-| TIME | 154 | 0.56% |
-| DISTRICT | 98 | 0.35% |
-| RELIGION | 94 | 0.34% |
-| PERCENT | 82 | 0.30% |
-| LANGUAGE | 43 | 0.16% |
-| DISEASE | 32 | 0.12% |
-| PENALTY | 32 | 0.12% |
-| WORK_OF_ART | 30 | 0.11% |
-| FAMILY | 17 | 0.06% |
+
+12 further labels cover the remaining 1,173 (4.23%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 #### test
 
@@ -146,16 +189,8 @@ No event arguments.
 | LOCATION | 62 | 1.06% |
 | DISEASE | 57 | 0.98% |
 | PRODUCT | 53 | 0.91% |
-| TIME | 47 | 0.81% |
-| MONEY | 43 | 0.74% |
-| IDEOLOGY | 43 | 0.74% |
-| CRIME | 35 | 0.60% |
-| DISTRICT | 25 | 0.43% |
-| RELIGION | 24 | 0.41% |
-| PENALTY | 19 | 0.33% |
-| FAMILY | 14 | 0.24% |
-| LANGUAGE | 8 | 0.14% |
-| PERCENT | 7 | 0.12% |
+
+10 further labels cover the remaining 265 (4.54%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 ### Relations
 

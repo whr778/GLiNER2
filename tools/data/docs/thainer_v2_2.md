@@ -21,6 +21,50 @@ Lengths are whitespace tokens (`WhitespaceTokenSplitter`), the same count as the
 | train | 3,627 | 3,627 | 7 | 25 | 99 | 11,132 | 0 | 0 | 0 | 0 | 0 |
 | val | 1,223 | 1,223 | 7 | 25 | 90 | 3,719 | 0 | 0 | 0 | 0 | 0 |
 | test | 1,251 | 1,251 | 7 | 23 | 82 | 3,795 | 0 | 0 | 0 | 0 | 0 |
+### Labels
+
+Every split summed. The per-split tables below keep the same counts split by split.
+
+#### NER
+
+| label | count | share |
+| --- | --- | --- |
+| ORGANIZATION | 6,325 | 33.92% |
+| LOCATION | 4,006 | 21.48% |
+| PERSON | 3,204 | 17.18% |
+| DATE | 1,937 | 10.39% |
+| TIME | 962 | 5.16% |
+| FACILITY | 640 | 3.43% |
+| MONEY | 599 | 3.21% |
+| LAW | 231 | 1.24% |
+
+8 further labels cover the remaining 742 (3.98%). The table keeps the most common labels until they cover 95%, and at most 100.
+
+#### Relations
+
+None.
+
+
+#### Events
+
+None.
+
+
+#### Event roles
+
+None.
+
+
+#### Classifications
+
+None.
+
+
+#### Structures
+
+None.
+
+
 ### Language
 
 One language per record, from `train._detect_lang` (lumi, ISO 639-2), the same code `eval_by_language` uses. `und` is undetermined. The count is records.
@@ -110,14 +154,8 @@ No event arguments.
 | FACILITY | 358 | 3.22% |
 | MONEY | 354 | 3.18% |
 | LAW | 132 | 1.19% |
-| AGO | 104 | 0.93% |
-| PERCENT | 95 | 0.85% |
-| LEN | 86 | 0.77% |
-| URL | 72 | 0.65% |
-| PHONE | 52 | 0.47% |
-| ZIP | 14 | 0.13% |
-| EMAIL | 6 | 0.05% |
-| TEMPERATURE | 2 | 0.02% |
+
+8 further labels cover the remaining 431 (3.87%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 #### val
 
@@ -131,14 +169,8 @@ No event arguments.
 | FACILITY | 136 | 3.66% |
 | MONEY | 112 | 3.01% |
 | LAW | 55 | 1.48% |
-| LEN | 36 | 0.97% |
-| AGO | 30 | 0.81% |
-| PERCENT | 28 | 0.75% |
-| URL | 25 | 0.67% |
-| PHONE | 22 | 0.59% |
-| ZIP | 5 | 0.13% |
-| EMAIL | 4 | 0.11% |
-| TEMPERATURE | 1 | 0.03% |
+
+8 further labels cover the remaining 151 (4.06%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 #### test
 
@@ -152,14 +184,8 @@ No event arguments.
 | FACILITY | 146 | 3.85% |
 | MONEY | 133 | 3.50% |
 | LAW | 44 | 1.16% |
-| PERCENT | 43 | 1.13% |
-| AGO | 38 | 1.00% |
-| PHONE | 35 | 0.92% |
-| URL | 18 | 0.47% |
-| LEN | 17 | 0.45% |
-| ZIP | 6 | 0.16% |
-| TEMPERATURE | 2 | 0.05% |
-| EMAIL | 1 | 0.03% |
+
+8 further labels cover the remaining 160 (4.22%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 ### Relations
 

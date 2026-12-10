@@ -21,6 +21,94 @@ Lengths are whitespace tokens (`WhitespaceTokenSplitter`), the same count as the
 | train | 746 | 746 | 240 | 391 | 1991 | 44,737 | 31,166 | 0 | 0 | 0 | 0 |
 | val | 94 | 94 | 240 | 396 | 609 | 5,583 | 4,001 | 0 | 0 | 0 | 0 |
 | test | 93 | 93 | 253 | 407 | 1652 | 5,810 | 4,067 | 0 | 0 | 0 | 0 |
+### Labels
+
+Every split summed. The per-split tables below keep the same counts split by split.
+
+#### NER
+
+| label | count | share |
+| --- | --- | --- |
+| PERSON | 9,685 | 17.25% |
+| PROFESSION | 8,730 | 15.55% |
+| ORGANIZATION | 7,056 | 12.57% |
+| EVENT | 6,102 | 10.87% |
+| DATE | 4,921 | 8.77% |
+| COUNTRY | 4,448 | 7.92% |
+| CITY | 2,293 | 4.09% |
+| NUMBER | 1,913 | 3.41% |
+| AGE | 1,193 | 2.13% |
+| ORDINAL | 1,020 | 1.82% |
+| NATIONALITY | 756 | 1.35% |
+| AWARD | 755 | 1.35% |
+| FACILITY | 746 | 1.33% |
+| STATE_OR_PROVINCE | 745 | 1.33% |
+| LAW | 706 | 1.26% |
+| WORK_OF_ART | 689 | 1.23% |
+| CRIME | 591 | 1.05% |
+| DISEASE | 560 | 1.00% |
+| LOCATION | 530 | 0.94% |
+
+10 further labels cover the remaining 2,691 (4.79%). The table keeps the most common labels until they cover 95%, and at most 100.
+
+#### Relations
+
+| label | count | share |
+| --- | --- | --- |
+| WORKPLACE | 4,696 | 11.97% |
+| ALTERNATIVE_NAME | 4,555 | 11.61% |
+| WORKS_AS | 4,464 | 11.38% |
+| PARTICIPANT_IN | 4,267 | 10.88% |
+| POINT_IN_TIME | 2,061 | 5.25% |
+| TAKES_PLACE_IN | 2,030 | 5.17% |
+| HEADQUARTERED_IN | 1,899 | 4.84% |
+| ORIGINS_FROM | 1,770 | 4.51% |
+| LOCATED_IN | 1,508 | 3.84% |
+| AGENT | 1,393 | 3.55% |
+| AGE_IS | 1,008 | 2.57% |
+| HAS_CAUSE | 758 | 1.93% |
+| PRODUCES | 756 | 1.93% |
+| AWARDED_WITH | 574 | 1.46% |
+| PART_OF | 518 | 1.32% |
+| IDEOLOGY_OF | 434 | 1.11% |
+| MEMBER_OF | 433 | 1.10% |
+| SUBEVENT_OF | 426 | 1.09% |
+| CONVICTED_OF | 409 | 1.04% |
+| KNOWS | 394 | 1.00% |
+| INANIMATE_INVOLVED | 388 | 0.99% |
+| MEDICAL_CONDITION | 362 | 0.92% |
+| SUBORDINATE_OF | 359 | 0.92% |
+| PARENT_OF | 337 | 0.86% |
+| PLACE_RESIDES_IN | 321 | 0.82% |
+| FOUNDED_BY | 240 | 0.61% |
+| OWNER_OF | 237 | 0.60% |
+| ABBREVIATION | 236 | 0.60% |
+| ORGANIZES | 209 | 0.53% |
+| PENALIZED_AS | 194 | 0.49% |
+| SPOUSE | 193 | 0.49% |
+
+18 further labels cover the remaining 1,805 (4.60%). The table keeps the most common labels until they cover 95%, and at most 100.
+
+#### Events
+
+None.
+
+
+#### Event roles
+
+None.
+
+
+#### Classifications
+
+None.
+
+
+#### Structures
+
+None.
+
+
 ### Language
 
 One language per record, from `train._detect_lang` (lumi, ISO 639-2), the same code `eval_by_language` uses. `und` is undetermined. The count is records.
@@ -124,16 +212,8 @@ No event arguments.
 | WORK_OF_ART | 492 | 1.10% |
 | IDEOLOGY | 446 | 1.00% |
 | PRODUCT | 409 | 0.91% |
-| LOCATION | 405 | 0.91% |
-| DISEASE | 386 | 0.86% |
-| PENALTY | 305 | 0.68% |
-| TIME | 260 | 0.58% |
-| MONEY | 253 | 0.57% |
-| DISTRICT | 160 | 0.36% |
-| RELIGION | 142 | 0.32% |
-| PERCENT | 102 | 0.23% |
-| LANGUAGE | 70 | 0.16% |
-| FAMILY | 32 | 0.07% |
+
+10 further labels cover the remaining 2,115 (4.73%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 #### val
 
@@ -157,17 +237,8 @@ No event arguments.
 | LOCATION | 64 | 1.15% |
 | CRIME | 64 | 1.15% |
 | NATIONALITY | 59 | 1.06% |
-| PENALTY | 57 | 1.02% |
-| AWARD | 41 | 0.73% |
-| IDEOLOGY | 36 | 0.64% |
-| PRODUCT | 30 | 0.54% |
-| MONEY | 29 | 0.52% |
-| TIME | 29 | 0.52% |
-| DISTRICT | 18 | 0.32% |
-| PERCENT | 9 | 0.16% |
-| RELIGION | 9 | 0.16% |
-| FAMILY | 7 | 0.13% |
-| LANGUAGE | 7 | 0.13% |
+
+11 further labels cover the remaining 272 (4.87%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 #### test
 
@@ -192,16 +263,8 @@ No event arguments.
 | LAW | 61 | 1.05% |
 | DISEASE | 57 | 0.98% |
 | PRODUCT | 53 | 0.91% |
-| TIME | 47 | 0.81% |
-| IDEOLOGY | 43 | 0.74% |
-| MONEY | 43 | 0.74% |
-| CRIME | 35 | 0.60% |
-| DISTRICT | 25 | 0.43% |
-| RELIGION | 24 | 0.41% |
-| PENALTY | 17 | 0.29% |
-| FAMILY | 14 | 0.24% |
-| LANGUAGE | 8 | 0.14% |
-| PERCENT | 7 | 0.12% |
+
+10 further labels cover the remaining 263 (4.53%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 ### Relations
 
@@ -239,25 +302,8 @@ No event arguments.
 | FOUNDED_BY | 175 | 0.56% |
 | ORGANIZES | 165 | 0.53% |
 | PENALIZED_AS | 152 | 0.49% |
-| SPOUSE | 141 | 0.45% |
-| DATE_OF_CREATION | 138 | 0.44% |
-| RELIGION_OF | 137 | 0.44% |
-| DATE_OF_BIRTH | 118 | 0.38% |
-| DATE_OF_DEATH | 109 | 0.35% |
-| SCHOOLS_ATTENDED | 107 | 0.34% |
-| PLACE_OF_BIRTH | 106 | 0.34% |
-| AGE_DIED_AT | 104 | 0.33% |
-| SIBLING | 99 | 0.32% |
-| PLACE_OF_DEATH | 72 | 0.23% |
-| INCOME | 53 | 0.17% |
-| CAUSE_OF_DEATH | 52 | 0.17% |
-| START_TIME | 52 | 0.17% |
-| DATE_FOUNDED_IN | 46 | 0.15% |
-| PRICE_OF | 45 | 0.14% |
-| RELATIVE | 41 | 0.13% |
-| EXPENDITURE | 37 | 0.12% |
-| END_TIME | 35 | 0.11% |
-| DATE_DEFUNCT_IN | 6 | 0.02% |
+
+19 further labels cover the remaining 1,498 (4.81%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 #### val
 
@@ -294,24 +340,8 @@ No event arguments.
 | DATE_OF_DEATH | 22 | 0.55% |
 | ABBREVIATION | 20 | 0.50% |
 | SCHOOLS_ATTENDED | 19 | 0.47% |
-| AGE_DIED_AT | 19 | 0.47% |
-| SUBORDINATE_OF | 17 | 0.42% |
-| RELATIVE | 16 | 0.40% |
-| SIBLING | 16 | 0.40% |
-| DATE_OF_BIRTH | 15 | 0.37% |
-| CAUSE_OF_DEATH | 13 | 0.32% |
-| PLACE_OF_BIRTH | 12 | 0.30% |
-| DATE_OF_CREATION | 12 | 0.30% |
-| PLACE_OF_DEATH | 12 | 0.30% |
-| ORGANIZES | 12 | 0.30% |
-| RELIGION_OF | 11 | 0.27% |
-| START_TIME | 9 | 0.22% |
-| INCOME | 7 | 0.17% |
-| DATE_FOUNDED_IN | 7 | 0.17% |
-| EXPENDITURE | 6 | 0.15% |
-| END_TIME | 6 | 0.15% |
-| PRICE_OF | 3 | 0.07% |
-| DATE_DEFUNCT_IN | 2 | 0.05% |
+
+18 further labels cover the remaining 195 (4.87%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 #### test
 
@@ -349,23 +379,8 @@ No event arguments.
 | ABBREVIATION | 24 | 0.59% |
 | PLACE_OF_BIRTH | 24 | 0.59% |
 | DATE_OF_DEATH | 22 | 0.54% |
-| OWNER_OF | 21 | 0.52% |
-| AGE_DIED_AT | 19 | 0.47% |
-| DATE_OF_CREATION | 19 | 0.47% |
-| SPOUSE | 18 | 0.44% |
-| CAUSE_OF_DEATH | 17 | 0.42% |
-| DATE_FOUNDED_IN | 17 | 0.42% |
-| RELIGION_OF | 13 | 0.32% |
-| SCHOOLS_ATTENDED | 11 | 0.27% |
-| START_TIME | 10 | 0.25% |
-| PENALIZED_AS | 10 | 0.25% |
-| EXPENDITURE | 7 | 0.17% |
-| END_TIME | 6 | 0.15% |
-| RELATIVE | 5 | 0.12% |
-| INCOME | 5 | 0.12% |
-| SIBLING | 4 | 0.10% |
-| PRICE_OF | 3 | 0.07% |
-| DATE_DEFUNCT_IN | 2 | 0.05% |
+
+17 further labels cover the remaining 187 (4.60%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 ### Classifications
 

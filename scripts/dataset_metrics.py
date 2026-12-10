@@ -813,17 +813,75 @@ def _split_pairs(splits: Dict) -> List[Tuple[str, str]]:
     return pairs
 
 
+# A label table keeps the most common labels until they cover this share of the
+# count, and never more than LABEL_CAP rows. The tail is one line naming its
+# count and its share. A flat distribution (per-document event types, phrase
+# keys) would otherwise run to hundreds of thousands of rows.
+LABEL_KEEP = 0.95
+LABEL_CAP = 100
+
+
+def _kept(items, total: int, top: int):
+    """The rows a label table shows, and how many labels the tail holds."""
+    if top:
+        return items[:top], max(len(items) - top, 0)
+    kept = []
+    covered = 0
+    for name, n in items:
+        if kept and (len(kept) >= LABEL_CAP or covered >= LABEL_KEEP * total):
+            break
+        kept.append((name, n))
+        covered += n
+    return kept, len(items) - len(kept)
+
+
+def _labels_overview(splits: Dict[str, Dict], top: int) -> List[str]:
+    """One label table per category, summed across every split of one dataset."""
+    roles, classes, fields = Counter(), Counter(), Counter()
+    for metrics in splits.values():
+        for event_type, by_role in metrics["event_roles"].items():
+            for role, n in by_role.items():
+                roles[f"{event_type} / {role}"] += n
+        for task, labels in metrics["classifications"].items():
+            for label, n in labels.items():
+                classes[f"{task} / {label}"] += n
+        for name, body in metrics["structures"].items():
+            for field, n in body.items():
+                fields[f"{name} / {field}"] += n
+    lines = ["### Labels", ""]
+    lines.append("Every split summed. The per-split tables below keep the same counts split by split.")
+    lines.append("")
+    for title, counts in (
+        ("NER", sum((m["entities"] for m in splits.values()), Counter())),
+        ("Relations", sum((m["relations"] for m in splits.values()), Counter())),
+        ("Events", sum((m["event_triggers"] for m in splits.values()), Counter())),
+        ("Event roles", roles),
+        ("Classifications", classes),
+        ("Structures", fields),
+    ):
+        lines += _label_table(title, counts, top) if counts else [f"#### {title}", "", "None.", ""]
+        lines.append("")
+    return lines
+
+
 def _label_table(title: str, counts: Counter, top: int) -> List[str]:
     items = counts.most_common()
-    shown = items[:top] if top else items
     total = sum(counts.values())
+    shown, rest = _kept(items, total, top)
     lines = [f"#### {title}", ""]
     lines += _md_table(
         ["label", "count", "share"],
         [[name, f"{n:,}", _share(n, total)] for name, n in shown])
-    if top and len(items) > top:
+    if rest:
         lines.append("")
-        lines.append(f"{len(items) - top} further labels omitted (`--top {top}`).")
+        if top:
+            lines.append(f"{rest} further labels omitted (`--top {top}`).")
+        else:
+            tail = total - sum(n for _, n in shown)
+            lines.append(
+                f"{rest} further labels cover the remaining {tail:,} "
+                f"({_share(tail, total)}). The table keeps the most common labels "
+                f"until they cover {LABEL_KEEP:.0%}, and at most {LABEL_CAP}.")
     return lines
 
 
@@ -926,6 +984,7 @@ def _dataset_markdown(dataset: str, splits: Dict[str, Dict], registry: Dict, top
         ["split", "records", "unique inputs", "tokens median", "tokens p90", "tokens max",
          "entities", "relations", "classifications", "structures", "event triggers", "event arguments"],
         rows)
+    lines += _labels_overview(splits, top)
     lines += _language_section(splits, order)
 
     lines.append("### Cross-split uniqueness")
@@ -1180,27 +1239,35 @@ def _dataset_markdown(dataset: str, splits: Dict[str, Dict], registry: Dict, top
             lines.append(f"**{split}.**")
             lines.append("")
             rows = []
-            names = sorted(m["structure_records"].items())
-            extra_types = len(names) - top if top and len(names) > top else 0
-            if extra_types:
-                names = sorted(m["structure_records"].items(), key=lambda kv: -kv[1])[:top]
+            ranked_names = sorted(m["structure_records"].items(), key=lambda kv: -kv[1])
+            if top:
+                names = ranked_names[:top]
+                extra_types = max(len(ranked_names) - top, 0)
+            else:
+                names, extra_types = _kept(ranked_names, sum(m["structure_records"].values()), 0)
+            # The row cap binds the whole table. A record type whose fields are all
+            # singletons would otherwise add a row per field.
+            limit = top or LABEL_CAP
+            shown_types = set()
             for name, n in names:
+                if len(rows) >= limit:
+                    extra_types += 1
+                    continue
                 fields = m["structures"].get(name, {})
                 if not fields:
                     rows.append([name, "(no field values)", f"{n:,}", "0%"])
                 ranked = sorted(fields.items(), key=lambda kv: -kv[1])
-                extra = len(ranked) - top if top and len(ranked) > top else 0
-                if extra:
-                    ranked = ranked[:top]
-                for field, c in ranked:
+                room = limit - len(rows)
+                for field, c in ranked[:room]:
                     rows.append([name, field, f"{c:,}", _share(c, n)])
-                if extra:
-                    rows.append([name, f"{extra} further fields", "", ""])
+                if len(ranked) > room:
+                    rows.append([name, f"{len(ranked) - room} further fields", "", ""])
                 anchors = m["structure_anchors"].get(name)
                 anchor = ", ".join(f"{k} ×{v:,}" for k, v in anchors.most_common(4)) if anchors else "none"
                 rows.append([name, "record_metadata", anchor, ""])
             if extra_types:
-                rows.append([f"{extra_types} further record types", "", "", ""])
+                note = f" (`--top {top}`)" if top else ""
+                rows.append([f"{extra_types} further record types{note}", "", "", ""])
             lines += _md_table(["record type", "field", "count", "coverage of records"], rows)
             lines.append("")
 

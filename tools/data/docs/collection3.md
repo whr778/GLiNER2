@@ -21,6 +21,43 @@ Lengths are whitespace tokens (`WhitespaceTokenSplitter`), the same count as the
 | train | 7,308 | 7,308 | 20 | 36 | 256 | 17,882 | 0 | 0 | 0 | 0 | 0 |
 | val | 1,637 | 1,637 | 20 | 38 | 118 | 4,091 | 0 | 0 | 0 | 0 | 0 |
 | test | 1,562 | 1,562 | 21 | 37 | 122 | 3,981 | 0 | 0 | 0 | 0 | 0 |
+### Labels
+
+Every split summed. The per-split tables below keep the same counts split by split.
+
+#### NER
+
+| label | count | share |
+| --- | --- | --- |
+| PER | 10,450 | 40.26% |
+| ORG | 8,371 | 32.25% |
+| LOC | 7,133 | 27.48% |
+
+#### Relations
+
+None.
+
+
+#### Events
+
+None.
+
+
+#### Event roles
+
+None.
+
+
+#### Classifications
+
+None.
+
+
+#### Structures
+
+None.
+
+
 ### Language
 
 One language per record, from `train._detect_lang` (lumi, ISO 639-2), the same code `eval_by_language` uses. `und` is undetermined. The count is records.
