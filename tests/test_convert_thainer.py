@@ -70,6 +70,41 @@ def test_sara_am_offsets_address_the_cleaned_text():
     assert len(surface) == len("ทำ") + 1
 
 
+def test_abbreviated_labels_receive_the_glossary_gloss():
+    rec = conv.convert_row(
+        {"words": ["อายุ", " ", "5", "กม.", "10110"], "ner": [21, 2, 19, 20, 29]},
+        NAMES,
+    )
+    written = _written(rec)
+    assert written["output"]["entity_descriptions"] == {
+        "AGO": "age",
+        "LEN": "length",
+        "ZIP": "zip code",
+    }
+    assert set(written["output"]["entities"]) == {"AGO", "LEN", "ZIP"}
+
+
+def test_english_word_labels_are_not_glossed():
+    rec = conv.convert_row({"words": ["ทักษิณ"], "ner": [0]}, NAMES)
+    written = _written(rec)
+    assert "entity_descriptions" not in written["output"]
+    assert set(written["output"]["entities"]) == {"PERSON"}
+
+
+def test_nonempty_description_is_kept():
+    rec = conv.convert_row({"words": ["5", "กม."], "ner": [19, 20]}, NAMES)
+    rec["output"]["entity_descriptions"]["LEN"] = "kept"
+    written = _written(conv.attach_glosses(rec))
+    assert written["output"]["entity_descriptions"] == {"LEN": "kept"}
+
+
+def test_empty_description_is_filled():
+    rec = conv.convert_row({"words": ["5", "กม."], "ner": [19, 20]}, NAMES)
+    rec["output"]["entity_descriptions"]["LEN"] = "  "
+    written = _written(conv.attach_glosses(rec))
+    assert written["output"]["entity_descriptions"] == {"LEN": "length"}
+
+
 def test_shared_text_leaves_train_and_val():
     rec = conv.convert_row({"words": ["ทักษิณ"], "ner": [0]}, NAMES)
     kept, dropped = conv.assign_splits({

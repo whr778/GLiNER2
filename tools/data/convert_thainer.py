@@ -3,7 +3,8 @@
 The corpus is already tokenized with PyThaiNLP newmm. ``words`` includes the
 space token, so the text is ``"".join(words)`` with no extra spaces. Each
 ``B-`` span plus the following ``I-`` spans of the same type is written as
-``{text, start, end}`` into the NFKC-cleaned input. Official
+``{text, start, end}`` into the NFKC-cleaned input. AGO, LEN, and ZIP
+receive their glossary gloss under ``output.entity_descriptions``. Official
 train/validation/test splits are kept. A text that also appears in a held-out
 split is dropped from train, then val, so the test stays blind.
 
@@ -25,7 +26,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from _split import clean_text, dumps_record, normalize_group_key  # noqa: E402
+from label_glossary import described  # noqa: E402
 
 HF_ID = "pythainlp/thainer-corpus-v2.2"
 SPLIT_MAP = {"train": "train", "validation": "val", "test": "test"}
@@ -126,7 +129,36 @@ def convert_row(row: Dict[str, Any], names: Sequence[str]) -> Optional[Dict[str,
         entities.setdefault(typ, []).append({"text": surface, "start": ns, "end": ne})
     if not entities:
         return None
-    return {"input": cleaned, "output": {"entities": entities}}
+    return attach_glosses({"input": cleaned, "output": {"entities": entities}})
+
+
+def attach_glosses(record: Dict[str, Any]) -> Dict[str, Any]:
+    """Fill empty ``entity_descriptions`` for abbreviated labels this record uses.
+
+    The key is the raw label string. A label absent from the record is not
+    added. A non-empty description already stored for that key is kept.
+    """
+    output = record.get("output")
+    if not isinstance(output, dict):
+        return record
+    entities = output.get("entities")
+    if not isinstance(entities, dict) or not entities:
+        return record
+    rows, _notes = described("thainer_v2_2", entities)
+    if not rows:
+        return record
+    existing = output.get("entity_descriptions")
+    descriptions = dict(existing) if isinstance(existing, dict) else {}
+    for label, text in rows:
+        if label not in entities:
+            continue
+        current = descriptions.get(label)
+        if isinstance(current, str) and current.strip():
+            continue
+        descriptions[label] = text
+    if descriptions:
+        output["entity_descriptions"] = descriptions
+    return record
 
 
 def assign_splits(
