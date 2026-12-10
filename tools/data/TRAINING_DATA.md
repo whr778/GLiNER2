@@ -91,7 +91,7 @@ Push with [`push_corpus_hf.py`](push_corpus_hf.py) for split files and
 | `data/bionlp13ge.*.jsonl` | test/train/val | [`whr778/gliner2-corpora-archive`](https://huggingface.co/datasets/whr778/gliner2-corpora-archive) | archive only | [census](docs/bionlp13ge.md) |
 | `data/bionlp13pc.*.jsonl` | test/train/val | [`whr778/gliner2-corpora-archive`](https://huggingface.co/datasets/whr778/gliner2-corpora-archive) | archive only | [census](docs/bionlp13pc.md) |
 | `data/biored.*.jsonl` | test/train/val | [`whr778/biored`](https://huggingface.co/datasets/whr778/biored) | registry `hf_jsonl` | [census](docs/biored.md) |
-| `data/bkee.*.jsonl` | test/train/val | [`whr778/bkee`](https://huggingface.co/datasets/whr778/bkee) | registry `hf_jsonl` | |
+| `data/bkee.*.jsonl` | test/train/val | [`whr778/bkee`](https://huggingface.co/datasets/whr778/bkee) | registry `hf_jsonl` | [census](docs/bkee.md) |
 | `data/casie.*.jsonl` | test/train/val | [`whr778/casie`](https://huggingface.co/datasets/whr778/casie) | registry `hf_jsonl` | [census](docs/casie.md) |
 | `data/casualty_anchorless.*.jsonl` | train | [`whr778/casualty_anchorless`](https://huggingface.co/datasets/whr778/casualty_anchorless) | registry `hf_jsonl` | [census](docs/casualty_anchorless.md) |
 | `data/casualty_docee.*.jsonl` | test/train/val | [`whr778/casualty_docee`](https://huggingface.co/datasets/whr778/casualty_docee) | registry `hf_jsonl` | [census](docs/casualty_docee.md) |
@@ -107,9 +107,10 @@ Push with [`push_corpus_hf.py`](push_corpus_hf.py) for split files and
 | `data/cas_ann_ccnews.jsonl` | (unsplit) | none; an input to [`whr778/casualty_ml`](https://huggingface.co/datasets/whr778/casualty_ml) | no separate registry entry | [census](docs/cas_ann_ccnews.md) |
 | `data/casualty_natural.*.jsonl` | train | [`whr778/casualty_natural`](https://huggingface.co/datasets/whr778/casualty_natural) | registry `hf_jsonl` | [census](docs/casualty_natural.md) |
 | `data/cc_news_haiku45.*.jsonl` | test/train/val | [`whr778/cc_news_haiku45`](https://huggingface.co/datasets/whr778/cc_news_haiku45) | registry `hf_jsonl` | [census](docs/cc_news_haiku45.md) |
+| `data/cc_news_ru_grok47.*.jsonl` | test/train/val | [`whr778/cc_news_ru_grok47`](https://huggingface.co/datasets/whr778/cc_news_ru_grok47) | registry `hf_jsonl` | [census](docs/cc_news_ru_grok47.md) |
 | `data/chfinann.*.jsonl` | test/train/val | [`whr778/chfinann`](https://huggingface.co/datasets/whr778/chfinann) | registry `hf_jsonl` | [census](docs/chfinann.md) |
 | `data/cmnee.*.jsonl` | test/train/val | [`whr778/cmnee`](https://huggingface.co/datasets/whr778/cmnee) | registry `hf_jsonl` | [census](docs/cmnee.md) |
-| `data/collection3.*.jsonl` | test/train/val | [`whr778/collection3`](https://huggingface.co/datasets/whr778/collection3) | registry `hf_jsonl` | |
+| `data/collection3.*.jsonl` | test/train/val | [`whr778/collection3`](https://huggingface.co/datasets/whr778/collection3) | registry `hf_jsonl` | [census](docs/collection3.md) |
 | `data/craft.*.jsonl` | test/train/val | [`whr778/craft`](https://huggingface.co/datasets/whr778/craft) | registry `hf_jsonl` | [census](docs/craft.md) |
 | `data/docee.*.jsonl` | test/train/val | [`whr778/docee`](https://huggingface.co/datasets/whr778/docee) | registry `hf_jsonl` | [census](docs/docee.md) |
 | `data/docfee.*.jsonl` | test/train/val | [`whr778/docfee`](https://huggingface.co/datasets/whr778/docfee) | registry `hf_jsonl` | [census](docs/docfee.md) |
@@ -117,7 +118,7 @@ Push with [`push_corpus_hf.py`](push_corpus_hf.py) for split files and
 | `data/duee.*.jsonl` | train/val | [`whr778/duee`](https://huggingface.co/datasets/whr778/duee) | registry `hf_jsonl` | [census](docs/duee.md) |
 | `data/events_biotech.*.jsonl` | single/test/train/val | [`whr778/events_biotech`](https://huggingface.co/datasets/whr778/events_biotech) | registry `hf_jsonl` | [census](docs/events_biotech.md) |
 | `data/ex_ptm.*.jsonl` | test/train/val | [`whr778/gliner2-corpora-archive`](https://huggingface.co/datasets/whr778/gliner2-corpora-archive) | archive only | [census](docs/ex_ptm.md) |
-| `data/factrueval.*.jsonl` | test/train | [`whr778/factrueval`](https://huggingface.co/datasets/whr778/factrueval) | registry `hf_jsonl` | |
+| `data/factrueval.*.jsonl` | test/train | [`whr778/factrueval`](https://huggingface.co/datasets/whr778/factrueval) | registry `hf_jsonl` | [census](docs/factrueval.md) |
 | `data/finer_ord.*.jsonl` | test/train/val | [`whr778/finer_ord`](https://huggingface.co/datasets/whr778/finer_ord) | registry `hf_jsonl` | [census](docs/finer_ord.md) |
 | `data/gate2.*.jsonl` | test/train/val | [`whr778/gate2-casualty-relevance`](https://huggingface.co/datasets/whr778/gate2-casualty-relevance) | registry `hf_jsonl` | [census](docs/gate2.md) |
 | `data/gate_ann.*.jsonl` | single | [`whr778/gate2-casualty-relevance`](https://huggingface.co/datasets/whr778/gate2-casualty-relevance) | raw adjudication | [census](docs/gate_ann.md) |
@@ -187,32 +188,35 @@ Push with [`push_corpus_hf.py`](push_corpus_hf.py) for split files and
 | `data/mix_anchorless.*.jsonl` | test/train/val | [`whr778/mix_anchorless`](https://huggingface.co/datasets/whr778/mix_anchorless) | registry `hf_jsonl` | [census](docs/mix_anchorless.md) |
 | `data/mix_natural.*.jsonl` | test/train/val | [`whr778/gliner2-corpora-archive`](https://huggingface.co/datasets/whr778/gliner2-corpora-archive) | archive only | [census](docs/mix_natural.md) |
 | `data/ncbi_disease.*.jsonl` | test/train/val | [`whr778/ncbi_disease`](https://huggingface.co/datasets/whr778/ncbi_disease) | registry `hf_jsonl` | [census](docs/ncbi_disease.md) |
-| `data/ner_uk.*.jsonl` | test/train | [`whr778/ner_uk`](https://huggingface.co/datasets/whr778/ner_uk) | registry `hf_jsonl` | |
-| `data/nerel.*.jsonl` | test/train/val | [`whr778/nerel`](https://huggingface.co/datasets/whr778/nerel) | registry `hf_jsonl` | |
+| `data/ner_uk.*.jsonl` | test/train | [`whr778/ner_uk`](https://huggingface.co/datasets/whr778/ner_uk) | registry `hf_jsonl` | [census](docs/ner_uk.md) |
+| `data/nerel.*.jsonl` | test/train/val | [`whr778/nerel`](https://huggingface.co/datasets/whr778/nerel) | registry `hf_jsonl` | [census](docs/nerel.md) |
 | `data/nuner_full.*.jsonl` | single/test/train/val | [`whr778/nuner_full`](https://huggingface.co/datasets/whr778/nuner_full) | registry `hf_jsonl` | [census](docs/nuner_full.md) |
 | `data/paraloq_json.*.jsonl` | test/train/val | [`whr778/gliner2-corpora-archive`](https://huggingface.co/datasets/whr778/gliner2-corpora-archive) | archive only | [census](docs/paraloq_json.md) |
-| `data/phoner_covid19.*.jsonl` | test/train/val | [`whr778/phoner_covid19`](https://huggingface.co/datasets/whr778/phoner_covid19) | registry `hf_jsonl` | |
+| `data/phoner_covid19.*.jsonl` | test/train/val | [`whr778/phoner_covid19`](https://huggingface.co/datasets/whr778/phoner_covid19) | registry `hf_jsonl` | [census](docs/phoner_covid19.md) |
 | `data/pile_ner_def.*.jsonl` | single/test/train/val | [`whr778/pile_ner_def`](https://huggingface.co/datasets/whr778/pile_ner_def) | registry `hf_jsonl` | [census](docs/pile_ner_def.md) |
-| `data/pile_ner_standard_labels.*.jsonl` | test/train/val | [`whr778/pile_ner_standard_labels`](https://huggingface.co/datasets/whr778/pile_ner_standard_labels) | registry `hf_jsonl` | |
+| `data/pile_ner_def_ab.*.jsonl` | test/train/val | [`whr778/pile_ner_def_ab`](https://huggingface.co/datasets/whr778/pile_ner_def_ab) | registry `hf_jsonl` | [census](docs/pile_ner_def_ab.md) |
+| `data/pile_ner_phrase_labels.*.jsonl` | test/train/val | [`whr778/pile_ner_phrase_labels`](https://huggingface.co/datasets/whr778/pile_ner_phrase_labels) | registry `hf_jsonl` | [census](docs/pile_ner_phrase_labels.md) |
+| `data/pile_ner_standard_labels.*.jsonl` | test/train/val | [`whr778/pile_ner_standard_labels`](https://huggingface.co/datasets/whr778/pile_ner_standard_labels) | registry `hf_jsonl` | [census](docs/pile_ner_standard_labels.md) |
 | `data/professorbob_re.*.jsonl` | test/train/val | [`whr778/gliner2-corpora-archive`](https://huggingface.co/datasets/whr778/gliner2-corpora-archive) | archive only | [census](docs/professorbob_re.md) |
 | `data/pubmed_abstracts_ner.*.jsonl` | test/train/val | [`whr778/pubmed_abstracts_ner`](https://huggingface.co/datasets/whr778/pubmed_abstracts_ner) | registry `hf_jsonl` | [census](docs/pubmed_abstracts_ner.md) |
 | `data/rams.*.jsonl` | dev/test/train/val | [`whr778/rams`](https://huggingface.co/datasets/whr778/rams) | registry `hf_jsonl` | [census](docs/rams.md) |
 | `data/redocred.*.jsonl` | test/train/val | [`whr778/redocred`](https://huggingface.co/datasets/whr778/redocred) | registry `hf_jsonl` | [census](docs/redocred.md) |
 | `data/replay_137k30.*.jsonl` | test/train/val | [`whr778/replay_137k30`](https://huggingface.co/datasets/whr778/replay_137k30) | registry `hf_jsonl` | [census](docs/replay_137k30.md) |
 | `data/replay_pile30.*.jsonl` | test/train/val | [`whr778/replay_pile30`](https://huggingface.co/datasets/whr778/replay_pile30) | registry `hf_jsonl` | [census](docs/replay_pile30.md) |
-| `data/runne.*.jsonl` | test/train | [`whr778/runne`](https://huggingface.co/datasets/whr778/runne) | registry `hf_jsonl` | |
+| `data/runne.*.jsonl` | test/train | [`whr778/runne`](https://huggingface.co/datasets/whr778/runne) | registry `hf_jsonl` | [census](docs/runne.md) |
 | `data/scientific_text.*.jsonl` | single/test/train/val | [`whr778/scientific_text`](https://huggingface.co/datasets/whr778/scientific_text) | registry `hf_jsonl` | [census](docs/scientific_text.md) |
 | `data/scierc.*.jsonl` | test/train/val | [`whr778/gliner2-corpora-archive`](https://huggingface.co/datasets/whr778/gliner2-corpora-archive) | archive only | [census](docs/scierc.md) |
 | `data/sentence_rex.*.jsonl` | single/test/train/val | [`whr778/sentence_rex`](https://huggingface.co/datasets/whr778/sentence_rex) | registry `hf_jsonl` | [census](docs/sentence_rex.md) |
 | `data/stockmark_jpn.*.jsonl` | test/train/val | [`whr778/gliner2-corpora-archive`](https://huggingface.co/datasets/whr778/gliner2-corpora-archive) | archive only | [census](docs/stockmark_jpn.md) |
-| `data/thainer_v2_2.*.jsonl` | test/train/val | [`whr778/thainer_v2_2`](https://huggingface.co/datasets/whr778/thainer_v2_2) | registry `hf_jsonl` | |
 | `data/synthetic_haiku45_5k.*.jsonl` | test/train/val | [`whr778/synthetic_haiku45_5k`](https://huggingface.co/datasets/whr778/synthetic_haiku45_5k) | registry `hf_jsonl` | [census](docs/synthetic_haiku45_5k.md) |
 | `data/synthetic_haiku45_5k_coerced.*.jsonl` | test/train/val | [`whr778/synthetic_haiku45_5k-coerced`](https://huggingface.co/datasets/whr778/synthetic_haiku45_5k-coerced) | registry `hf_jsonl` | [census](docs/synthetic_haiku45_5k_coerced.md) |
 | `data/synthetic_sonnet5_1k.*.jsonl` | test/train/val | [`whr778/synthetic_sonnet5_1k`](https://huggingface.co/datasets/whr778/synthetic_sonnet5_1k) | registry `hf_jsonl` | [census](docs/synthetic_sonnet5_1k.md) |
 | `data/text2json.*.jsonl` | test/train/val | [`whr778/text2json`](https://huggingface.co/datasets/whr778/text2json) | registry `hf_jsonl` | [census](docs/text2json.md) |
-| `data/vietnamese_ecommerce_ner.*.jsonl` | test/train/val | [`whr778/vietnamese_ecommerce_ner`](https://huggingface.co/datasets/whr778/vietnamese_ecommerce_ner) | registry `hf_jsonl` | |
+| `data/thainer_v2_2.*.jsonl` | test/train/val | [`whr778/thainer_v2_2`](https://huggingface.co/datasets/whr778/thainer_v2_2) | registry `hf_jsonl` | [census](docs/thainer_v2_2.md) |
+| `data/vietnamese_ecommerce_ner.*.jsonl` | test/train/val | [`whr778/vietnamese_ecommerce_ner`](https://huggingface.co/datasets/whr778/vietnamese_ecommerce_ner) | registry `hf_jsonl` | [census](docs/vietnamese_ecommerce_ner.md) |
 | `data/warmstart_mix.*.jsonl` | train/val | [`whr778/warmstart_mix`](https://huggingface.co/datasets/whr778/warmstart_mix) | registry `hf_jsonl` | [census](docs/warmstart_mix.md) |
 | `data/wikievents.*.jsonl` | dev/test/train | [`whr778/wikievents`](https://huggingface.co/datasets/whr778/wikievents) | registry `hf_jsonl` | [census](docs/wikievents.md) |
+| `data/wojood_hadath.*.jsonl` | test/train/val | [`whr778/wojood_hadath`](https://huggingface.co/datasets/whr778/wojood_hadath) | registry `hf_jsonl` | [census](docs/wojood_hadath.md) |
 
 ## Datasets by language
 
@@ -243,6 +247,9 @@ One language per record, from the census (`lumi`, ISO 639-2), the same detector 
 | [mix_natural](docs/mix_natural.md) | 68,996 | 80.23% |
 | [mix_anchorless](docs/mix_anchorless.md) | 68,702 | 80.26% |
 | [warmstart_mix](docs/warmstart_mix.md) | 68,702 | 80.26% |
+| [pile_ner_def_ab](docs/pile_ner_def_ab.md) | 43,951 | 92.64% |
+| [pile_ner_phrase_labels](docs/pile_ner_phrase_labels.md) | 43,951 | 92.64% |
+| [pile_ner_standard_labels](docs/pile_ner_standard_labels.md) | 43,951 | 92.64% |
 | [pubmed_abstracts_ner](docs/pubmed_abstracts_ner.md) | 34,607 | 99.92% |
 | [casualty_ft](docs/casualty_ft.md) | 31,539 | 100.00% |
 | [casualty_multi](docs/casualty_multi.md) | 31,350 | 100.00% |
@@ -390,11 +397,27 @@ One language per record, from the census (`lumi`, ISO 639-2), the same detector 
 |---|--:|--:|
 | [gliner_multilingual](docs/gliner_multilingual.md) | 21,474 | 11.32% |
 
+### rus — Russian
+
+| dataset | records | share |
+|---|--:|--:|
+| [collection3](docs/collection3.md) | 10,481 | 99.75% |
+| [cc_news_ru_grok47](docs/cc_news_ru_grok47.md) | 1,000 | 100.00% |
+| [nerel](docs/nerel.md) | 933 | 100.00% |
+| [runne](docs/runne.md) | 554 | 100.00% |
+| [factrueval](docs/factrueval.md) | 254 | 100.00% |
+
 ### spa — Spanish
 
 | dataset | records | share |
 |---|--:|--:|
 | [gliner_multilingual](docs/gliner_multilingual.md) | 22,850 | 12.05% |
+
+### tha — Thai
+
+| dataset | records | share |
+|---|--:|--:|
+| [thainer_v2_2](docs/thainer_v2_2.md) | 6,034 | 98.90% |
 
 ### tur — Turkish
 
@@ -426,6 +449,20 @@ One language per record, from the census (`lumi`, ISO 639-2), the same detector 
 | [ev_ann_tr_pilot2](docs/ev_ann_tr_pilot2.md) | 575 | 100.00% |
 | [ev_ann_tr_pilot](docs/ev_ann_tr_pilot.md) | 480 | 100.00% |
 | [replay_eb21_coref30](docs/replay_eb21_coref30.md) | 104 | 10.03% |
+
+### ukr — Ukrainian
+
+| dataset | records | share |
+|---|--:|--:|
+| [ner_uk](docs/ner_uk.md) | 558 | 100.00% |
+
+### vie — Vietnamese
+
+| dataset | records | share |
+|---|--:|--:|
+| [phoner_covid19](docs/phoner_covid19.md) | 9,367 | 100.00% |
+| [bkee](docs/bkee.md) | 5,910 | 99.92% |
+| [vietnamese_ecommerce_ner](docs/vietnamese_ecommerce_ner.md) | 2,792 | 93.28% |
 
 ### zho — Chinese
 
@@ -653,7 +690,7 @@ professorbob_re's `no relation` (37% of its gold), dropped in `labels/unified-fu
 
 ## Summary
 
-| Dataset | Task(s) | Train | Val† | Test | License‡ | Source  Census |
+| Dataset | Task(s) | Train | Val† | Test | License‡ | Source | Census |
 |---|---|--:|--:|--:|---|---|---|
 | **NER** | | | | | | | |
 | NuNER | NER | 790,202 | 98,373 | 98,464 | MIT | [HF](https://huggingface.co/datasets/numind/NuNER) | [census](docs/nuner_full.md) |
@@ -668,7 +705,7 @@ professorbob_re's `no relation` (37% of its gold), dropped in `labels/unified-fu
 | stockmark-jpn | NER (Japanese, 8 types) | 3,900 | 486 | 473 | cc-by-sa-3.0 | [HF](https://huggingface.co/datasets/stockmark/ner-wikipedia-dataset) | [census](docs/stockmark_jpn.md) |
 | FiNER-ORD | NER (financial, PER/LOC/ORG) | 1,427 | 184 | 171 | **cc-by-nc-4.0** | [HF](https://huggingface.co/datasets/gtfintechlab/finer-ord) | [census](docs/finer_ord.md) |
 | KLUE-NER | NER (Korean, 6 types) | 16,782 | 2,116 | 2,104 | cc-by-sa-4.0 | [GitHub](https://github.com/KLUE-benchmark/KLUE) | [census](docs/klue_ner.md) |
-| Thai NER v2.2 | NER (Thai, 16 types) | 3,627 | 1,223 | 1,251 | cc-by-3.0 | [HF](https://huggingface.co/datasets/pythainlp/thainer-corpus-v2.2) | |
+| Thai NER v2.2 | NER (Thai, 16 types) | 3,627 | 1,223 | 1,251 | cc-by-3.0 | [HF](https://huggingface.co/datasets/pythainlp/thainer-corpus-v2.2) | [census](docs/thainer_v2_2.md) |
 | MasakhaNER 2.0 | NER (20 African langs, 4 types) | 67,865 | 9,951 | 20,511 | afl-3.0 | [HF](https://huggingface.co/datasets/masakhane/masakhaner2) | [census](docs/masakhaner.md) |
 | WikiANN (PAN-X) | NER (176 langs) | _streamed_§ | _streamed_§ | _streamed_§ | see card | [HF](https://huggingface.co/datasets/unimelb-nlp/wikiann) | |
 | **NER (biomedical — MTL-Bioinformatics-2016)** | | | | | | | |
@@ -735,24 +772,24 @@ professorbob_re's `no relation` (37% of its gold), dropped in `labels/unified-fu
 | **Total (generated)** | | **1,933,577** | **249,880** | **276,572** | | | |
 | Rows added 2026-10-14 (the eight above, not in the total) | | 93,962 | 10,724 | 10,607 | | | |
 | **Russian (added 2026-12-08; not in the total above)** | | | | | | | |
-| NEREL v1.1 | NER + relations (nested) | 746 | 94 | 93 | CC BY 2.5 (Wikinews text); paper CC BY 4.0 | [GitHub](https://github.com/nerel-ds/NEREL) | |
-| RuNNE | NER (nested, 29 types) | 461 | — | 93 | CC BY 2.5 (Wikinews text) | [GitHub](https://github.com/dialogue-evaluation/RuNNE) | |
-| FactRuEval-2016 | NER + relations + occupation events | 122 | — | 132 | MIT (software); news text see source | [GitHub](https://github.com/dialogue-evaluation/factRuEval-2016) | |
-| Collection3 | NER (PER/ORG/LOC) | 7,308 | 1,637 | 1,562 | other | [HF](https://huggingface.co/datasets/RCC-MSU/collection3) | |
+| NEREL v1.1 | NER + relations (nested) | 746 | 94 | 93 | CC BY 2.5 (Wikinews text); paper CC BY 4.0 | [GitHub](https://github.com/nerel-ds/NEREL) | [census](docs/nerel.md) |
+| RuNNE | NER (nested, 29 types) | 461 | — | 93 | CC BY 2.5 (Wikinews text) | [GitHub](https://github.com/dialogue-evaluation/RuNNE) | [census](docs/runne.md) |
+| FactRuEval-2016 | NER + relations + occupation events | 122 | — | 132 | MIT (software); news text see source | [GitHub](https://github.com/dialogue-evaluation/factRuEval-2016) | [census](docs/factrueval.md) |
+| Collection3 | NER (PER/ORG/LOC) | 7,308 | 1,637 | 1,562 | other | [HF](https://huggingface.co/datasets/RCC-MSU/collection3) | [census](docs/collection3.md) |
 | Rows added 2026-12-08 (the four above, not in the total) | | 8,637 | 1,731 | 1,880 | | | |
 | **Vietnamese (added 2026-12-08; not in the total above)** | | | | | | | |
-| PhoNER COVID-19 | NER (vi, 10 types) | 4,582 | 1,900 | 2,885 | research use (VinAI); not redistributable | [GitHub](https://github.com/VinAIResearch/PhoNER_COVID19) | |
-| ViEcomNER | NER (vi, 24 types) | 2,396 | 298 | 299 | cc-by-nc-sa-4.0 | [HF](https://huggingface.co/datasets/tnhyen/vietnamese-ecommerce-ner) | |
-| BKEE | NER + events (vi) | 3,395 | 1,307 | 1,213 | cc-by-nc-4.0 | [GitHub](https://github.com/nhungnt7/BKEE) | |
+| PhoNER COVID-19 | NER (vi, 10 types) | 4,582 | 1,900 | 2,885 | research use (VinAI); not redistributable | [GitHub](https://github.com/VinAIResearch/PhoNER_COVID19) | [census](docs/phoner_covid19.md) |
+| ViEcomNER | NER (vi, 24 types) | 2,396 | 298 | 299 | cc-by-nc-sa-4.0 | [HF](https://huggingface.co/datasets/tnhyen/vietnamese-ecommerce-ner) | [census](docs/vietnamese_ecommerce_ner.md) |
+| BKEE | NER + events (vi) | 3,395 | 1,307 | 1,213 | cc-by-nc-4.0 | [GitHub](https://github.com/nhungnt7/BKEE) | [census](docs/bkee.md) |
 | Rows added 2026-12-08 (the three above, not in the total) | | 10,373 | 3,505 | 4,397 | | | |
 | **Pile-NER standard labels (added 2026-12-08; not in the total above)** | | | | | | | |
-| Pile-NER-definition (v4 entity labels) | NER | 37,991 | 4,739 | 4,715 | see card | [HF](https://huggingface.co/datasets/Universal-NER/Pile-NER-definition) | |
+| Pile-NER-definition (v4 entity labels) | NER | 37,991 | 4,739 | 4,715 | see card | [HF](https://huggingface.co/datasets/Universal-NER/Pile-NER-definition) | [census](docs/pile_ner_standard_labels.md) |
 | Rows added 2026-12-08 (the one above, not in the total) | | 37,991 | 4,739 | 4,715 | | | |
 | **Russian CC-News, Grok 4.7 (added 2026-12-08; not in the total above)** | | | | | | | |
-| cc_news_ru_grok47 | Multi-task IE + coref (ru) | 799 | 100 | 101 | see source | [HF](https://huggingface.co/datasets/hotchpotch/multilingual_cc_news) | |
+| cc_news_ru_grok47 | Multi-task IE + coref (ru) | 799 | 100 | 101 | see source | [HF](https://huggingface.co/datasets/hotchpotch/multilingual_cc_news) | [census](docs/cc_news_ru_grok47.md) |
 | Rows added 2026-12-08 (the one above, not in the total) | | 799 | 100 | 101 | | | |
 | **Ukrainian (added 2026-12-09; not in the total above)** | | | | | | | |
-| NER-UK 2.0 | NER (uk, 13 types, nested) | 389 | — | 169 | cc-by-nc-sa-4.0 | [GitHub](https://github.com/lang-uk/ner-uk) | |
+| NER-UK 2.0 | NER (uk, 13 types, nested) | 389 | — | 169 | cc-by-nc-sa-4.0 | [GitHub](https://github.com/lang-uk/ner-uk) | [census](docs/ner_uk.md) |
 | Rows added 2026-12-09 (the one above, not in the total) | | 389 | — | 169 | | | |
 
 † Val column includes the `dev` split for WikiEvents and RAMS. MAVEN ships only a
