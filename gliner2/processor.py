@@ -203,6 +203,8 @@ class PreprocessedBatch:
         target_dev = torch.device(device)
         if target_dev.type == "cuda" and target_dev.index is None and torch.cuda.is_available():
             target_dev = torch.device("cuda", torch.cuda.current_device())
+        elif target_dev.type == "mps" and target_dev.index is None:
+            target_dev = torch.device("mps", 0)
         if (
             self.input_ids.device == target_dev
             and self.targets is None

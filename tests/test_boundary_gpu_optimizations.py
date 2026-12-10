@@ -366,6 +366,13 @@ def test_preprocessed_batch_to_noop_when_same_device():
     batch = model.processor.collate_fn_inference([("Alice works at Acme", {"entities": {"person": ""}})])
     moved = batch.to(torch.device("cpu"))
     assert moved is batch
+    if torch.backends.mps.is_available():
+        mps_batch = batch.to(torch.device("mps"))
+        assert mps_batch.to(torch.device("mps")) is mps_batch
+        assert mps_batch.to(torch.device("mps:0")) is mps_batch
+    if torch.cuda.is_available():
+        cuda_batch = batch.to(torch.device("cuda"))
+        assert cuda_batch.to(torch.device("cuda")) is cuda_batch
 
 
 def test_boundary_per_head_thresholds_trigger_query_threshold_overrides():
