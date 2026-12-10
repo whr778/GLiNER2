@@ -2,8 +2,10 @@
 
 A description is included only when the annotation scheme itself names the
 abbreviation. Labels that are already the word (`DATE`, `person`) are left
-out. The same code keeps the meaning it has in that dataset: NER-UK `LOC`
-includes countries, and ACE `LOC` is the geographical place beside `GPE`.
+out, except `thainer_v2_2`, whose training run asks for the corpus author's
+gloss on every tag. The same code keeps the meaning it has in that dataset:
+NER-UK `LOC` includes countries, and ACE `LOC` is the geographical place
+beside `GPE`.
 """
 
 from __future__ import annotations
@@ -60,8 +62,25 @@ _SPECIFIC = {
         "LocOrg": ("location mentioned as an organization", "factru"),
     },
     "thainer_v2_2": {
+        # Wannaphong Phatthiyaphaibun, Thai NER 2.2, Zenodo 10.5281/zenodo.10795907.
+        # The card's Tag list is the wording. AGO is the age tag in that corpus
+        # and is absent from the list. FACILITY is a tag in the ClassLabel
+        # inventory and is also absent; the gloss is the tag.
         "AGO": ("age", "thai"),
+        "DATE": ("date", "thai"),
+        "EMAIL": ("email", "thai"),
+        "FACILITY": ("facility", "thai"),
+        "LAW": ("legislation", "thai"),
         "LEN": ("length", "thai"),
+        "LOCATION": ("location", "thai"),
+        "MONEY": ("the amount", "thai"),
+        "ORGANIZATION": ("company or organization", "thai"),
+        "PERCENT": ("percent", "thai"),
+        "PERSON": ("person name", "thai"),
+        "PHONE": ("phone number", "thai"),
+        "TEMPERATURE": ("temperature", "thai"),
+        "TIME": ("time", "thai"),
+        "URL": ("URL", "thai"),
         "ZIP": ("zip code", "thai"),
     },
     "vietnamese_ecommerce_ner": {
@@ -93,7 +112,7 @@ _DATASET_NOTE = {
     "klue_ner": "KLUE (Park et al., 2021).",
     "klue_re": "KLUE (Park et al., 2021).",
     "factrueval": "FactRuEval 2016.",
-    "thainer_v2_2": "Thai NER tag list. AGO is the age tag in that corpus.",
+    "thainer_v2_2": "Thai NER 2.2 tag list (Wannaphong 2024). AGO is the age tag in that corpus. FACILITY is a tag there and has no separate sentence in the list.",
     "vietnamese_ecommerce_ner": "ViEcomNER label schema.",
     "phoner_covid19": "PhoNER_COVID19 annotation guidelines.",
     "craft": "CRAFT ontologies.",

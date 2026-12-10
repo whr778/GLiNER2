@@ -67,13 +67,25 @@ None.
 
 ### Label descriptions
 
-What the abbreviations in this dataset stand for.
-Thai NER tag list. AGO is the age tag in that corpus.
+What the Thai NER 2.2 tag list names each label. Wannaphong 2024, Zenodo 10.5281/zenodo.10795907. AGO is the age tag in that corpus. FACILITY is a tag there and has no separate sentence in the list.
 
 | label | description |
 | --- | --- |
 | AGO | age |
+| DATE | date |
+| EMAIL | email |
+| FACILITY | facility |
+| LAW | legislation |
 | LEN | length |
+| LOCATION | location |
+| MONEY | the amount |
+| ORGANIZATION | company or organization |
+| PERCENT | percent |
+| PERSON | person name |
+| PHONE | phone number |
+| TEMPERATURE | temperature |
+| TIME | time |
+| URL | URL |
 | ZIP | zip code |
 
 ### Language

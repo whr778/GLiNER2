@@ -84,10 +84,10 @@ def test_abbreviated_labels_receive_the_glossary_gloss():
     assert set(written["output"]["entities"]) == {"AGO", "LEN", "ZIP"}
 
 
-def test_english_word_labels_are_not_glossed():
+def test_every_label_on_the_record_is_glossed():
     rec = conv.convert_row({"words": ["ทักษิณ"], "ner": [0]}, NAMES)
     written = _written(rec)
-    assert "entity_descriptions" not in written["output"]
+    assert written["output"]["entity_descriptions"] == {"PERSON": "person name"}
     assert set(written["output"]["entities"]) == {"PERSON"}
 
 

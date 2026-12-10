@@ -3,8 +3,9 @@
 The corpus is already tokenized with PyThaiNLP newmm. ``words`` includes the
 space token, so the text is ``"".join(words)`` with no extra spaces. Each
 ``B-`` span plus the following ``I-`` spans of the same type is written as
-``{text, start, end}`` into the NFKC-cleaned input. AGO, LEN, and ZIP
-receive their glossary gloss under ``output.entity_descriptions``. Official
+``{text, start, end}`` into the NFKC-cleaned input. Every label on the
+record receives its Thai NER 2.2 glossary gloss under
+``output.entity_descriptions``. Official
 train/validation/test splits are kept. A text that also appears in a held-out
 split is dropped from train, then val, so the test stays blind.
 
@@ -133,7 +134,7 @@ def convert_row(row: Dict[str, Any], names: Sequence[str]) -> Optional[Dict[str,
 
 
 def attach_glosses(record: Dict[str, Any]) -> Dict[str, Any]:
-    """Fill empty ``entity_descriptions`` for abbreviated labels this record uses.
+    """Fill empty ``entity_descriptions`` for every glossed label this record uses.
 
     The key is the raw label string. A label absent from the record is not
     added. A non-empty description already stored for that key is kept.

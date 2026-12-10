@@ -1,0 +1,71 @@
+# Thai NER v2.2 descriptions on every label. Same schedule as
+# thainer-v2.2-eb23a.yaml. The only axis is entity_descriptions in the JSONL.
+# Do not publish over whr778/gliner2-thainer-v2.2-segmented or
+# whr778/gliner2-thainer-v2.2-segmented-desc.
+#
+# The corpus is already newmm-tokenized. model.word_splitter is the spec
+# _build_model applies to the processor and save_pretrained stores. Eval reload
+# reads that field. A checkpoint with no field stays whitespace.
+#
+# Longest converted input is 1,264 characters, so the window is 2048 and
+# sliding_window is off. 271 of 11,132 train spans miss a segmented:th token
+# edge; ignore_missing_entities skips those instead of raising.
+#
+# labels/unified-full-v4.yaml is the eb23a map. Source tags stay in the JSONL.
+# The map plus title_snake yields Person, Organization, Location, Date, Time,
+# Money, Facility, URL, Percent, Phone, Email, LEN, AGO, Law, ZIP, Temperature.
+# LEN, AGO, and ZIP have no same-concept key in that file, so those spellings stay.
+model:
+  pretrained: whr778/gliner2-eb23a
+  architecture: boundary
+  word_splitter: "segmented:th"
+
+training:
+  checkpoint_restart: null
+  output_dir: ./out/thainer-v2.2-segmented-desc-full
+  experiment_name: thainer_v2_2_segmented_desc_full
+  data_parallel: false
+  num_epochs: 6
+  batch_size: 8
+  gradient_accumulation_steps: 2
+  encoder_lr: 2.0e-5
+  task_lr: 2.0e-4
+  encoder_lr_backbone_only: true
+  warmup_ratio: 0.10
+  scheduler_type: cosine
+  bf16: true
+  fp16: false
+  max_grad_norm: 1.0
+  eval_strategy: epoch
+  metric_for_best: eval_entity_strict_micro_f1
+  greater_is_better: true
+  save_best: true
+  save_total_limit: 2
+  save_epoch_checkpoint: true
+  logging_steps: 10
+  num_workers: 2
+  validate_data: false
+  allow_invalid_samples: true
+  error_policy: skip
+  ignore_missing_entities: true
+  on_capacity_exceeded: truncate_with_warning
+  schema_dropout: false
+  sliding_window: false
+  max_len: 2048
+  gradient_checkpointing: true
+  pin_memory: true
+  early_stopping: false
+  seed: 42
+  default_schema_mode: dataset
+
+eval:
+  batch_size: 8
+  threshold: 0.5
+  eval_by_language: false
+
+labels_file: labels/unified-full-v4.yaml
+
+data:
+  corpora:
+    - data/thainer_v2_2
+  event_files: {}
