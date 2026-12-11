@@ -464,7 +464,7 @@ class BoundaryHead(nn.Module):
         text_lengths = text_mask.sum(dim=1).long()
         starts = indices[..., 0]
         ends = indices[..., 1]
-        max_width = (
+        span_limit = (
             self.shared_pool_builder.max_span_width
             if self.settings.candidate_pool == "shared"
             else self.boundary_proposer.settings.max_span_width
@@ -475,8 +475,8 @@ class BoundaryHead(nn.Module):
             & (ends <= text_lengths.view(b, 1, 1))
             & query_mask.unsqueeze(-1)
         )
-        if max_width is not None:
-            legal = legal & ((ends - starts) <= max_width)
+        if span_limit is not None:
+            legal = legal & ((ends - starts) <= span_limit)
         if valid_mask is not None:
             if valid_mask.shape != indices.shape[:-1]:
                 raise ValueError(

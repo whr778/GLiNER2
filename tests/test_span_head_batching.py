@@ -146,3 +146,30 @@ def test_span_marker_packed_mask_invalid_false_matches_unpacked_without_cross_sa
     assert torch.allclose(pk_a[2], ref1, atol=1e-6)
     assert torch.equal(pk_a[0], pk_b[0])
     assert pk_a[1].shape == (1, 0, 4)
+
+
+def test_extract_embeddings_fast_moves_word_indices_to_token_embeddings_device():
+    from unittest.mock import patch
+
+    from tests.fixtures.tiny_span_checkpoint import build_tiny_span_model
+
+    model = build_tiny_span_model().eval()
+    schema_dicts, _ = model._build_schema_dicts_and_metadata([{"entities": ["person"]}])
+    batch = model.processor.collate_fn_inference([("Alice met Bob.", schema_dicts[0])], architecture="span")
+    meta_embs = torch.empty(
+        (batch.input_ids.shape[0], batch.input_ids.shape[1], model.hidden_size),
+        device="meta",
+    )
+    moved_devices = []
+    orig_to = torch.Tensor.to
+
+    def record_to(self, *args, **kwargs):
+        if args:
+            moved_devices.append(args[0])
+        return orig_to(self, *args, **kwargs)
+
+    with patch.object(torch.Tensor, "to", record_to):
+        tok_embs, _ = model.processor.extract_embeddings_from_batch(meta_embs, batch.input_ids, batch)
+
+    assert torch.device("meta") in moved_devices
+    assert tok_embs[0].device == torch.device("meta")

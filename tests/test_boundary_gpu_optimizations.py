@@ -366,6 +366,14 @@ def test_preprocessed_batch_to_noop_when_same_device():
     batch = model.processor.collate_fn_inference([("Alice works at Acme", {"entities": {"person": ""}})])
     moved = batch.to(torch.device("cpu"))
     assert moved is batch
+    assert batch.to("cpu") is batch
+    train_batch = model.processor.collate_fn_train(
+        [("Alice works at Acme", {"entities": {"person": ["Alice"]}})],
+        architecture="boundary",
+    )
+    moved_train = train_batch.to("cpu")
+    assert moved_train.input_ids is train_batch.input_ids
+    assert moved_train.text_word_indices is train_batch.text_word_indices
     if torch.backends.mps.is_available():
         mps_batch = batch.to(torch.device("mps"))
         assert mps_batch.to(torch.device("mps")) is mps_batch

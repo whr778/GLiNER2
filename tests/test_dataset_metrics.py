@@ -282,3 +282,27 @@ def test_tvd_gates_are_the_data_health_gates():
     import data_health
     assert (dm.TVD_WARN, dm.TVD_STRONG, dm.THIN_SUPPORT) == (
         data_health.TVD_WARN, data_health.TVD_STRONG, data_health.THIN_SUPPORT)
+
+
+def test_structure_table_respects_row_cap():
+    m = dm.new_metrics()
+    for i in range(10):
+        dm.add_record(
+            m,
+            {
+                "input": f"Sample text {i} with words a b c d e",
+                "output": {
+                    "json_structures": [{f"rec_{i}": {f"f_{j}": "a" for j in range(5)}}],
+                    "record_metadata": {f"rec_{i}": {"mode": "natural", "anchor_field": "f_0"}},
+                },
+            },
+            None,
+        )
+    text = dm.markdown_report({"toy": {"train": m}}, {}, top=5)
+    struct_block = text.split("\n### Structures\n", 1)[1].split("\n### Provenance\n", 1)[0]
+    table_lines = [ln for ln in struct_block.splitlines() if ln.startswith("|")][2:]
+    non_summary = [ln for ln in table_lines if "further record types" not in ln]
+    assert len(non_summary) == 5
+    assert any("2 further fields" in ln for ln in non_summary)
+    assert any("record_metadata" in ln for ln in non_summary)
+    assert any("9 further record types (`--top 5`)" in ln for ln in table_lines)

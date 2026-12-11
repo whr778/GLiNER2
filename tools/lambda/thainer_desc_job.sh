@@ -93,6 +93,35 @@ echo "[thainer-desc] restore $(date -u)"
   --config tools/train/config/ner/thainer-v2.2-segmented-desc.yaml \
   || fail "data restore"
 
+echo "[thainer-desc] scope glosses to AGO/LEN/ZIP $(date -u)"
+./.venv/bin/python - <<'PY' || fail "partial gloss scoping"
+import json, sys
+from pathlib import Path
+
+sys.path.insert(0, "tools/data")
+from _split import dumps_record
+
+keep = {"AGO", "LEN", "ZIP"}
+for split in ("train", "val", "test"):
+    path = Path(f"data/thainer_v2_2.{split}.jsonl")
+    if not path.is_file():
+        raise SystemExit(f"missing {path}")
+    out_lines = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line:
+            continue
+        rec = json.loads(line)
+        entities = rec["output"]["entities"]
+        descs = rec["output"].get("entity_descriptions") or {}
+        scoped = {k: v for k, v in descs.items() if k in keep and k in entities}
+        if scoped:
+            rec["output"]["entity_descriptions"] = scoped
+        else:
+            rec["output"].pop("entity_descriptions", None)
+        out_lines.append(dumps_record(rec))
+    path.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
+PY
+
 echo "[thainer-desc] proof $(date -u)"
 ./.venv/bin/python - <<'PY' || fail "treatment not applied"
 import json

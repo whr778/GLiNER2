@@ -205,6 +205,7 @@ class PreprocessedBatch:
             target_dev = torch.device("cuda", torch.cuda.current_device())
         elif target_dev.type == "mps" and target_dev.index is None:
             target_dev = torch.device("mps", 0)
+        device = target_dev
         if (
             self.input_ids.device == target_dev
             and self.targets is None
@@ -213,7 +214,6 @@ class PreprocessedBatch:
                 or not (self.input_ids.is_floating_point() or self.input_ids.is_complex())
             )
         ):
-            device = target_dev
             all_ready = True
             for t in (
                 self.attention_mask,
@@ -2155,7 +2155,12 @@ class SchemaTransformer:
 
         # Single batched gather for all text words across the entire batch.
         if batch.text_word_indices.shape[1] > 0 and seq_len > 0:
-            safe_idx = batch.text_word_indices.clamp(0, seq_len - 1)
+            word_indices = (
+                batch.text_word_indices
+                if batch.text_word_indices.device == device
+                else batch.text_word_indices.to(device)
+            )
+            safe_idx = word_indices.clamp(0, seq_len - 1)
             gathered_words = token_embeddings.gather(
                 1, safe_idx.unsqueeze(-1).expand(-1, -1, hidden)
             )

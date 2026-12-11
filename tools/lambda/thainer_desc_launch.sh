@@ -21,7 +21,7 @@ grep -q 'output_dir: ./out/thainer-v2.2-segmented-desc' "$CFG" \
   && grep -q 'metric_for_best: eval_entity_strict_micro_f1' "$CFG" \
   && grep -q 'pretrained: whr778/gliner2-eb23a' "$CFG" \
   || { echo "[$EXP] *** REFUSING TO LAUNCH -- $CFG is not the segmented description run ***"; exit 8; }
-python3 - "$JOB_FILE" "$CFG" <<'PY' || { echo "[$EXP] *** REFUSING TO LAUNCH -- job config != $CFG ***"; exit 8; }
+uv run python - "$JOB_FILE" "$CFG" <<'PY' || { echo "[$EXP] *** REFUSING TO LAUNCH -- job config != $CFG ***"; exit 8; }
 import pathlib, sys
 job, cfg = sys.argv[1:]
 text = pathlib.Path(job).read_text(encoding="utf-8")
@@ -35,17 +35,32 @@ if embedded != on_disk:
 PY
 
 if [ -z "${HF_TOKEN:-}" ] || [ -z "${LAMBDA_API_KEY:-}" ]; then
-  eval "$(python3 - <<'PY'
-import re
+  _zshrc_var() {
+    uv run python - "$1" <<'PY'
+import shlex, sys
 from pathlib import Path
-text = Path.home().joinpath(".zshrc").read_text(encoding="utf-8")
-def grab(name):
-    m = re.search(rf"^export {name}=[\"']?([^\"'\n]+)", text, re.M)
-    return m.group(1) if m else ""
-print(f"export HF_TOKEN='{grab('HF_TOKEN')}'")
-print(f"export LAMBDA_API_KEY='{grab('LAMBDA_API_KEY')}'")
+want = sys.argv[1]
+zshrc = Path.home() / ".zshrc"
+val = ""
+if zshrc.is_file():
+    for raw in zshrc.read_text(encoding="utf-8").splitlines():
+        s = raw.strip()
+        if not s.startswith("export "):
+            continue
+        try:
+            parts = shlex.split(s, comments=True)
+        except ValueError:
+            continue
+        for token in parts[1:]:
+            if "=" in token:
+                k, v = token.split("=", 1)
+                if k == want:
+                    val = v
+print(val, end="")
 PY
-)"
+  }
+  [ -n "${HF_TOKEN:-}" ] || export HF_TOKEN="$(_zshrc_var HF_TOKEN)"
+  [ -n "${LAMBDA_API_KEY:-}" ] || export LAMBDA_API_KEY="$(_zshrc_var LAMBDA_API_KEY)"
 fi
 [ -n "${HF_TOKEN:-}" ] || { echo "[$EXP] *** REFUSING TO LAUNCH -- HF_TOKEN is empty ***"; exit 1; }
 [ -n "${LAMBDA_API_KEY:-}" ] || { echo "[$EXP] *** REFUSING TO LAUNCH -- LAMBDA_API_KEY is empty ***"; exit 1; }

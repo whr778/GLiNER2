@@ -1284,23 +1284,29 @@ def _dataset_markdown(dataset: str, splits: Dict[str, Dict], registry: Dict, top
             # The row cap binds the whole table. A record type whose fields are all
             # singletons would otherwise add a row per field.
             limit = top or LABEL_CAP
-            shown_types = set()
             for name, n in names:
-                if len(rows) >= limit:
+                fields = m["structures"].get(name, {})
+                ranked = sorted(fields.items(), key=lambda kv: -kv[1])
+                min_needed = 2 if len(ranked) <= 1 else 3
+                if len(rows) >= limit or (rows and limit - len(rows) < min_needed):
                     extra_types += 1
                     continue
-                fields = m["structures"].get(name, {})
-                if not fields:
-                    rows.append([name, "(no field values)", f"{n:,}", "0%"])
-                ranked = sorted(fields.items(), key=lambda kv: -kv[1])
-                room = limit - len(rows)
-                for field, c in ranked[:room]:
-                    rows.append([name, field, f"{c:,}", _share(c, n)])
-                if len(ranked) > room:
-                    rows.append([name, f"{len(ranked) - room} further fields", "", ""])
+                avail = max(limit - len(rows) - 1, 0)
+                if not ranked:
+                    if avail >= 1 or not rows:
+                        rows.append([name, "(no field values)", f"{n:,}", "0%"])
+                elif len(ranked) <= avail:
+                    for field, c in ranked:
+                        rows.append([name, field, f"{c:,}", _share(c, n)])
+                else:
+                    take = max(avail - 1, 0)
+                    for field, c in ranked[:take]:
+                        rows.append([name, field, f"{c:,}", _share(c, n)])
+                    rows.append([name, f"{len(ranked) - take} further fields", "", ""])
                 anchors = m["structure_anchors"].get(name)
                 anchor = ", ".join(f"{k} ×{v:,}" for k, v in anchors.most_common(4)) if anchors else "none"
-                rows.append([name, "record_metadata", anchor, ""])
+                if len(rows) < limit or not rows:
+                    rows.append([name, "record_metadata", anchor, ""])
             if extra_types:
                 note = f" (`--top {top}`)" if top else ""
                 rows.append([f"{extra_types} further record types{note}", "", "", ""])
