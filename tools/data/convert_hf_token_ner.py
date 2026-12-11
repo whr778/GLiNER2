@@ -32,6 +32,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _span_clean import assert_slices, clean_with_index, place_span  # noqa: E402
 from _split import SplitWriter, add_split_args
 
 
@@ -65,6 +66,68 @@ def bio_to_entities(tokens: list, tags: list) -> tuple[str, dict]:
         if surface not in bucket:
             bucket.append(surface)
     return text, entities
+
+
+def bio_offset_record(tokens: list, tags: list) -> dict | None:
+    """Space-join tokens and store each BIO run as ``{text, start, end}``.
+
+    The type is the source string after ``B-`` / ``I-``. A row with no entity
+    is None. Offsets address the cleaned text ``dumps_record`` writes.
+    """
+    n = min(len(tokens), len(tags))
+    words = ["" if tokens[i] is None else str(tokens[i]) for i in range(n)]
+    labels = ["O" if tags[i] in (None, "") else str(tags[i]) for i in range(n)]
+    if not any(word.strip() for word in words):
+        return None
+    parts: list[str] = []
+    offs: list[tuple[int, int]] = []
+    pos = 0
+    for i, word in enumerate(words):
+        if i:
+            parts.append(" ")
+            pos += 1
+        offs.append((pos, pos + len(word)))
+        parts.append(word)
+        pos += len(word)
+    raw = "".join(parts)
+    spans: list[tuple[str, int, int]] = []
+    i = 0
+    while i < n:
+        tag = labels[i]
+        if not tag.startswith("B-") or tag == "B-":
+            i += 1
+            continue
+        typ = tag[2:]
+        start, end = offs[i]
+        i += 1
+        while i < n and labels[i] == f"I-{typ}":
+            end = offs[i][1]
+            i += 1
+        if typ and end > start:
+            spans.append((typ, start, end))
+    if not spans:
+        return None
+    prepared = clean_with_index(raw)
+    if prepared is None:
+        return None
+    cleaned, index = prepared
+    entities: dict[str, list[dict]] = {}
+    seen = set()
+    for typ, start, end in spans:
+        placed = place_span(raw, start, end, cleaned, index)
+        if placed is None:
+            continue
+        ns, ne, surface = placed
+        key = (typ, ns, ne)
+        if key in seen:
+            continue
+        seen.add(key)
+        entities.setdefault(typ, []).append({"text": surface, "start": ns, "end": ne})
+    if not entities:
+        return None
+    rec = {"input": cleaned, "output": {"entities": entities}}
+    assert_slices(rec)
+    return rec
 
 
 def _id_to_name(features, tags_col, label_file_names):

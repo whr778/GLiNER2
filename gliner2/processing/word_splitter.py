@@ -124,8 +124,13 @@ logger = logging.getLogger(__name__)
 REFINER_LANGUAGES = ("th", "lo", "km", "my", "fa")
 MERGER_LANGUAGES = ("zh", "ja", "ko")
 VIETNAMESE_LANGUAGES = ("vi",)
+# Brahmi-script languages. indic-nlp-library tokenizes them. Off until named.
+# hi/mr share Devanagari and bn/as share Bengali, so those pairs use sample LID.
+INDIC_LANGUAGES = ("as", "bn", "gu", "hi", "kn", "ml", "mr", "or", "pa", "ta", "te")
 WHITESPACE_LANGUAGES = ("en", "de", "fr", "es", "it", "nl", "pl", "pt", "tr", "kk")
-SEGMENT_LANGUAGES = REFINER_LANGUAGES + MERGER_LANGUAGES + ("ar",) + VIETNAMESE_LANGUAGES
+SEGMENT_LANGUAGES = (
+    REFINER_LANGUAGES + MERGER_LANGUAGES + ("ar", "ur") + VIETNAMESE_LANGUAGES + INDIC_LANGUAGES
+)
 KNOWN_SEGMENT_LANGUAGES = SEGMENT_LANGUAGES + WHITESPACE_LANGUAGES
 
 _SPLITTER_LABEL = {
@@ -139,7 +144,9 @@ _SPLITTER_LABEL = {
     "km": "khmernltk",
     "my": "pyidaungsu",
     "vi": "underthesea word_tokenize",
+    "ur": "urduhack word_tokenizer",
 }
+_SPLITTER_LABEL.update({lang: "indic-nlp-library trivial_tokenize" for lang in INDIC_LANGUAGES})
 
 # ISO 639-2 codes lumi and the corpus census emit, plus the bibliographic duplicates.
 _LANG_ALIASES = {
@@ -169,6 +176,19 @@ _LANG_ALIASES = {
     "mya": "my",
     "bur": "my",
     "vie": "vi",
+    "asm": "as",
+    "ben": "bn",
+    "guj": "gu",
+    "hin": "hi",
+    "kan": "kn",
+    "mal": "ml",
+    "mar": "mr",
+    "ori": "or",
+    "ory": "or",
+    "pan": "pa",
+    "tam": "ta",
+    "tel": "te",
+    "urd": "ur",
 }
 
 # Harakat CAMeL strips from atbtok. The slice we keep is still the original surface.
@@ -212,6 +232,30 @@ _ARABIC = (
     (0xFB50, 0xFDFF),
     (0xFE70, 0xFEFF),
 )
+_DEVANAGARI = ((0x0900, 0x097F),)
+_BENGALI = ((0x0980, 0x09FF),)
+_GURMUKHI = ((0x0A00, 0x0A7F),)
+_GUJARATI = ((0x0A80, 0x0AFF),)
+_ODIA = ((0x0B00, 0x0B7F),)
+_TAMIL = ((0x0B80, 0x0BFF),)
+_TELUGU = ((0x0C00, 0x0C7F),)
+_KANNADA = ((0x0C80, 0x0CFF),)
+_MALAYALAM = ((0x0D00, 0x0D7F),)
+
+# One script, the languages that share it. A single named language wins.
+# Two named languages of one script need the sample language.
+_INDIC_BY_SCRIPT = {
+    "devanagari": ("hi", "mr"),
+    "bengali": ("bn", "as"),
+    "gurmukhi": ("pa",),
+    "gujarati": ("gu",),
+    "odia": ("or",),
+    "tamil": ("ta",),
+    "telugu": ("te",),
+    "kannada": ("kn",),
+    "malayalam": ("ml",),
+}
+_ARABIC_CHOICES = ("ar", "fa", "ur")
 
 _ENGINES: dict[str, Any] = {}
 
@@ -236,6 +280,24 @@ def _script_family(ch: str) -> Optional[str]:
         return "khmer"
     if _in_ranges(cp, _MYANMAR):
         return "myanmar"
+    if _in_ranges(cp, _DEVANAGARI):
+        return "devanagari"
+    if _in_ranges(cp, _BENGALI):
+        return "bengali"
+    if _in_ranges(cp, _GURMUKHI):
+        return "gurmukhi"
+    if _in_ranges(cp, _GUJARATI):
+        return "gujarati"
+    if _in_ranges(cp, _ODIA):
+        return "odia"
+    if _in_ranges(cp, _TAMIL):
+        return "tamil"
+    if _in_ranges(cp, _TELUGU):
+        return "telugu"
+    if _in_ranges(cp, _KANNADA):
+        return "kannada"
+    if _in_ranges(cp, _MALAYALAM):
+        return "malayalam"
     if _in_ranges(cp, _ARABIC):
         return "arabic"
     return None
@@ -403,6 +465,32 @@ def _segment_vi(run: str) -> Optional[list[str]]:
     if mod is None:
         return None
     return list(mod.word_tokenize(run, format="list"))
+
+
+def _segment_indic(run: str, lang: str) -> Optional[list[str]]:
+    """indic-nlp-library punctuation tokenizer. ``lang`` is the ISO 639-1 code."""
+    mod = _load("indicnlp.tokenize.indic_tokenize")
+    if mod is None:
+        return None
+    return list(mod.trivial_tokenize(run, lang))
+
+
+def _bind_indic(lang: str) -> Callable[[str], Optional[list[str]]]:
+    def segment(run: str) -> Optional[list[str]]:
+        return _segment_indic(run, lang)
+    return segment
+
+
+def _segment_ur(run: str) -> Optional[list[str]]:
+    """urduhack word_tokenizer. A missing model is the same as a missing library."""
+    mod = _load("urduhack.tokenization")
+    if mod is None:
+        return None
+    try:
+        tokens = mod.word_tokenizer(run)
+    except FileNotFoundError:
+        return None
+    return list(tokens)
 
 
 def _segment_ko(run: str) -> Optional[list[str]]:
@@ -582,7 +670,9 @@ _BUILTIN: dict[str, Callable[[str], Optional[Sequence[str]]]] = {
     "km": _segment_km,
     "my": _segment_my,
     "vi": _segment_vi,
+    "ur": _segment_ur,
 }
+_BUILTIN.update({lang: _bind_indic(lang) for lang in INDIC_LANGUAGES})
 
 
 class SegmentingSplitter(WhitespaceTokenSplitter):
@@ -607,10 +697,16 @@ class SegmentingSplitter(WhitespaceTokenSplitter):
     and the rest of :data:`WHITESPACE_LANGUAGES`) are logged and left on this
     parent splitter. Script chooses the splitter inside one sample. When the
     spec names both ``ar`` and ``fa``, the sample language chooses, because
-    those two share the Arabic script. ``vi`` joins spaced syllables with
+    those two share the Arabic script.     ``vi`` joins spaced syllables with
     underthesea and is off until named. A multi-syllable word keeps the space
     that was in the source. When ``vi`` is named together with a whitespace
     language, the sample language chooses, because they share the Latin script.
+    ``as``, ``bn``, ``gu``, ``hi``, ``kn``, ``ml``, ``mr``, ``or``, ``pa``,
+    ``ta``, and ``te`` call indic-nlp-library and are off until named. ``hi``
+    and ``mr`` share Devanagari, and ``bn`` and ``as`` share Bengali, so a
+    pair uses the sample language. ``ur`` calls urduhack ``word_tokenizer``
+    and is off until named. Named together with ``ar`` or ``fa``, the sample
+    language chooses, because those three share the Arabic script.
     """
 
     def __init__(
@@ -650,10 +746,21 @@ class SegmentingSplitter(WhitespaceTokenSplitter):
                 lang,
                 _SPLITTER_LABEL.get(lang, "WhitespaceTokenSplitter"),
             )
-        if "ar" in self.languages and "fa" in self.languages:
+        arabic_named = [code for code in _ARABIC_CHOICES if code in self.languages]
+        if len(arabic_named) > 1:
             logger.info(
                 "word_splitter arabic-script choice -> sample LID "
-                "(ar CAMeL, fa ZWNJ, else whitespace)"
+                "(ar CAMeL, fa ZWNJ, ur urduhack, else whitespace)"
+            )
+        shared = []
+        for family, codes in _INDIC_BY_SCRIPT.items():
+            named = [code for code in codes if code in self.languages]
+            if len(named) > 1:
+                shared.append(f"{family} {'/'.join(named)}")
+        if shared:
+            logger.info(
+                "word_splitter indic-script choice -> sample LID (%s, else whitespace)",
+                ", ".join(shared),
             )
         if "vi" in self.languages and set(self.languages) & set(WHITESPACE_LANGUAGES):
             logger.info(
@@ -661,28 +768,46 @@ class SegmentingSplitter(WhitespaceTokenSplitter):
                 "(vi underthesea, else whitespace)"
             )
 
-    def _arabic_choice(self, text: str) -> Optional[str]:
-        """``ar``, ``fa``, or None for the Arabic-script runs in this sample."""
-        has_ar = "ar" in self.languages
-        has_fa = "fa" in self.languages
-        if has_ar and has_fa:
-            code = self._lid(text) if self._lid is not None else _detect_sample_lang(text)
-            if code is None:
-                return None
-            code = _canonical_lang(str(code))
-            if code in ("ar", "fa"):
-                return code
+    def _sample_code(self, text: str) -> Optional[str]:
+        code = self._lid(text) if self._lid is not None else _detect_sample_lang(text)
+        if code is None:
             return None
-        if has_ar:
-            return "ar"
-        if has_fa:
-            return "fa"
-        return None
+        return _canonical_lang(str(code))
+
+    def _script_choices(self, text: str) -> tuple[Optional[str], dict[str, Optional[str]]]:
+        """Arabic-script language, and one Indic language per script, for this sample.
+
+        A script with one named language does not call LID. A script with two
+        does, once for the sample.
+        """
+        arabic_named = [code for code in _ARABIC_CHOICES if code in self.languages]
+        fixed: dict[str, str] = {}
+        shared: list[tuple[str, tuple[str, ...]]] = []
+        for family, codes in _INDIC_BY_SCRIPT.items():
+            named = tuple(code for code in codes if code in self.languages)
+            if len(named) == 1:
+                fixed[family] = named[0]
+            elif len(named) > 1:
+                shared.append((family, named))
+        sample = self._sample_code(text) if len(arabic_named) > 1 or shared else None
+        if not arabic_named:
+            arabic = None
+        elif len(arabic_named) == 1:
+            arabic = arabic_named[0]
+        else:
+            arabic = sample if sample in arabic_named else None
+        indic: dict[str, Optional[str]] = dict(fixed)
+        for family, named in shared:
+            indic[family] = sample if sample in named else None
+        return arabic, indic
 
     def __call__(self, text: str, lower: bool = True) -> Iterator[Tuple[str, int, int]]:
-        choice = self._arabic_choice(text)
+        choice, indic = self._script_choices(text)
         raw = list(super().__call__(text, lower=False))
-        prepared = [self._prepare_token(text, token, start, end, choice) for token, start, end in raw]
+        prepared = [
+            self._prepare_token(text, token, start, end, choice, indic)
+            for token, start, end in raw
+        ]
         words = [
             atom
             for kind, payload in prepared
@@ -712,14 +837,24 @@ class SegmentingSplitter(WhitespaceTokenSplitter):
             reason,
         )
 
-    def _lang_for(self, family: Optional[str], arabic_choice: Optional[str]) -> Optional[str]:
+    def _lang_for(
+        self,
+        family: Optional[str],
+        arabic_choice: Optional[str],
+        indic_choice: dict[str, Optional[str]],
+    ) -> Optional[str]:
         if family is None:
             return None
         code = _REFINER_FAMILY.get(family)
         if code is not None and code in self.languages:
             return code
+        indic = indic_choice.get(family)
+        if indic is not None:
+            return indic
         if family == "arabic" and arabic_choice == "fa" and self._has_fa_segmenter():
             return "fa"
+        if family == "arabic" and arabic_choice == "ur":
+            return "ur"
         if family == "arabic" and arabic_choice == "ar":
             return "ar"
         return None
@@ -762,13 +897,16 @@ class SegmentingSplitter(WhitespaceTokenSplitter):
         start: int,
         end: int,
         arabic_choice: Optional[str],
+        indic_choice: dict[str, Optional[str]],
     ) -> tuple[str, Any]:
         if _keep_whole(token) or not self.languages:
             return "keep", None
         atoms, dropped_zwnj = self._atoms(
             text, start, end, split_zwnj=(arabic_choice == "fa")
         )
-        langs = [self._lang_for(family, arabic_choice) for *_, family in atoms]
+        langs = [
+            self._lang_for(family, arabic_choice, indic_choice) for *_, family in atoms
+        ]
         if not dropped_zwnj and all(lang is None for lang in langs):
             return "keep", None
         if dropped_zwnj and all(lang is None for lang in langs):

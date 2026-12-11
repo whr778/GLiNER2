@@ -170,6 +170,27 @@ def test_vietnamese_proof_refuses_syllables_that_stayed_separate():
         )
 
 
+def test_indic_proof_accepts_the_hyphen_split(capsys):
+    _train().prove_indic_splitter(_ProbeModel("segmented:hi", ["मुंबई", "-", "पुणे"]))
+    assert (
+        "[treatment-gate] word_splitter=segmented:hi मुंबई-पुणे -> ['मुंबई', '-', 'पुणे']"
+    ) in capsys.readouterr().out
+
+
+def test_indic_proof_refuses_a_word_that_stayed_whole():
+    with pytest.raises(SystemExit):
+        _train().prove_indic_splitter(_ProbeModel("segmented:hin", ["मुंबई-पुणे"]))
+
+
+def test_indic_proof_ignores_a_spec_that_does_not_name_devanagari():
+    def explode(text, lower=False):
+        raise AssertionError("splitter should not be called")
+
+    model = _ProbeModel("segmented:ur", [])
+    model.processor.word_splitter = explode
+    _train().prove_indic_splitter(model)
+
+
 def test_vietnamese_proof_ignores_a_spec_that_does_not_name_vietnamese():
     def explode(text, lower=False):
         raise AssertionError("splitter should not be called")

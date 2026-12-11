@@ -321,6 +321,40 @@ datasets:
     hf_jsonl: whr778/thainer_v2_2
     language: [th]
     description: "Thai news NER, already newmm-tokenized. 16 types. Official train/validation/test. CC-BY-3.0."
+  hiner:
+    name: HiNER original
+    tasks: NER (Hindi, 11 types)
+    license: cc-by-sa-4.0
+    hf_id: cfilt/HiNER-original
+    source_url: https://huggingface.co/datasets/cfilt/HiNER-original
+    hf_jsonl: whr778/hiner
+    language: [hi]
+    description: "Hindi NER (Murthy et al., LREC 2022). Public train/validation/test of HiNER-original, 11 source tags. The ILCI portion is not in this dump. CC-BY-SA-4.0."
+  indee_hi:
+    name: InDEE Hindi
+    tasks: events (Hindi disaster news)
+    license: see source
+    source_url: https://github.com/debajyotidasgupta/Multilingual-Event-Extraction
+    hf_jsonl: whr778/indee_hi
+    language: [hi]
+    description: "Hindi disaster-event XML from the public Multilingual-Event-Extraction tree. One document per record. Source event types and argument roles. Coreference links are not included. The repository license is MIT and covers the code; the news text has no license there. Marathi, Tamil, and English are not in that tree."
+  indee_bn:
+    name: InDEE Bengali
+    tasks: events (Bengali disaster news)
+    license: see source
+    source_url: https://github.com/debajyotidasgupta/Multilingual-Event-Extraction
+    hf_jsonl: whr778/indee_bn
+    language: [bn]
+    description: "Bengali disaster-event XML from the public Multilingual-Event-Extraction tree. One document per record. Source event types and argument roles. Coreference links are not included. The repository license is MIT and covers the code; the news text has no license there."
+  naamapadam_as:
+    name: Naamapadam (as)
+    tasks: NER (Assamese, PER/ORG/LOC)
+    license: cc-by-nc-4.0
+    hf_id: ai4bharat/naamapadam
+    source_url: https://huggingface.co/datasets/ai4bharat/naamapadam
+    hf_jsonl: whr778/naamapadam_as
+    language: [as]
+    description: "Assamese split of Naamapadam (Mhaske et al., ACL 2023). Official train/validation/test. Source tags PER, ORG, LOC. The dataset script states CC-BY-NC-4.0. The Hub card licenses the packaging as CC0. Sentences with no entity are omitted."
   phoner_covid19:
     name: PhoNER COVID-19
     provenance: human

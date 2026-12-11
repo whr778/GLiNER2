@@ -2463,6 +2463,9 @@ def prove_camel_splitter(model) -> None:
 
 _VI_PROBE = "thành phố Hồ Chí Minh"
 _VI_PROBE_TOKENS = ["thành phố", "Hồ Chí Minh"]
+_INDIC_PROBE = "मुंबई-पुणे"
+_INDIC_PROBE_TOKENS = ["मुंबई", "-", "पुणे"]
+_DEVANAGARI_CODES = {"hi", "hin", "mr", "mar"}
 
 
 def prove_vietnamese_splitter(model) -> None:
@@ -2486,6 +2489,30 @@ def prove_vietnamese_splitter(model) -> None:
     logging.getLogger(__name__).info(line)
     print(line, flush=True)
     if tokens != _VI_PROBE_TOKENS:
+        raise SystemExit(f"{line} -- refusing to train")
+
+
+def prove_indic_splitter(model) -> None:
+    """Print one line showing an Indic hyphen landed on token edges, or refuse to train.
+
+    Call this only after ``GLiNER2Trainer`` has run ``_setup_logging``. The
+    startup log names ``segmented:hi`` even when indic-nlp-library is missing
+    and ``मुंबई-पुणे`` stays one whitespace word. This calls the live splitter
+    and exits unless that word comes back as ``मुंबई`` + ``-`` + ``पुणे``.
+    A spec that does not name Hindi or Marathi is left alone.
+    """
+    spec = getattr(getattr(model, "config", None), "word_splitter", None)
+    if not isinstance(spec, str) or not spec.startswith("segmented:"):
+        return
+    names = {part.strip().lower() for part in spec.split(":", 1)[1].split(",") if part.strip()}
+    if not names & _DEVANAGARI_CODES:
+        return
+    splitter = model.processor.word_splitter
+    tokens = [tok for tok, _, _ in splitter(_INDIC_PROBE, lower=False)]
+    line = f"[treatment-gate] word_splitter={spec} {_INDIC_PROBE} -> {tokens}"
+    logging.getLogger(__name__).info(line)
+    print(line, flush=True)
+    if tokens != _INDIC_PROBE_TOKENS:
         raise SystemExit(f"{line} -- refusing to train")
 
 
@@ -2733,6 +2760,7 @@ def main(config_path: str) -> None:
         logging.getLogger(__name__).info(gate_msg)
         print(gate_msg, flush=True)
     prove_vietnamese_splitter(trainer.model)
+    prove_indic_splitter(trainer.model)
     if is_main and not streaming:
         # ETA counts records up front; a streaming source has no length.
         from gliner2.training.eta import _count_records as _eta_count
@@ -2781,6 +2809,7 @@ def main(config_path: str) -> None:
         config = phase_config
         trainer = GLiNER2Trainer(model, config, eval_data=eval_data, compute_metrics=compute_metrics_hook)
         prove_vietnamese_splitter(trainer.model)
+        prove_indic_splitter(trainer.model)
         results = trainer.train(train_data=train_data)
 
     # Only rank 0 writes results and runs the blind test; other ranks are done.

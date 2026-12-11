@@ -116,6 +116,13 @@ segment = [
     # Vietnamese syllable joining for word_splitter "segmented:vi".
     # Lazy-imported. Off until the language is named.
     "underthesea>=6.8",
+    # Indic punctuation tokenization for word_splitter "segmented:hi" and the
+    # other Brahmi-script codes. Lazy-imported. Off until the language is named.
+    "indic-nlp-library>=0.92",
+    # Urdu word_tokenizer for word_splitter "segmented:ur". Not listed: urduhack
+    # 1.1.1 depends on tf2crf, and tf2crf depends on tensorflow-addons, which
+    # has no cp312 wheel. The splitter still calls
+    # urduhack.tokenization.word_tokenizer when that import works.
 ]
 local = [
     "torch",
