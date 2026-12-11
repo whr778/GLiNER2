@@ -391,3 +391,40 @@ def test_boundary_per_head_thresholds_trigger_query_threshold_overrides():
     )
     assert len(scalar["entities"]["person"]) == 0
     assert len(per_head["entities"]["person"]) > 0
+
+
+@pytest.mark.parametrize(
+    ("candidate_pool", "candidate_attention_layers"),
+    [("shared", 0), ("shared", 1), ("query", 0)],
+)
+def test_score_explicit_spans_enforces_max_span_width_across_pool_modes(
+    candidate_pool: str, candidate_attention_layers: int
+):
+    from gliner2.models.boundary.constants import MASK_LOGIT
+
+    torch.manual_seed(0)
+    settings = BoundaryHeadSettings(
+        boundary_dim=16,
+        pair_dim=16,
+        candidate_pool=candidate_pool,
+        pool_boundary_top_k=4,
+        pool_size=8,
+        min_pool_per_query=2,
+        candidate_attention_layers=candidate_attention_layers,
+        candidate_attention_heads=4,
+        max_span_width=96,
+        proposal_max_span_width=1,
+        dropout=0.0,
+    )
+    head = BoundaryHead(32, settings, query_dim=32).eval()
+    h_tok = torch.randn(1, 5, 32)
+    mask_tok = torch.ones(1, 5, dtype=torch.bool)
+    q_ent = torch.randn(1, 2, 32)
+    q_mask = torch.ones(1, 2, dtype=torch.bool)
+    indices = torch.tensor([[[[0, 1], [0, 4]], [[0, 1], [0, 4]]]], dtype=torch.long)
+
+    with torch.inference_mode():
+        scores = head.score_explicit_spans(h_tok, mask_tok, q_ent, q_mask, indices)
+
+    assert (scores[..., 0] > MASK_LOGIT).all()
+    assert (scores[..., 1] == MASK_LOGIT).all()
