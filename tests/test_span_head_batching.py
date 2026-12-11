@@ -86,3 +86,63 @@ def test_sync_collapsed_preserves_events_and_per_head_thresholds():
     assert sc_res == cpu_res
     assert len(sc_res["entities"][0]["person"]) > 0
     assert sc_res["attack"] and set(sc_res["attack"][0].keys()) == {"triggers", "arguments"}
+
+
+def test_sync_collapsed_events_zero_count_and_empty_fields_match_cpu():
+    from tests.fixtures.tiny_span_checkpoint import build_tiny_span_model
+
+    model = build_tiny_span_model().eval()
+    last = [m for m in model.count_pred.modules() if isinstance(m, torch.nn.Linear)][-1]
+    with torch.no_grad():
+        last.weight.zero_()
+        last.bias.fill_(-10.0)
+        last.bias[0] = 10.0
+
+    text = "Alice attacked Bob in Austin."
+    for roles in (["trigger", "attacker"], []):
+        schema = {"entities": ["person"], "events": {"attack": roles}}
+        schema_dicts, meta_list = model._build_schema_dicts_and_metadata([schema])
+        batch = model.processor.collate_fn_inference([(text, schema_dicts[0])], architecture="span")
+        with torch.inference_mode():
+            tok_embs, sch_embs = model.processor.extract_embeddings_from_batch(
+                model.encode_tokens(batch), batch.input_ids, batch
+            )
+            raw_l, pred_c = model._compute_direct_span_logits_batched(batch, tok_embs, sch_embs)
+            cpu_res = model._extract_sample(
+                tok_embs[0], sch_embs[0], batch.schema_tokens_list[0], batch.task_types[0],
+                batch.text_tokens[0], batch.original_texts[0], batch.original_schemas[0],
+                batch.start_mappings[0], batch.end_mappings[0], 0.5, meta_list[0], False, True,
+                raw_span_logits=raw_l[0], pred_counts=pred_c[0],
+            )
+            sc_res = model._extract_from_batch_sync_collapsed(
+                batch, sch_embs, raw_l, pred_c, 0.5, meta_list, False, True
+            )[0]
+        assert sc_res == cpu_res
+        if roles:
+            assert sc_res["attack"] == []
+            assert model.format_results(sc_res)["attack"] == []
+
+
+def test_span_marker_packed_mask_invalid_false_matches_unpacked_without_cross_sample_leak():
+    from gliner2.layers import SpanMarkerV0
+
+    torch.manual_seed(0)
+    marker = SpanMarkerV0(hidden_size=16, max_width=4).eval()
+    h0 = torch.randn(3, 16)
+    h_empty = torch.empty(0, 16)
+    h1_a = torch.randn(4, 16)
+    h1_b = torch.randn(4, 16) * 100.0
+    q0 = torch.randn(2, 16)
+    q_empty = torch.randn(1, 16)
+    q1 = torch.randn(1, 16)
+
+    with torch.inference_mode():
+        ref0 = marker.score_queries(h0.unsqueeze(0), q0.unsqueeze(0), mask_invalid=False).squeeze(0)
+        ref1 = marker.score_queries(h1_a.unsqueeze(0), q1.unsqueeze(0), mask_invalid=False).squeeze(0)
+        pk_a = marker.score_queries_packed([h0, h_empty, h1_a], [q0, q_empty, q1], mask_invalid=False)
+        pk_b = marker.score_queries_packed([h0, h_empty, h1_b], [q0, q_empty, q1], mask_invalid=False)
+
+    assert torch.allclose(pk_a[0], ref0, atol=1e-6)
+    assert torch.allclose(pk_a[2], ref1, atol=1e-6)
+    assert torch.equal(pk_a[0], pk_b[0])
+    assert pk_a[1].shape == (1, 0, 4)

@@ -583,6 +583,15 @@ class SpanMarkerV0(nn.Module):
 
         end_padded = F.pad(end_hidden, (0, 0, 0, W - 1))  # [T + W - 1, 4H]
         end_windows = end_padded.unfold(0, W, 1).permute(0, 2, 1)  # [T, W, 4H]
+        if not mask_invalid and len(text_lengths) > 1:
+            lengths_t = torch.tensor(text_lengths, device=device, dtype=torch.long)
+            sample_ends = torch.repeat_interleave(lengths_t.cumsum(0), lengths_t)
+            win_ends = torch.arange(T, device=device).unsqueeze(1) + torch.arange(
+                W, device=device
+            ).unsqueeze(0)
+            end_windows = end_windows.masked_fill(
+                (win_ends >= sample_ends.unsqueeze(1)).unsqueeze(-1), 0.0
+            )
         hidden = start_hidden.unsqueeze(1) + end_windows
         if first_linear.bias is not None:
             hidden = hidden + first_linear.bias

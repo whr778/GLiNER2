@@ -437,6 +437,7 @@ def joint_decode(
     extra_edges: Sequence["ScoredRelationEdge"] = (),
     extra_nodes: Sequence[NodeCandidate] = (),
     decision_threshold: float = 0.5,
+    relation_thresholds: Optional[Mapping[str, Optional[float]]] = None,
 ):
     """End-to-end boundary joint decode: candidates + relation pairs → mentions + edges →
     typed-constraint beam → the selected node/edge solution. Composes the two boundary
@@ -448,7 +449,11 @@ def joint_decode(
     css = boundary_candidates_to_scores(
         candidates, query_types, text, sample_index, pair_temperature=pair_temperature)
     edges = boundary_relation_pairs_to_edges(
-        pairs, relation_logits, relation_temperature=relation_temperature)
+        pairs,
+        relation_logits,
+        relation_temperature=relation_temperature,
+        relation_thresholds=relation_thresholds,
+    )
     # Record role edges (sec 3b) go in pre-scored: their utilities are ABSENT-relative
     # and must not be re-centered on the caller's threshold.
     problem = candidate_score_set_to_problem(
@@ -477,6 +482,7 @@ def boundary_relation_pairs_to_edges(
     logits: Sequence[float],
     *,
     relation_temperature: float = 1.0,
+    relation_thresholds: Optional[Mapping[str, Optional[float]]] = None,
 ) -> List["ScoredRelationEdge"]:
     """Map a boundary ``RelationPairBatch`` + per-pair relation logits to scored edges.
 
@@ -486,15 +492,18 @@ def boundary_relation_pairs_to_edges(
     ``head_keys`` / ``tail_keys`` are populated on the decode-time (compact) pair batch.
     """
     edges: List[ScoredRelationEdge] = []
+    thresholds = dict(relation_thresholds or {})
     for i in range(len(pairs)):
         logit = float(logits[i]) / relation_temperature
+        rel_type = pairs.relation_types[i]
         edges.append(
             ScoredRelationEdge(
-                relation_type=pairs.relation_types[i],
+                relation_type=rel_type,
                 head=tuple(pairs.head_keys[i]),
                 tail=tuple(pairs.tail_keys[i]),
                 logit=logit,
                 probability=sigmoid(logit),
+                threshold=thresholds.get(rel_type),
             )
         )
     return edges

@@ -1020,13 +1020,13 @@ class ExtractorRuntimeMixin:
             task_type = record["task_type"]
             if record.get("empty_fields"):
                 results[sample_index][schema_name] = (
-                    [] if schema_name == "entities" else {}
+                    [] if (schema_name == "entities" or task_type == "events") else {}
                 )
                 continue
 
             predicted_count = record["predicted_count"]
             if predicted_count <= 0 or not record["has_logits"]:
-                if schema_name == "entities" or task_type == "relations":
+                if schema_name == "entities" or task_type in ("relations", "events"):
                     results[sample_index][schema_name] = []
                 else:
                     results[sample_index][schema_name] = {}

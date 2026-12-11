@@ -471,7 +471,7 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
                 sample.update(self._decode_joint(
                     batch, i, core, candidates, threshold, offset, start_map, end_map,
                     text, text_len, include_confidence, decode_spans,
-                    layout, specs,
+                    layout, specs, metadata_list[i],
                 ))
                 # EVENT groups are the exception, and `event_owners` was always computed for
                 # exactly this decision -- it just was not consulted here. Measured on
@@ -935,6 +935,7 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
         include_spans: bool,
         layout: QueryLayout,
         specs: List[Dict[str, Any]],
+        metadata: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Decode one sample with the joint_ie typed-constraint beam.
 
@@ -989,6 +990,25 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
             )
             for entry in core["rel_specs"][sample_index]
         ]
+        metadata = metadata or {}
+        relation_metadata = metadata.get("relation_metadata", {})
+        relation_aliases = {
+            f"{name}: {description}": name
+            for name, description in metadata.get("relation_descriptions", {}).items()
+            if description
+        }
+        rel_default_thr = (metadata.get("_per_head_thresholds") or {}).get(
+            "relation", threshold
+        )
+        relation_thresholds: Dict[str, Optional[float]] = {}
+        for entry in core["rel_specs"][sample_index]:
+            raw_type = entry["spec"].relation_type
+            canonical = relation_aliases.get(raw_type, raw_type)
+            override = relation_metadata.get(canonical, {}).get("threshold")
+            relation_thresholds[raw_type] = (
+                override if override is not None else rel_default_thr
+            )
+
         constraints.extend(self._typed_role_constraints())
         solution = joint_decode(
             candidates,
@@ -1008,7 +1028,8 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
             # admission followed `threshold` but every utility stayed centered on 0.5,
             # so recall was pinned (measured: 0.1498 at 0.5 -> 0.1591 at 0.1, while the
             # greedy arm moved 0.0461 -> 0.4134 over the same range).
-            decision_threshold=threshold,
+            decision_threshold=rel_default_thr,
+            relation_thresholds=relation_thresholds,
         )
         _note_typed_role_refusals()
 
@@ -1063,7 +1084,8 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
             head, tail = chars.get(edge.head), chars.get(edge.tail)
             if head is None or tail is None:
                 continue
-            sample.setdefault(edge.relation_type, []).append(
+            relation_type = relation_aliases.get(edge.relation_type, edge.relation_type)
+            sample.setdefault(relation_type, []).append(
                 _relation_value(
                     head, tail, edge.head_probability,
                     include_confidence, include_spans,
@@ -2449,6 +2471,7 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
                 "relation_descriptions",
                 {},
             ).items()
+            if description
         }
         # One host copy for all fields: element-wise reads of device tensors sync per pair.
         scores, head_start, head_end, tail_start, tail_end, head_prob, tail_prob = (
