@@ -138,6 +138,23 @@ labels:
     rollup: false
     separator: .
     map:
+      AMWAL_GPE: Amwal_GPE
+      AMWAL_Events: Financial_Events
+      PRODUCT_OR_SERVICE: Product_Or_Service
+      COUNTRY: Country
+      NATIONALITY: Nationality
+      CURRENCY: Currency
+      QUNATITY_OR_UNIT: Quantity_Or_Unit
+      CORP: Corporation
+      GOVERNMENT_ENTITY: Government_Entity
+      ROLE: Role
+      FINANCIAL_INSTRUMENT: Financial_Instrument
+      BANK: Bank
+      OFFICIAL: Official
+      STOCK_EXCHANGE: Stock_Exchange
+      FinMarket: Financial_Market
+      MEDIA: Media
+      CITY: City
       person: Person
       location: Location
       LOC: Location
@@ -7344,6 +7361,83 @@ labels:
     rollup: false
     separator: .
     map:
+      card arrival: Card_Arrival
+      card linking: Card_Linking
+      exchange rate: Exchange_Rate
+      card payment wrong exchange rate: Card_Payment_Wrong_Exchange_Rate
+      extra charge on statement: Extra_Charge_On_Statement
+      pending cash withdrawal: Pending_Cash_Withdrawal
+      fiat currency support: Fiat_Currency_Support
+      card delivery estimate: Card_Delivery_Estimate
+      automatic top up: Automatic_Top_Up
+      card not working: Card_Not_Working
+      exchange via app: Exchange_Via_App
+      lost or stolen card: Lost_Or_Stolen_Card
+      age limit: Age_Limit
+      pin blocked: Pin_Blocked
+      contactless not working: Contactless_Not_Working
+      top up by bank transfer charge: Top_Up_By_Bank_Transfer_Charge
+      pending top up: Pending_Top_Up
+      cancel transfer: Cancel_Transfer
+      top up limits: Top_Up_Limits
+      wrong amount of cash received: Wrong_Amount_Of_Cash_Received
+      card payment fee charged: Card_Payment_Fee_Charged
+      transfer not received by recipient: Transfer_Not_Received_By_Recipient
+      supported cards and currencies: Supported_Cards_And_Currencies
+      getting virtual card: Getting_Virtual_Card
+      card acceptance: Card_Acceptance
+      top up reverted: Top_Up_Reverted
+      balance not updated after cheque or cash deposit: Balance_Not_Updated_After_Cheque_Or_Cash_Deposit
+      card payment not recognised: Card_Payment_Not_Recognised
+      edit personal details: Edit_Personal_Details
+      why verify identity: Why_Verify_Identity
+      unable to verify identity: Unable_To_Verify_Identity
+      get physical card: Get_Physical_Card
+      visa or mastercard: Visa_Or_Mastercard
+      topping up by card: Topping_Up_By_Card
+      disposable card limits: Disposable_Card_Limits
+      compromised card: Compromised_Card
+      atm support: Atm_Support
+      direct debit payment not recognised: Direct_Debit_Payment_Not_Recognised
+      passcode forgotten: Passcode_Forgotten
+      declined cash withdrawal: Declined_Cash_Withdrawal
+      pending card payment: Pending_Card_Payment
+      lost or stolen phone: Lost_Or_Stolen_Phone
+      request refund: Request_Refund
+      declined transfer: Declined_Transfer
+      Refund not showing up: Refund_Not_Showing_Up
+      declined card payment: Declined_Card_Payment
+      pending transfer: Pending_Transfer
+      terminate account: Terminate_Account
+      card swallowed: Card_Swallowed
+      transaction charged twice: Transaction_Charged_Twice
+      verify source of funds: Verify_Source_Of_Funds
+      transfer timing: Transfer_Timing
+      reverted card payment?: Reverted_Card_Payment
+      change pin: Change_Pin
+      beneficiary not allowed: Beneficiary_Not_Allowed
+      transfer fee charged: Transfer_Fee_Charged
+      receiving money: Receiving_Money
+      failed transfer: Failed_Transfer
+      transfer into account: Transfer_Into_Account
+      verify top up: Verify_Top_Up
+      getting spare card: Getting_Spare_Card
+      top up by cash or cheque: Top_Up_By_Cash_Or_Cheque
+      order physical card: Order_Physical_Card
+      virtual card not working: Virtual_Card_Not_Working
+      wrong exchange rate for cash withdrawal: Wrong_Exchange_Rate_For_Cash_Withdrawal
+      get disposable virtual card: Get_Disposable_Virtual_Card
+      top up failed: Top_Up_Failed
+      balance not updated after bank transfer: Balance_Not_Updated_After_Bank_Transfer
+      cash withdrawal not recognised: Cash_Withdrawal_Not_Recognised
+      exchange charge: Exchange_Charge
+      top up by card charge: Top_Up_By_Card_Charge
+      activate my card: Activate_My_Card
+      cash withdrawal charge: Cash_Withdrawal_Charge
+      card about to expire: Card_About_To_Expire
+      apple pay or google pay: Apple_Pay_Or_Google_Pay
+      verify my identity: Verify_My_Identity
+      country support: Country_Support
       none: None
       Sports Competition: Sports_Competition
       Government Policy Changes: Government_Policy_Changes

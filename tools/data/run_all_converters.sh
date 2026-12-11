@@ -139,6 +139,20 @@ run_step runne            uv run python tools/data/convert_runne.py --out data/r
 run_step factrueval       uv run python tools/data/convert_factrueval.py --out data/factrueval.jsonl
 run_step collection3      uv run python tools/data/convert_collection3.py --out data/collection3.jsonl
 
+# Arabic financial NLP discussed in El-Haj, arXiv:2610.25854.
+# AMWAL has no LICENSE file; the articles are publisher text. Private mirror
+# whr778/amwal. Needs spaCy to read the DocBins.
+# ArBanking77 and AraFinNLP 2024 are one GitHub release (CC-BY-SA-4.0).
+# AraFinNLP train is the ArBanking77 train minus two queries that also appear
+# in a dialect test file. Do not train both train splits in one mix.
+# BORSAH (Alshahrani et al. 2018) and FinAraSum (Zmandar et al. 2023) are
+# cited in that chapter and have no public download. They are not converted.
+run_step amwal            uv run --with spacy python tools/data/convert_amwal.py --out data/amwal.jsonl
+run_step arbanking77      uv run python tools/data/convert_arbanking77.py \
+                             --corpus arbanking77 --out data/arbanking77.jsonl
+run_step arafinnlp2024    uv run python tools/data/convert_arbanking77.py \
+                             --corpus arafinnlp2024 --out data/arafinnlp2024.jsonl
+
 # Ukrainian NER-UK 2.0. CC-BY-NC-SA-4.0. DEV is written as train and TEST as
 # test; there is no val. Private restore mirror: whr778/ner_uk.
 # AIDA Ukrainian (LDC2024T02) is LDC and is not downloaded.

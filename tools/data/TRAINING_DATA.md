@@ -78,6 +78,9 @@ Push with [`push_corpus_hf.py`](push_corpus_hf.py) for split files and
 
 | local | splits | private Hub mirror | fetched by trainer? | census |
 |---|---|---|---|---|
+| `data/amwal.*.jsonl` | test/train | [`whr778/amwal`](https://huggingface.co/datasets/whr778/amwal) | registry `hf_jsonl` | [census](docs/amwal.md) |
+| `data/arbanking77.*.jsonl` | test/train/val | [`whr778/arbanking77`](https://huggingface.co/datasets/whr778/arbanking77) | registry `hf_jsonl` | [census](docs/arbanking77.md) |
+| `data/arafinnlp2024.*.jsonl` | test/train/val | [`whr778/arafinnlp2024`](https://huggingface.co/datasets/whr778/arafinnlp2024) | registry `hf_jsonl` | [census](docs/arafinnlp2024.md) |
 | `data/anatem.*.jsonl` | test/train/val | [`whr778/gliner2-corpora-archive`](https://huggingface.co/datasets/whr778/gliner2-corpora-archive) | archive only | [census](docs/anatem.md) |
 | `data/bc2gm.*.jsonl` | test/train/val | [`whr778/bc2gm`](https://huggingface.co/datasets/whr778/bc2gm) | registry `hf_jsonl` | [census](docs/bc2gm.md) |
 | `data/bc4chemd.*.jsonl` | test/train/val | [`whr778/bc4chemd`](https://huggingface.co/datasets/whr778/bc4chemd) | registry `hf_jsonl` | [census](docs/bc4chemd.md) |
@@ -227,6 +230,9 @@ One language per record, from the census (`lumi`, ISO 639-2), the same detector 
 | dataset | records | share |
 |---|--:|--:|
 | [wojood_hadath](docs/wojood_hadath.md) | 1,766 | 100.00% |
+| [amwal](docs/amwal.md) | 26,094 | 99.98% |
+| [arafinnlp2024](docs/arafinnlp2024.md) | 38,754 | 99.24% |
+| [arbanking77](docs/arbanking77.md) | 31,146 | 99.18% |
 
 ### deu — German
 
@@ -791,6 +797,11 @@ professorbob_re's `no relation` (37% of its gold), dropped in `labels/unified-fu
 | **Ukrainian (added 2026-12-09; not in the total above)** | | | | | | | |
 | NER-UK 2.0 | NER (uk, 13 types, nested) | 389 | — | 169 | cc-by-nc-sa-4.0 | [GitHub](https://github.com/lang-uk/ner-uk) | [census](docs/ner_uk.md) |
 | Rows added 2026-12-09 (the one above, not in the total) | | 389 | — | 169 | | | |
+| **Arabic financial (added 2026-12-11; not in the total above)** | | | | | | | |
+| AMWAL | NER (ar, 21 types) | 19,896 | — | 6,202 | see source | [GitHub](https://github.com/Muhsabrys/AMWAL) | [census](docs/amwal.md) |
+| ArBanking77 | Classification (ar, 77 banking intents) | 21,559 | 2,464 | 7,381 | cc-by-sa-4.0 | [GitHub](https://github.com/SinaLab/ArBanking77) | [census](docs/arbanking77.md) |
+| AraFinNLP 2024 | Classification (ar, 77 intents, five varieties) | 21,557 | 2,464 | 15,030 | cc-by-sa-4.0 | [GitHub](https://github.com/SinaLab/ArBanking77) | [census](docs/arafinnlp2024.md) |
+| Rows added 2026-12-11 (the three above, not in the total) | | 63,012 | 4,928 | 28,613 | | | |
 
 † Val column includes the `dev` split for WikiEvents and RAMS. MAVEN ships only a
 labelled train split (dev/test labels are held out for the leaderboard).
@@ -1073,6 +1084,56 @@ counts: PERS 6,230, ORG 5,213, LOC 2,997, DATE 2,046, JOB 1,982, MON 943, ART
 635, PERIOD 596, MISC 514, QUANT 382, PCT 263, DOC 142, TIME 40. Private
 mirror [`whr778/ner_uk`](https://huggingface.co/datasets/whr778/ner_uk).
 Training config `tools/train/config/ukrainian/ukrainian-eb23a.yaml`.
+
+### Arabic financial — AMWAL, ArBanking77, AraFinNLP 2024
+
+Added 2026-12-11. These rows are **not** in the frozen generated total
+(1,933,577 / 249,880 / 276,572). The registry language is `ar`. The
+detector calls 26,094 AMWAL records, 31,146 ArBanking77 records, and 38,754
+AraFinNLP records `ara` (99.98%, 99.18%, 99.24%). Everything else is under 5%
+and stays in the census. Record counts are lines in
+the written JSONL. Mention counts below are mention counts, not F1. El-Haj,
+[arXiv:2610.25854](https://arxiv.org/abs/2610.25854), discusses these resources
+and does not release them. BORSAH (Alshahrani et al., FNP 2018) and FinAraSum
+(Zmandar, El-Haj, and Rayson, LDK 2023) are in that chapter and have no public
+download, so they were not converted.
+
+**AMWAL** ([GitHub](https://github.com/Muhsabrys/AMWAL); Abdo, Hatekar, and
+Cavar, [FinNLP 2025](https://aclanthology.org/2025.finnlp-1.20/)). Arabic
+financial-news NER. The repository has no LICENSE file. The articles are from
+Almal, Al-Sharq, and Aljazeera, so the mirror stays private. The published
+DocBins are 19,982 train docs and 6,224 test docs. The paper's 20,984 / 5,247
+file split is not what those files contain. Empty docs (75 train, 21 test)
+are dropped. 11 duplicate train texts and 1 duplicate test text are dropped.
+Written records: 19,896 train, 6,202 test. No val. Entity mentions: 611,198 /
+395,792. Every stored span is a slice of that record's input. The spaCy label
+`GPE` is stored as `AMWAL_GPE` (19,799 mentions). Its spans include الأزمة
+المالية and الحزب الوطني, not geopolitical entities, and `GPE` is already the
+OntoNotes type. `Events` is stored as `AMWAL_Events` (176,796 mentions). Its
+spans are words such as تمويل and استيراد, not the named events already called
+`Events`. `Metrics` is kept (revenue, profit), the same kind of mention as the
+existing `metrics` label. Private mirror
+[`whr778/amwal`](https://huggingface.co/datasets/whr778/amwal).
+
+**ArBanking77** ([GitHub](https://github.com/SinaLab/ArBanking77); Jarrar et
+al., [ArabicNLP 2023](https://aclanthology.org/2023.arabicnlp-1.22/)).
+CC-BY-SA-4.0. MSA and Palestinian banking queries. Arabic intent names are
+stored as the 77 English names from `Banking77_intents.csv`. Official splits:
+21,559 train, 2,464 val, 7,381 test (3,574 MSA and 3,807 Palestinian). No
+cross-split overlap. Private mirror
+[`whr778/arbanking77`](https://huggingface.co/datasets/whr778/arbanking77).
+
+**AraFinNLP 2024** (Malaysha et al.,
+[ArabicNLP 2024](https://aclanthology.org/2024.arabicnlp-1.34/)). The same
+GitHub release, plus the Moroccan, Saudi, and Tunisian test files. CC-BY-SA-4.0.
+Written records: 21,557 train, 2,464 val, 15,030 test. The val split is the
+ArBanking77 val split. The test split contains every ArBanking77 test query.
+Two train queries also appear in a dialect test file and are dropped from this
+train only; they remain in `arbanking77` train. Five texts carry two intents
+and are dropped. 493 duplicate test texts are dropped. Do not train
+`arbanking77` and `arafinnlp2024` together: the trains differ by those two
+queries, and the ArBanking77 test is inside the AraFinNLP test. Private mirror
+[`whr778/arafinnlp2024`](https://huggingface.co/datasets/whr778/arafinnlp2024).
 
 AIDA Scenario 1 practice (LDC2024T02, source LDC2023T11) includes Ukrainian
 documents with mentions and argument slots. It is LDC-licensed and was not

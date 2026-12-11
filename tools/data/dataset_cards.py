@@ -163,8 +163,16 @@ def card_body(repo: str, data, registry_datasets, top: int = 0) -> str:
             bits.append(f"License: {entry['license']}.")
         if entry.get("hf_id"):
             bits.append(f"Upstream: `{entry['hf_id']}`.")
+        if entry.get("source_url"):
+            bits.append(f"Source: {entry['source_url']}.")
         if bits:
             lines.append(" ".join(bits))
+            lines.append("")
+        papers = entry.get("papers") or []
+        if isinstance(papers, str):
+            papers = [papers]
+        if papers:
+            lines.append("Papers: " + " ".join(papers))
             lines.append("")
         lines.append(labels_section(data[dataset], top))
         lines.append("")

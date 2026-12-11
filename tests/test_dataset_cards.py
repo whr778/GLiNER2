@@ -35,8 +35,11 @@ def test_labels_cover_each_category(tmp_path):
     assert "### Event roles" in text and "Contact.Meet / Participant" in text
     assert "### Classifications" in text and "topic / news" in text
     assert "### Structures" in text and "Company / name" in text
-    card = C.card_body("whr778/sample", data, {})
+    card = C.card_body("whr778/sample", data, {
+        "sample": {"papers": ["El-Haj, arXiv:2610.25854."], "source_url": "https://example.test/src"},
+    })
     assert "sample" in card and "records" in card and "| 1 |" in card
+    assert "arXiv:2610.25854" in card and "https://example.test/src" in card
 
 
 def test_slice_and_unsplit_copies_are_not_a_second_corpus(tmp_path):
