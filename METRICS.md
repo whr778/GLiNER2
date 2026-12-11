@@ -1,9 +1,12 @@
 # Evaluation Metrics
 
-How GLiNER2 scores a model during training and on a blind test set. All of this
-lives in [`gliner2/training/metrics.py`](gliner2/training/metrics.py); the
-trainer calls it once per evaluation pass and merges the returned dict into its
-own metrics.
+How GLiNER2 scores a model during training and on a blind test set. The scorer
+is [`gliner2/training/eval_metrics.py`](gliner2/training/eval_metrics.py),
+re-exported from [`gliner2/training/metrics.py`](gliner2/training/metrics.py).
+`metrics.py` itself defines the boundary-training recalls (proposal oracle,
+start and end), a different measurement. The trainer calls
+`compute_metrics` once per evaluation pass and merges the returned dict into
+its own metrics.
 
 The one exception is the last section: **TVD** compares two CORPORA rather than a
 prediction against its gold, so it has no gold and no place in the trainer. It lives in
@@ -48,27 +51,39 @@ no span component, it pins precision at exactly 1.0000**, and therefore
 
     F1 = 2R / (1 + R)
 
-exactly — verified against every `event_type` reading on file, two models x (five validation
-thresholds + one blind test): **12 of 12 match to 1e-4**. Every `event_type` F1 this project
-has published is a reparameterisation of recall and carries no independent information.
+exactly — verified against every gold-menu `event_type` reading on file, two models x (five
+validation thresholds + one blind test): **12 of 12 match to 1e-4**. Every gold-menu
+`event_type` F1 this project has published is a reparameterisation of recall and carries no
+independent information. A model-schema `event_type` F1 is a different number: its precision
+is measured.
 
 Measured against a real 8-type menu instead, the same model scores precision **0.5521**, not
 1.0000, and invents a type in 142 of 317 predictions.
 
+Three published menus. Quote the one that produced the number.
+
+| menu | what each record is offered | where the numbers live |
+|---|---|---|
+| **gold** (default) | `_schema_from_gold`: the labels in that document's own gold | the plain `eval_*` keys |
+| **model schema** | the checkpoint's shipped `default_schema` on every record, including records whose gold schema is empty | a nested `model_schema` object (`schema_counts`, `threshold`, `per_head_thresholds`, and the same `eval_*` keys inside it) |
+| **full menu** | the gold schema plus a capped sample of absent labels | `eval_fullmenu_*`, never merged into the plain keys |
+
+`score_model_schema` builds the model-schema menu with `prepare_model_schema`: `open_vocab` is removed, each structure is given `mode` and `anchor` when those are omitted, and the checkpoint's `label_map` / `label_style` are applied. The gold answers are left intact. A label the shipped schema does not ask for stays in the gold and counts as a miss. An application menu (`build_menus`, mode `app:<name>`) is the path that drops unasked gold (`project_gold`), and it scores only corpora the menu is exhaustive for. `eval.model_schema: auto` runs the model-schema pass when the shipped schema has no `open_vocab` marker and its label count is from 1 to 128; `true` runs it whenever a schema exists; `false` skips it.
+
+Under the model schema, `event_type` precision is a measurement: the menu contains types the document does not. Under the gold menu it is still pinned at 1.0000, and that F1 is still recall.
+
+The full-menu pass (`tools/train/eval.py --full-menu`, `_widen_with_absent`) samples at most `menu_negatives` absent labels per record (default 20) from a seed derived from the record index, so two checkpoints see the same menu on the same document. It widens **entities, events, and relations only**, and only a dimension the gold schema already contains. Classification and structure rows under `eval_fullmenu_*` are the gold-menu numbers. An `open_vocab` checkpoint has no concrete entity list, so `eval_fullmenu_entity_*` stays the gold-menu figure under a full-menu key name.
+
+Gold-menu and model-schema thresholds are calibrated separately. A published comparison uses each menu's own picks.
+
 **Rules:**
 
-- Report `event_type` as **recall**, not F1, wherever a gold-derived menu is in play.
+- Report gold-menu `event_type` as **recall**. Report model-schema `event_type` as precision, recall, and F1.
 - State the menu beside any precision figure from a schema-driven task.
-- `eval_fullmenu_*` keys are scored against the model's own `default_schema`
-  (`tools/train/eval.py --full-menu`). They are **never** merged into the plain `eval_*` keys:
-  every published number is a gold-menu number, and silently changing what a key means would
-  invalidate every comparison against it.
-- The full menu is **capped and sampled per record** (`max_absent`, default 20) from a seed
-  derived from the record index — the taxonomy can be 858 labels, which would explode the
-  query axis. The per-record seed keeps two checkpoints comparable on the same documents.
+- Keep `eval_fullmenu_*` and `model_schema` out of the plain `eval_*` keys. Every historical published number is a gold-menu number.
 
 Source: [`EVENT_ARGUMENT_DIAGNOSIS.md`](tools/events_working_papers/EVENT_ARGUMENT_DIAGNOSIS.md)
-§4h, §4i.
+§4h, §4i; model schema in `score_model_schema`.
 
 ## Quick start
 
@@ -81,12 +96,13 @@ trainer = GLiNER2Trainer(
 )
 ```
 
-Three entry points:
+Four entry points:
 
 | Function | Use |
 |---|---|
 | `make_compute_metrics(batch_size, threshold)` | Returns a `(model, eval_dataset) -> dict` hook for the trainer. |
-| `compute_metrics(model, eval_dataset, batch_size, threshold)` | Score a dataset directly; returns a flat `{metric_name: value}` dict. |
+| `compute_metrics(model, eval_dataset, batch_size, threshold)` | Score a dataset directly; returns a flat `{metric_name: value}` dict. `menus[i]` replaces the gold schema for record `i`. `per_head_thresholds` decodes each head at its own threshold. |
+| `score_model_schema(model, eval_dataset, ...)` | Offer `model.config.default_schema` on every record. Same key scheme, plus `schema_counts`. The training writer stores this dict under `model_schema`. |
 | `evaluate_checkpoint(checkpoint_dir, test_data, ...)` | Load a saved checkpoint and score a test set — the blind final-test pass, typically against `out/<run>/best`. |
 
 `eval_dataset[i]` must yield `(text, gold_output_dict)`. The trainer's
@@ -94,14 +110,14 @@ Three entry points:
 
 ### How a record is scored
 
-For each gold record, `compute_metrics`:
+For each record whose offered menu is non-empty, `compute_metrics`:
 
-1. **Reconstructs a schema** from the gold (`_schema_from_gold`) — the set of
-   entity labels, relation names, classification tasks+labels, and event
-   types+roles present. This schema is handed to the model, so evaluation is
-   **closed-set against the gold's structure**: the model is told *which* labels
-   and types to look for and is scored on whether it finds the right *surfaces*,
-   not on discovering the label set from scratch.
+1. **Builds the menu.** The default is `_schema_from_gold`: the entity labels,
+   relation names, classification tasks and labels, event types and roles, and
+   structure fields present in that record. `menus[i]`, when passed, is offered
+   instead, which is how `--model-schema` scores every record against the
+   shipped schema. The model is told which labels to look for and is scored on
+   the surfaces it returns for them.
 2. Runs `model.batch_extract(texts, schemas, ...)` to get predictions.
 3. Tallies per-label true positives / false positives / false negatives for
    every category, in both a **strict** and a **relaxed** regime.
@@ -114,13 +130,14 @@ A category absent from the eval set is silently omitted from the output.
 
 ## What gets scored
 
-Seven categories, each derived from a gold field and a prediction block:
+Eight categories, each derived from a gold field and a prediction block:
 
 | Category | Scores | Gold field | Prediction block | Per-label key |
 |---|---|---|---|---|
 | `entity` | entity spans | `output.entities` `{label: [surface]}` | `entities` | label |
 | `relation` | relation triples | `output.relations` `[{name: {head, tail}}]` | `relation_extraction` | relation name |
 | `classification` | task labels | `output.classifications` `[{task, labels, true_label}]` | `<task>` key | task |
+| `structure` | filled fields | `output.json_structures` `[{name: {field: value}}]` | top-level key = structure name | `name.field` |
 | `event_type` | event-type presence | `output.events[].event_type` | `event_extraction` keys | event type |
 | `event_trigger` | trigger spans | `output.events[]` `{event_type, triggers}` | `event_extraction` | event type |
 | `event_argument` | argument spans | `output.events[].arguments` `[{role, entity}]` | `event_extraction` | role |
@@ -281,8 +298,19 @@ f1        = 2 * precision * recall / (precision + recall)
 - **Classification** — strict `(task, label)`; relaxed = task exact + label
   overlap. Multi-label gold/preds are unrolled and each `(task, label)` scored
   individually. Aggregated per task.
-- **Event type** — `(event_type,)` presence. There is no surface to relax, so
-  **strict == relaxed**.
+- **Structure** — strict `(name, field, value)` per filled field; relaxed =
+  `(name, field)` exact + the value overlaps. Field-level, because instances
+  carry no identity: aligning a predicted instance to a gold instance would
+  need a matching heuristic that itself decides the score. Aggregated per
+  `name.field`. Two instances that fill a field with the same value collapse
+  to one triple. Predictions may be a string, `{"text": ...}`, or a list of
+  either (the joint decode emits a list). A classification answer shaped
+  `{"label", "confidence"}` is skipped, so it is not scored as a structure.
+- **Event type** — `(event_type,)` presence among events that have a trigger
+  surface. A triggerless event does not enter this set, and it does not enter
+  strict `event_argument` (`trigger_key` is required). There is no surface to
+  relax, so **strict == relaxed**. OneIE's external keys still count a
+  triggerless argument and report that count separately.
 - **Event trigger** — strict `(event_type, trigger)`; relaxed = event_type exact
   + trigger surface overlap (consistent with entity/relation relaxed). A
   mention's `triggers` list is flattened, so a two-trigger mention contributes
@@ -687,7 +715,7 @@ merge is read on: merging two mentions of one event into one instance changes `e
 and leaves `event_argument` relaxed alone ([COREFERENT_LINK_SPEC](tools/events_working_papers/COREFERENT_LINK_SPEC.md) s5).
 Keys follow the scheme above (`eval_event_cluster_strict_micro_f1`, ...).
 
-**Argument-coref fillers (recall only; not a head).** Training adds a cluster's other mentions as occurrence-alternative spans of the parent role filler (`expand_argument_coreferents`, controllable via `TrainingConfig.expand_argument_coref`). Eval does not expand gold arguments, so `event_argument` strict F1 scores the annotated arguments (both bare strings and `{text, start, end}` offset dicts are unwrapped to surface text across `_gold_event_trigger_set`, `_gold_event_argument_set`, and `_gold_oneie_sets`) and an emitted pronoun is a false positive there. When the eval item carries `_coref_clusters`, the scorer counts the mentions that expansion would have added and how many the decode emitted as that event type and role. The surface must match exactly. The trigger is not required.
+**Argument-coref fillers (recall only; not a head).** Training can add a cluster's other mentions as extra spans of the parent role (`expand_argument_coreferents`, `TrainingConfig.expand_argument_coref`). Eval reads the item with that expansion forced off (`_eval_item`), so `event_argument` strict F1 scores the annotated arguments. Bare strings and `{text, start, end}` offset dicts are unwrapped to surface text in `_gold_event_trigger_set`, `_gold_event_argument_set`, and `_gold_oneie_sets`. An emitted pronoun is a false positive on that F1. `_predict` reads `_coref_clusters` (attached by `coref.attach` from the record's `coref_clusters`) and stores `_argument_coref_opportunities` from `added_argument_mentions`: `(event_type, role, surface)` for the mentions expansion would have appended, excluding the annotated filler. The scorer counts how many of those the decode emitted under that event type and role. The surface must match exactly. The trigger is not part of the key.
 
 ```
 eval_argument_coref_opportunities   # integer
@@ -695,7 +723,42 @@ eval_argument_coref_emitted         # integer
 eval_argument_coref_recall          # emitted / opportunities
 ```
 
-The three keys are omitted when there are no opportunities. They are absent from `primitive_heads`, so a hit cannot move `head_min`. This is a recall of extra fillers, not an F1, and not comparable to `event_argument` strict. On CMNEE val, 1,493 records carry events and clusters and expansion adds 5,650 mentions across 1,174 of them. Sonnet 5.5's val event records carry no clusters; those sit on the `train_only` coref file and never enter this count.
+The three keys are omitted when there are no opportunities. They are absent from `primitive_heads`, so a hit cannot move `head_min`. This is a recall of extra fillers, and it is not comparable to `event_argument` strict F1. On CMNEE val, 1,493 records carry events and clusters and expansion adds 5,650 mentions across 1,174 of them. Sonnet 5.5's val event records carry no clusters; those sit on the `train_only` coref file and never enter this count.
+
+**Argument mention clusters (exact-set strict micro-F1 and B³ F1; not a head).**
+`score_predictions` also calls `score_argument_cluster_identity`. Arguments are paired
+inside an event of the same type and role. Span-bearing events match on
+`(event type, role, trigger spans)` in order, so two events that share a trigger
+word stay apart. Events with only trigger strings match that string within the
+role, in encounter order. A triggerless event's arguments are
+ungraded (`eval_argument_mention_cluster_ungraded`). An argument whose span, or
+whose surface when it has no span, sits in exactly one gold cluster is graded on
+that cluster's mention-span set. Any other ownership is ungraded. The strict
+micro-F1 counts a true positive only when the predicted set equals the gold set;
+a partial overlap is a false positive and a false negative. B³ precision, recall,
+and F1 give that overlap partial credit (`|intersection| / |predicted set|` and
+`|intersection| / |gold set|`, averaged over every gold and predicted item,
+unmatched items contributing 0). A document with no gold clusters is ignored. A
+prediction with no `coref_clusters` key is skipped (clustering did not run) and
+counted in `eval_argument_mention_cluster_skipped_documents`. `coref_clusters: []`
+is graded as zero predicted clusters. The F1 keys are omitted when no document
+was graded or no argument cluster was paired.
+`eval_argument_mention_cluster_canonical_accuracy` is, among pronoun arguments,
+the fraction whose cluster's longest non-pronoun mention is inside the predicted
+set; it is omitted when that support is 0. In-pool B³ keys
+(`eval_argument_mention_cluster_in_pool_b3_*`) are emitted only when the caller
+passes `candidate_pools`. The trainer call does not pass them, so they are
+absent from `eval_metrics.json`. These keys are absent from `primitive_heads`.
+`eval_argument_cluster_link_*` comes from `score_argument_clusters`
+(`tools/train/score_argument_coref.py`) and is not merged into the trainer dict.
+
+```
+eval_argument_mention_cluster_strict_micro_{precision,recall,f1}
+eval_argument_mention_cluster_b3_{precision,recall,f1}
+eval_argument_mention_cluster_{support,tp,fp,fn}
+eval_argument_mention_cluster_{ungraded,graded_documents,skipped_documents}
+eval_argument_mention_cluster_canonical_{accuracy,support}   # when support > 0
+```
 
 **Two reads that live beside the scorer, not in it.** The **held-out coreference pair AUC**
 (`tools/events_working_papers/measure_coref_dist.py`) ranks, per natural group of a val record,
@@ -710,18 +773,27 @@ kept beside F1), so a head that is mis-thresholded is told apart from one that i
 is a diagnostic, never a published number, because picking the best over a grid per source is
 fitting the read to the split.
 
-**Per-head thresholds (2026-10-24).** `compute_metrics_per_head` scores at ONE threshold per
-decode head -- `entity`, `relation`, `classification`, `structure`, `event` (the three event
-categories are read off one `event_extraction` decode, so they share a value) -- by decoding
-once per distinct value, splicing every record head by head and scoring the spliced
-predictions once, so the `eval_overall_*` keys pool the per-head operating points. It returns
-the same key scheme plus `per_head_thresholds` (`{head: threshold}`). `pick_per_head_thresholds`
-derives the picks from the end-of-run sweep (each head's own support-weighted strict micro-F1;
-a head flat across the grid keeps the global pick). In `test_metrics.json` the per-head pass
-sits beside the published keys under `per_head` (`{"thresholds", "metrics"}`, combined over all
-languages only), and `eval_provenance.per_head_thresholds` records the picks; the sweep file
-`best/threshold_sweep.json` carries `per_head_thresholds` and `per_head_report` (per head:
-threshold, F1 at its own pick, F1 at the global pick, `flat`).
+**Per-head thresholds.** `pick_per_head_thresholds` reads the end-of-run sweep and takes one threshold per decode head in `HEAD_CATEGORIES`: `entity`, `relation`, `classification`, `structure`, and `event`. `event` covers `event_type` and `event_trigger`. A head moves off the global pick only when some grid value scores that head's support-weighted strict micro-F1 strictly higher. A tie keeps the global pick, and a head with no support is left out. Classification is argmax over the menu, so it is flat across the grid and stays on the global pick.
+
+`event_argument` is its own pick. `sweep_event_argument_threshold` holds triggers at `per_head["event"]` and moves `per_head["event_argument"]` only when another grid point scores `eval_event_argument_strict_micro_f1` strictly higher. A tie keeps the trigger threshold. The two stages used to share one value, and a high trigger gate dragged argument recall with it.
+
+`compute_metrics_per_head` decodes once per distinct threshold, splices each record head by head, and scores the spliced predictions once, so `eval_overall_*` pools the per-head operating points. When `event_argument` differs from `event`, the event block cannot be spliced out of two top-level `event_extraction` dicts; the engine decodes once with both thresholds applied inside it. The returned dict is the usual key scheme plus `per_head_thresholds`.
+
+The same calibration can sweep `boundary_head.record_field_min_pair_logit` (`sweep_min_field_pair_logit`). That value is a decode logit gate. It moves only on a strict improvement in `eval_event_argument_strict_micro_f1`, and the chosen value is stored as `chosen_min_field_pair_logit`. It is written onto `best/config.json` `boundary_head` when it differs from the checkpoint's current setting.
+
+Gold-menu and model-schema calibrations are separate, and each published number
+uses the picks from the menu it was scored under. In `test_metrics.json` the
+gold-menu per-head pass sits beside the published keys under `per_head`
+(`{"thresholds", "metrics"}`; per-language slices are added when
+`eval.by_language` is on). The model-schema pass is the nested `model_schema`
+object, with its own `per_head_thresholds`. `eval_provenance.per_head_thresholds`
+is the gold-menu pick list; `eval_provenance.model_schema` is a flag that the
+nested object was written, and `calibration_menu` names which menu the sweep
+was run under. `best/threshold_sweep.json` carries `per_head_thresholds` and
+`per_head_report` (per head: threshold, F1 at its own pick, F1 at the reference
+pick, `flat`). The argument row's reference is `f1_at_event`. `best/config.json`
+`inference_defaults` records the swept global threshold, the picks, and
+`calibration_menu`.
 
 ---
 
@@ -985,20 +1057,23 @@ TrainingConfig(
 
 All returned floats are eligible; `_classification_report` (a string) is not.
 
----
+With `eval.metric_sweep` set, the trainer uses `make_sweeping_compute_metrics`. Each eval pass scores the threshold grid, returns the metrics at the value that optimizes `metric_for_best`, and stamps that value as `eval_chosen_threshold`. A missing `metric_key` raises. This per-epoch selection is separate from the end-of-run per-head calibration above.
 
 ---
 
-## Comparing two checkpoints: four things must be held fixed
+---
+
+## Comparing two checkpoints: five things must be held fixed
 
 A model-vs-model table is only about the models if everything else matches. A v1-vs-v2
-comparison in this repo was confounded FOUR ways at once, and each one moved a number:
+comparison in this repo was confounded four ways at once, and the menu is a fifth:
 
 | held fixed? | what happens if not |
 |---|---|
-| **the scoring code** | v1's published relation strict F1 was **0.2071**; re-scored with current `eval_metrics.py` the SAME checkpoint on the SAME data scores **0.3232**. Its `test_metrics.json` carries 175 keys against today's 314 -- it predates the `dodrans`/`entropy`/`weighted` variants. |
+| **the scoring code** | v1's published relation strict F1 was **0.2071**; re-scored with current `eval_metrics.py` the SAME checkpoint on the SAME data scores **0.3232**. Its `test_metrics.json` carries 175 keys against a later scorer's 314 -- it predates the `dodrans`/`entropy`/`weighted` variants. |
 | **the test data** | the label unification changed the test split too: structure gold support moved 4,245 -> 4,167, and docfee's classification MENU went from Chinese to English, so that head is scoring a different task. |
-| **the threshold** | `metric_sweep: true` selects each checkpoint at ITS own best threshold -- right for shipping one model, wrong for a comparison. Pass `--threshold` explicitly. |
+| **the menu** | a gold-menu F1 and a model-schema F1 are different measurements, and each menu keeps its own thresholds. Applying one menu's cutoffs to the other menu's score mixes the two. |
+| **the threshold** | `metric_sweep: true` selects each checkpoint at its own best threshold, which is right for shipping one model and wrong for a comparison. Pass `--threshold` explicitly, and pass the same `per_head_thresholds`. |
 | **the optimizer schedule** | `batch_size` is PER-GPU. The same config on 2 GPUs trains at effective batch 32 / 21,365 steps against 16 / 42,730 on one. See TRAINING.md section 9. |
 
 **The re-scoring is the cheap half.** `tools/train/eval.py --config <cfg> --checkpoint
@@ -1181,10 +1256,12 @@ specific source, it is cited here.
 
 ## Notes and edge cases
 
-- **Closed-set evaluation.** The schema is rebuilt from each gold record, so the
-  model is scored on finding the right surfaces for *known* labels/types — not
-  on discovering the label set. Event types that end up with no roles are
-  dropped from the reconstructed schema (the schema needs ≥ 1 role).
+- **Closed-set against the offered menu.** The default menu is rebuilt from
+  each gold record, and the model is scored on the surfaces of the labels that
+  menu names. Role-less event types are kept, so a trigger-only corpus is
+  scored. `derive_schema`, which builds the shipped `default_schema`, still
+  drops a type that has no roles. A triggerless event does not enter
+  `event_type` or strict `event_argument`.
 - **Strict is case-sensitive**, surfaces trimmed of surrounding whitespace only.
   **Relaxed normalizes** (lowercase + whitespace-collapse) before comparing.
 - **Prediction format drift is handled.** Surfaces may arrive as plain strings
