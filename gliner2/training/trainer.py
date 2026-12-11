@@ -84,6 +84,32 @@ from gliner2.training.row_order import ConsumedRowOrder
 logger = logging.getLogger(__name__)
 
 
+def _probe_cpu_tensor_ipc(num_workers: int) -> None:
+    """Verify CPU shared-memory tensor IPC works before spawning DataLoader workers.
+
+    Worker processes serialize collated CPU tensors inside Python's background
+    ``multiprocessing.Queue._feed`` thread via ``reduce_storage``. If shared
+    memory is blocked (e.g. ``torch_shm_manager`` or ``shm_open`` denied by a
+    sandbox or container policy), ``Queue._feed`` catches the ``RuntimeError``,
+    drops the batch without closing the queue or exiting the worker, and leaves
+    the main process blocked forever in ``DataLoader._try_get_data``.
+    """
+    if num_workers <= 0:
+        return
+    storage = torch.empty(1, dtype=torch.uint8).untyped_storage()
+    try:
+        if torch.multiprocessing.get_sharing_strategy() == "file_system":
+            storage._share_filename_cpu_()
+        else:
+            storage._share_fd_cpu_()
+    except RuntimeError as exc:
+        raise RuntimeError(
+            f"DataLoader requested num_workers={num_workers}, but PyTorch CPU "
+            f"shared-memory IPC failed ({exc}). Pass num_workers=0 or grant "
+            f"shared-memory permissions."
+        ) from exc
+
+
 # =============================================================================
 # Dataset
 # =============================================================================
@@ -2256,6 +2282,9 @@ class ExtractorTrainer:
         # not a pickling one, and nothing here has measured it.
         if self.device.type == "mps":
             effective_num_workers = 0
+
+        if effective_num_workers > 0:
+            _probe_cpu_tensor_ipc(effective_num_workers)
 
         # Python 3.14 changed Linux's default multiprocessing start method to
         # 'forkserver', which pickles the collator to each worker. The collator

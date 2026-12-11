@@ -171,3 +171,58 @@ def test_boundary_head_encoders_receive_task_lr(tmp_path):
         if n.startswith("boundary_head.boundary_encoder.") or n.startswith("boundary_head.candidate_encoder.")
     ]
     assert head_encoders, "expected boundary_encoder and candidate_encoder parameters in task_lr group"
+
+
+@pytest.mark.parametrize("strategy", ["file_system", "file_descriptor"])
+def test_dataloader_fails_fast_when_cpu_shared_memory_ipc_is_blocked(
+    tmp_path, monkeypatch, strategy
+):
+    import gliner2.training.trainer as trainer_mod
+    from gliner2.training.data import InputExample
+
+    class _BlockedStorage:
+        def _share_filename_cpu_(self):
+            raise RuntimeError("torch_shm_manager: Operation not permitted")
+
+        def _share_fd_cpu_(self):
+            raise RuntimeError("shm_open: Operation not permitted")
+
+    class _BlockedTensor:
+        def untyped_storage(self):
+            return _BlockedStorage()
+
+    model = build_tiny_span_model()
+    examples = [
+        InputExample(text=f"Sample {i} Alice works at Acme.", entities={"person": ["Alice"]})
+        for i in range(6)
+    ]
+
+    trainer_w2 = ExtractorTrainer(
+        model=model,
+        config=TrainingConfig(
+            output_dir=str(tmp_path / "w2"),
+            num_workers=2,
+            fp16=False,
+            bf16=False,
+        ),
+    )
+    dataset = trainer_w2._prepare_data(examples, True)
+
+    monkeypatch.setattr(torch.multiprocessing, "get_sharing_strategy", lambda: strategy)
+    monkeypatch.setattr(trainer_mod.torch, "empty", lambda *a, **kw: _BlockedTensor())
+
+    with pytest.raises(RuntimeError, match="num_workers=2.*shared-memory IPC failed"):
+        trainer_w2._create_dataloader(dataset, batch_size=2, shuffle=False, is_training=True)
+
+    trainer_w0 = ExtractorTrainer(
+        model=model,
+        config=TrainingConfig(
+            output_dir=str(tmp_path / "w0"),
+            num_workers=0,
+            fp16=False,
+            bf16=False,
+        ),
+    )
+    loader = trainer_w0._create_dataloader(dataset, batch_size=2, shuffle=False, is_training=True)
+    assert loader.num_workers == 0
+
