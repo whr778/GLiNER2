@@ -119,9 +119,22 @@ segment = [
     # Indic punctuation tokenization for word_splitter "segmented:hi" and the
     # other Brahmi-script codes. Lazy-imported. Off until the language is named.
     "indic-nlp-library>=0.92",
-    # Urdu word_tokenizer for word_splitter "segmented:ur". Not listed: urduhack
-    # 1.1.1 depends on tf2crf, and tf2crf depends on tensorflow-addons, which
-    # has no cp312 wheel. The splitter still calls
+    # Chinese word joining for word_splitter "segmented:zh". jieba3 cut_text
+    # is a partition; cut_query overlaps and is not used.
+    "jieba3>=1.1.0",
+    # Japanese word joining for word_splitter "segmented:ja".
+    "janome>=0.5.3",
+    # Korean word joining for word_splitter "segmented:ko". Token text is the
+    # original slice; overlapping analysis spans are covered, not emitted.
+    "kiwipiepy>=0.25.1",
+    # Lao dictionary segmentation for word_splitter "segmented:lo".
+    "laonlp>=1.3.0",
+    # Khmer dictionary segmentation for word_splitter "segmented:km".
+    # The import name is khmernltk; the distribution name is khmer-nltk.
+    "khmer-nltk>=1.6",
+    # Urdu word_tokenizer for word_splitter "segmented:ur" is not listed.
+    # urduhack 1.1.1 depends on tf2crf, and tf2crf depends on tensorflow-addons,
+    # which has no cp312 wheel. The splitter still calls
     # urduhack.tokenization.word_tokenizer when that import works.
 ]
 local = [
