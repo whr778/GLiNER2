@@ -706,7 +706,12 @@ class SegmentingSplitter(WhitespaceTokenSplitter):
     and ``mr`` share Devanagari, and ``bn`` and ``as`` share Bengali, so a
     pair uses the sample language. ``ur`` calls urduhack ``word_tokenizer``
     and is off until named. Named together with ``ar`` or ``fa``, the sample
-    language chooses, because those three share the Arabic script.
+    language chooses, because those three share the Arabic script. When both
+    ``zh`` and ``ja`` are named, Han uses the sample language too: kana still
+    selects Japanese, and a miss keeps the character tokens.
+    ``segmented:*`` and ``segmented:any`` name every known segmenter and every
+    whitespace language. A sample the detector does not place on a named
+    shared script keeps its whitespace tokens.
     """
 
     def __init__(
@@ -714,6 +719,7 @@ class SegmentingSplitter(WhitespaceTokenSplitter):
         languages: Optional[tuple[str, ...]] = None,
         segmenters: Optional[dict[str, Callable[[str], Optional[Sequence[str]]]]] = None,
         lid: Optional[Callable[[str], Any]] = None,
+        all_languages: bool = False,
     ) -> None:
         if languages is None:
             languages = REFINER_LANGUAGES
@@ -736,10 +742,16 @@ class SegmentingSplitter(WhitespaceTokenSplitter):
         self.languages = tuple(chosen)
         self.segmenters = segmenters
         self._lid = lid
+        self._all_languages = all_languages
         self._warned: set[tuple[str, str]] = set()
         self._log_splitters()
 
     def _log_splitters(self) -> None:
+        if self._all_languages:
+            logger.info(
+                "word_splitter * -> every known segmenter; "
+                "sample LID chooses a shared script, else whitespace"
+            )
         for lang in self.languages:
             logger.info(
                 "word_splitter %s -> %s",
@@ -767,6 +779,23 @@ class SegmentingSplitter(WhitespaceTokenSplitter):
                 "word_splitter latin choice -> sample LID "
                 "(vi underthesea, else whitespace)"
             )
+        if "zh" in self.languages and "ja" in self.languages:
+            logger.info(
+                "word_splitter han choice -> sample LID "
+                "(zh jieba3, ja janome, else character tokens)"
+            )
+
+    def _needs_sample_lid(self) -> bool:
+        """True when more than one named language can claim a script."""
+        arabic = [code for code in _ARABIC_CHOICES if code in self.languages]
+        if len(arabic) > 1:
+            return True
+        for codes in _INDIC_BY_SCRIPT.values():
+            if sum(code in self.languages for code in codes) > 1:
+                return True
+        if "vi" in self.languages and set(self.languages) & set(WHITESPACE_LANGUAGES):
+            return True
+        return "zh" in self.languages and "ja" in self.languages
 
     def _sample_code(self, text: str) -> Optional[str]:
         code = self._lid(text) if self._lid is not None else _detect_sample_lang(text)
@@ -774,11 +803,13 @@ class SegmentingSplitter(WhitespaceTokenSplitter):
             return None
         return _canonical_lang(str(code))
 
-    def _script_choices(self, text: str) -> tuple[Optional[str], dict[str, Optional[str]]]:
+    def _script_choices(
+        self, sample: Optional[str]
+    ) -> tuple[Optional[str], dict[str, Optional[str]]]:
         """Arabic-script language, and one Indic language per script, for this sample.
 
         A script with one named language does not call LID. A script with two
-        does, once for the sample.
+        uses ``sample``, and a miss stays on whitespace.
         """
         arabic_named = [code for code in _ARABIC_CHOICES if code in self.languages]
         fixed: dict[str, str] = {}
@@ -789,7 +820,6 @@ class SegmentingSplitter(WhitespaceTokenSplitter):
                 fixed[family] = named[0]
             elif len(named) > 1:
                 shared.append((family, named))
-        sample = self._sample_code(text) if len(arabic_named) > 1 or shared else None
         if not arabic_named:
             arabic = None
         elif len(arabic_named) == 1:
@@ -802,7 +832,8 @@ class SegmentingSplitter(WhitespaceTokenSplitter):
         return arabic, indic
 
     def __call__(self, text: str, lower: bool = True) -> Iterator[Tuple[str, int, int]]:
-        choice, indic = self._script_choices(text)
+        sample = self._sample_code(text) if self._needs_sample_lid() else None
+        choice, indic = self._script_choices(sample)
         raw = list(super().__call__(text, lower=False))
         prepared = [
             self._prepare_token(text, token, start, end, choice, indic)
@@ -823,8 +854,8 @@ class SegmentingSplitter(WhitespaceTokenSplitter):
         refined: list[tuple[str, int, int]] = []
         for (token, start, end), (kind, payload) in zip(raw, prepared):
             refined.extend(self._apply_token(token, start, end, kind, payload, arabic))
-        merged = self._merge(text, refined)
-        for token, start, end in self._join_vietnamese(text, merged):
+        merged = self._merge(text, refined, sample)
+        for token, start, end in self._join_vietnamese(text, merged, sample):
             yield (token.lower() if lower else token), start, end
 
     def _warn(self, lang: str, reason: str) -> None:
@@ -995,7 +1026,9 @@ class SegmentingSplitter(WhitespaceTokenSplitter):
             atoms.append((text[buf_start:end], buf_start, end, buf_family))
         return atoms, dropped_zwnj
 
-    def _merge_lang(self, families: list[Optional[str]]) -> Optional[str]:
+    def _merge_lang(
+        self, families: list[Optional[str]], han: Optional[str]
+    ) -> Optional[str]:
         if not families or any(family is None for family in families):
             return None
         found = set(families)
@@ -1005,6 +1038,8 @@ class SegmentingSplitter(WhitespaceTokenSplitter):
             return None
         if "kana" in found and "ja" in self.languages and found <= {"han", "kana"}:
             return "ja"
+        if found == {"han"} and "zh" in self.languages and "ja" in self.languages:
+            return han if han in ("zh", "ja") else None
         if found == {"han"} and "zh" in self.languages:
             return "zh"
         if found == {"han"} and "ja" in self.languages:
@@ -1014,27 +1049,31 @@ class SegmentingSplitter(WhitespaceTokenSplitter):
         return None
 
     def _merge(
-        self, text: str, tokens: list[tuple[str, int, int]]
+        self,
+        text: str,
+        tokens: list[tuple[str, int, int]],
+        sample: Optional[str],
     ) -> list[tuple[str, int, int]]:
         if not (set(self.languages) & set(MERGER_LANGUAGES)):
             return tokens
+        han = sample if sample in ("zh", "ja") else None
         merged: list[tuple[str, int, int]] = []
         i = 0
         while i < len(tokens):
             families = [_token_family(tokens[i][0])]
-            if self._merge_lang(families) is None:
+            if self._merge_lang(families, han) is None:
                 merged.append(tokens[i])
                 i += 1
                 continue
             j = i + 1
             while j < len(tokens) and tokens[j - 1][2] == tokens[j][1]:
                 trial = families + [_token_family(tokens[j][0])]
-                if self._merge_lang(trial) is None:
+                if self._merge_lang(trial, han) is None:
                     break
                 families = trial
                 j += 1
             group = tokens[i:j]
-            lang = self._merge_lang(families)
+            lang = self._merge_lang(families, han)
             if lang is None or len(group) == 1:
                 merged.extend(group)
                 i = j
@@ -1052,20 +1091,20 @@ class SegmentingSplitter(WhitespaceTokenSplitter):
             i = j
         return merged
 
-    def _use_vietnamese(self, text: str) -> bool:
+    def _use_vietnamese(self, sample: Optional[str]) -> bool:
         if "vi" not in self.languages:
             return False
         if not (set(self.languages) & set(WHITESPACE_LANGUAGES)):
             return True
-        code = self._lid(text) if self._lid is not None else _detect_sample_lang(text)
-        if code is None:
-            return False
-        return _canonical_lang(str(code)) == "vi"
+        return sample == "vi"
 
     def _join_vietnamese(
-        self, text: str, tokens: list[tuple[str, int, int]]
+        self,
+        text: str,
+        tokens: list[tuple[str, int, int]],
+        sample: Optional[str],
     ) -> list[tuple[str, int, int]]:
-        if not self._use_vietnamese(text):
+        if not self._use_vietnamese(sample):
             return tokens
         joined: list[tuple[str, int, int]] = []
         i = 0
@@ -1112,6 +1151,8 @@ def _segmenting_from_spec(spec: str) -> SegmentingSplitter:
     names = tuple(part.strip() for part in spec.split(":", 1)[1].split(",") if part.strip())
     if not names:
         raise ValueError('word_splitter "segmented:" needs a comma-separated language list.')
+    if len(names) == 1 and names[0].lower() in ("*", "any"):
+        return SegmentingSplitter(languages=KNOWN_SEGMENT_LANGUAGES, all_languages=True)
     return SegmentingSplitter(languages=names)
 
 

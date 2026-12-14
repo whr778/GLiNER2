@@ -13,6 +13,7 @@ import pytest
 
 from gliner2.processing import word_splitter as word_splitter_mod
 from gliner2.processing.word_splitter import (
+    KNOWN_SEGMENT_LANGUAGES,
     REFINER_LANGUAGES,
     SegmentingSplitter,
     WhitespaceTokenSplitter,
@@ -101,8 +102,101 @@ def test_iso639_2_codes_and_duplicates_canonicalize():
 def test_unknown_language_still_raises():
     with pytest.raises(ValueError, match="Unknown segment language"):
         resolve_word_splitter("segmented:xx")
+    with pytest.raises(ValueError, match="Unknown segment language"):
+        resolve_word_splitter("segmented:*,hi")
     with pytest.raises(ValueError, match="language list"):
         resolve_word_splitter("segmented:")
+
+
+def test_star_and_any_name_every_known_language(caplog):
+    caplog.set_level(logging.INFO, logger="gliner2.processing.word_splitter")
+    star = resolve_word_splitter("segmented:*")
+    any_spec = resolve_word_splitter("segmented: ANY")
+    assert star.languages == KNOWN_SEGMENT_LANGUAGES
+    assert any_spec.languages == KNOWN_SEGMENT_LANGUAGES
+    assert star._all_languages and any_spec._all_languages
+    assert "word_splitter * -> every known segmenter" in caplog.text
+    assert "han choice -> sample LID" in caplog.text
+    assert "latin choice -> sample LID" in caplog.text
+    assert resolve_word_splitter("segmented").languages == REFINER_LANGUAGES
+
+
+def test_star_picks_the_sample_segmenter_and_keeps_whitespace_on_a_miss():
+    calls = []
+    lid_calls = []
+
+    def make(lang):
+        def segment(run):
+            calls.append((lang, run))
+            return [run]
+        return segment
+
+    def lid(text):
+        lid_calls.append(text)
+        if text.startswith("Hello"):
+            return "en"
+        if text == "中国":
+            return "zh"
+        if text == "日本":
+            return "ja"
+        if text == "漢字":
+            return "ko"
+        if "मुंबई" in text:
+            return None
+        if text == "thành phố":
+            return "vi"
+        if text == "สวัสดี":
+            return "en"
+        return None
+
+    splitter = SegmentingSplitter(
+        languages=KNOWN_SEGMENT_LANGUAGES,
+        segmenters={code: make(code) for code in ("zh", "ja", "vi", "hi", "th")},
+        lid=lid,
+    )
+    english = "Hello city"
+    assert list(splitter(english, lower=False)) == list(
+        WhitespaceTokenSplitter()(english, lower=False)
+    )
+    assert calls == []
+
+    hindi = "मुंबई-पुणे"
+    assert list(splitter(hindi, lower=False)) == [(hindi, 0, len(hindi))]
+    assert calls == []
+
+    vietnamese = "thành phố"
+    assert _surfaces(vietnamese, list(splitter(vietnamese, lower=False))) == [vietnamese]
+    assert calls == [("vi", vietnamese)]
+
+    calls.clear()
+    thai = "สวัสดี"
+    assert _surfaces(thai, list(splitter(thai, lower=False))) == [thai]
+    assert calls == [("th", thai)]
+
+    calls.clear()
+    assert _surfaces("中国", list(splitter("中国", lower=False))) == ["中国"]
+    assert calls == [("zh", "中国")]
+
+    calls.clear()
+    assert _surfaces("日本", list(splitter("日本", lower=False))) == ["日本"]
+    assert calls == [("ja", "日本")]
+
+    calls.clear()
+    assert _surfaces("漢字", list(splitter("漢字", lower=False))) == ["漢", "字"]
+    assert calls == []
+    assert lid_calls == [english, hindi, vietnamese, thai, "中国", "日本", "漢字"]
+
+
+def test_chinese_alone_merges_han_without_calling_lid():
+    def lid(_text):
+        raise AssertionError("lid")
+
+    def segment(run):
+        assert run == "中国"
+        return ["中国"]
+
+    splitter = SegmentingSplitter(languages=("zh",), segmenters={"zh": segment}, lid=lid)
+    assert _surfaces("中国", list(splitter("中国", lower=False))) == ["中国"]
 
 
 def test_default_spec_does_not_add_arabic_or_call_lid():

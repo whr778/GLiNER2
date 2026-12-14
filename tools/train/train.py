@@ -2438,6 +2438,15 @@ def _build_training_config(cfg: Dict) -> TrainingConfig:
 
 _CAMEL_PROBE = "والشرطة"
 _CAMEL_PROBE_TOKENS = ["و", "الشرطة"]
+_ALL_SEGMENT_SPEC = {"*", "any"}
+
+
+def _segment_spec_names(spec: str, codes: set) -> bool:
+    """True when ``spec`` names one of ``codes``, or is ``segmented:*`` / ``segmented:any``."""
+    names = {part.strip().lower() for part in spec.split(":", 1)[1].split(",") if part.strip()}
+    if names & _ALL_SEGMENT_SPEC:
+        return True
+    return bool(names & codes)
 
 
 def prove_camel_splitter(model) -> None:
@@ -2450,8 +2459,7 @@ def prove_camel_splitter(model) -> None:
     spec = getattr(getattr(model, "config", None), "word_splitter", None)
     if not isinstance(spec, str) or not spec.startswith("segmented:"):
         return
-    names = {part.strip().lower() for part in spec.split(":", 1)[1].split(",") if part.strip()}
-    if "ar" not in names and "ara" not in names:
+    if not _segment_spec_names(spec, {"ar", "ara"}):
         return
     splitter = model.processor.word_splitter
     tokens = [tok for tok, _, _ in splitter(_CAMEL_PROBE, lower=False)]
@@ -2480,8 +2488,7 @@ def prove_vietnamese_splitter(model) -> None:
     spec = getattr(getattr(model, "config", None), "word_splitter", None)
     if not isinstance(spec, str) or not spec.startswith("segmented:"):
         return
-    names = {part.strip().lower() for part in spec.split(":", 1)[1].split(",") if part.strip()}
-    if "vi" not in names and "vie" not in names:
+    if not _segment_spec_names(spec, {"vi", "vie"}):
         return
     splitter = model.processor.word_splitter
     tokens = [tok for tok, _, _ in splitter(_VI_PROBE, lower=False)]
@@ -2504,8 +2511,7 @@ def prove_indic_splitter(model) -> None:
     spec = getattr(getattr(model, "config", None), "word_splitter", None)
     if not isinstance(spec, str) or not spec.startswith("segmented:"):
         return
-    names = {part.strip().lower() for part in spec.split(":", 1)[1].split(",") if part.strip()}
-    if not names & _DEVANAGARI_CODES:
+    if not _segment_spec_names(spec, _DEVANAGARI_CODES):
         return
     splitter = model.processor.word_splitter
     tokens = [tok for tok, _, _ in splitter(_INDIC_PROBE, lower=False)]

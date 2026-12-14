@@ -182,6 +182,16 @@ def test_indic_proof_refuses_a_word_that_stayed_whole():
         _train().prove_indic_splitter(_ProbeModel("segmented:hin", ["मुंबई-पुणे"]))
 
 
+def test_star_spec_runs_the_indic_proof(capsys):
+    _train().prove_indic_splitter(_ProbeModel("segmented:*", ["मुंबई", "-", "पुणे"]))
+    assert "word_splitter=segmented:*" in capsys.readouterr().out
+
+
+def test_star_spec_refuses_a_word_that_stayed_whole():
+    with pytest.raises(SystemExit):
+        _train().prove_indic_splitter(_ProbeModel("segmented:any", ["मुंबई-पुणे"]))
+
+
 def test_indic_proof_ignores_a_spec_that_does_not_name_devanagari():
     def explode(text, lower=False):
         raise AssertionError("splitter should not be called")
