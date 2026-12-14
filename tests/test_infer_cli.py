@@ -127,6 +127,54 @@ class TestParseArgs:
     def test_unset_global_decode_is_none(self):
         ns = infer._parse_args(["--model", "m", "--input", "hi", "--entities", "a"])
         assert ns.global_decode is None
+        assert ns.word_splitter is None
+
+    def test_word_splitter_flag(self):
+        ns = infer._parse_args(
+            ["--model", "m", "--input", "hi", "--entities", "a", "--word-splitter", "segmented:*"]
+        )
+        assert ns.word_splitter == "segmented:*"
+
+
+class TestWordSplitterFlag:
+    def _run(self, tmp_path, monkeypatch, *argv):
+        src = tmp_path / "in.jsonl"
+        src.write_text(json.dumps({"input": "中国国家主席", "output": {}}) + "\n", encoding="utf-8")
+        seen = {}
+
+        def capture(*_a, **kwargs):
+            seen.update(kwargs)
+            return _StubModel()
+
+        import gliner2
+        monkeypatch.setattr(gliner2.AutoExtractor, "from_pretrained", staticmethod(capture))
+        infer.main(["--model", "m", "--input", str(src), "--entities", "Person",
+                    "--output", str(tmp_path / "p.jsonl"), *argv])
+        return seen
+
+    def test_flag_is_passed_to_from_pretrained(self, tmp_path, monkeypatch, capsys):
+        seen = self._run(tmp_path, monkeypatch, "--word-splitter", " segmented:* ")
+        assert seen["word_splitter"] == "segmented:*"
+        assert "[infer] word_splitter segmented:*" in capsys.readouterr().out
+
+    def test_omitted_flag_leaves_the_checkpoint_splitter(self, tmp_path, monkeypatch, capsys):
+        seen = self._run(tmp_path, monkeypatch)
+        assert "word_splitter" not in seen
+        assert "[infer] word_splitter whitespace (checkpoint)" in capsys.readouterr().out
+
+    def test_flag_spec_segments_a_real_sentence(self):
+        ns = infer._parse_args(
+            ["--model", "m", "--input", "x", "--entities", "a", "--word-splitter", "segmented:zh"]
+        )
+        from gliner2.processing.word_splitter import WhitespaceTokenSplitter, resolve_word_splitter
+        text = "中国国家主席访问美国"
+        splitter = resolve_word_splitter(ns.word_splitter.strip())
+        got = [token for token, start, end in splitter(text, lower=False)]
+        white = [token for token, _, _ in WhitespaceTokenSplitter()(text, lower=False)]
+        assert "".join(got) == text
+        assert all(text[start:end] == token for token, start, end in splitter(text, lower=False))
+        assert got == ["中国", "国家", "主席", "访问", "美国"]
+        assert len(got) < len(white)
 
 
 SHIPPED = {"open_vocab": ["entities"], "events": {"Attack": ["Target"]},

@@ -135,6 +135,7 @@ ONCE: pick settings on the validation split first.
 | `--link-arguments [ROLE_TYPES_JSON]` | give each event argument the `entity_id` of the entity on its span (needs `--include-spans`) |
 | `--entity-coref 0.2` | cluster predicted entity mentions + pronouns into `coref_clusters` (needs `--include-spans` and a checkpoint with the link; 0.2 picked on val for corefC-treatment) |
 | `--device auto\|cuda\|mps\|cpu` | where to load the model; use `cpu` for long files on Apple silicon (MPS keeps memory per input length) |
+| `--word-splitter segmented:*` | override the checkpoint's `word_splitter`. Same strings as the training yaml (`whitespace`, `char`, `segmented`, `segmented:zh`, `segmented:*`). Quote `segmented:*`. Default: `config.json`, else whitespace |
 | `--batch-size 8` | documents per forward pass |
 
 Each decode setting resolves in this order:

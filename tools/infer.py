@@ -22,6 +22,9 @@ Examples:
   uv run python tools/infer.py --model ./out/cmnee-lora-eb23a/best \
       --input data/cmnee.test.jsonl --gold-schema --output cmnee_test.preds.jsonl
 
+  uv run python tools/infer.py --model whr778/gliner2-eb24a \
+      --input document.txt --model-schema --word-splitter 'segmented:*'
+
 A directory (or Hub repo) with adapter_config.json and no model.safetensors is a LoRA
 adapter. AutoExtractor loads the base named in that file, then the adapter. The
 extractor config.json beside the adapter supplies label_map and inference_defaults.
@@ -318,6 +321,10 @@ def _parse_args(argv: List[str] = None) -> argparse.Namespace:
     p.add_argument("--argument-coref-min-score", type=float, default=None,
                    help="Minimum RecordHead assignment probability for --argument-coref-copy gated. "
                         "Default: the checkpoint's record_argument_coref_min_score, else 0.0.")
+    p.add_argument("--word-splitter", default=None,
+                   help="Override the checkpoint's word_splitter. Same strings as the training yaml: "
+                        "whitespace, char, segmented, segmented:zh, segmented:*. Quote segmented:* so the "
+                        "shell does not expand it. Default: config.json word_splitter, else whitespace.")
     p.add_argument("--device", choices=["auto", "cuda", "mps", "cpu"], default="auto",
                    help="auto (default) picks cuda, else mps, else cpu. On Apple silicon prefer "
                         "cpu for a long file: MPS keeps memory for every new input length and never returns it "
@@ -381,6 +388,33 @@ def resolve_model_window(model, requested=None, *, tokens_per_word: float = 1.5)
         return 384
     return max(64, int(int(max_len) / tokens_per_word))
 
+def _word_splitter_report(model, requested: str | None) -> str:
+    """The spec this run will tokenize with.
+
+    An explicit ``--word-splitter`` is what was passed to ``from_pretrained``.
+    Otherwise the label is the splitter attached to the loaded processor, which
+    came from the checkpoint's ``config.json`` or is whitespace.
+    """
+    if requested is not None:
+        return requested
+    from gliner2.processing.word_splitter import (
+        CharLevelSplitter,
+        SegmentingSplitter,
+        WhitespaceTokenSplitter,
+        word_splitter_from,
+    )
+    splitter = word_splitter_from(model)
+    if isinstance(splitter, SegmentingSplitter):
+        if splitter._all_languages:
+            return "segmented:* (checkpoint)"
+        return "segmented:" + ",".join(splitter.languages) + " (checkpoint)"
+    if isinstance(splitter, CharLevelSplitter):
+        return "char (checkpoint)"
+    if isinstance(splitter, WhitespaceTokenSplitter) or splitter is None:
+        return "whitespace (checkpoint)"
+    return type(splitter).__name__ + " (checkpoint)"
+
+
 def main(argv: List[str] = None) -> None:
     args = _parse_args(argv)
 
@@ -399,10 +433,16 @@ def main(argv: List[str] = None) -> None:
     role_types = load_role_types(args.link_arguments) if args.link_arguments else None
     records = _read_records(args.input)
     model_id, load_extra = _split_model_subfolder(args.model)
-    model = AutoExtractor.from_pretrained(
-        model_id, map_location=None if args.device == "auto" else args.device, **load_extra
-    )
+    word_splitter = (args.word_splitter or "").strip() or None
+    load_kwargs = {
+        "map_location": None if args.device == "auto" else args.device,
+        **load_extra,
+    }
+    if word_splitter is not None:
+        load_kwargs["word_splitter"] = word_splitter
+    model = AutoExtractor.from_pretrained(model_id, **load_kwargs)
     print(f"[infer] device {getattr(model, 'device', args.device)}")
+    print(f"[infer] word_splitter {_word_splitter_report(model, word_splitter)}")
     if args.entity_coref is not None and getattr(model, "mention_link", None) is None:
         raise SystemExit(f"--entity-coref: {args.model} has no trained entity coref link (mention_link).")
     # Decode reads the merge from boundary_settings, so it is applied the way eval applies overrides.
