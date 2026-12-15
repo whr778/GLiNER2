@@ -33,7 +33,7 @@ def test_real_configs_differ_by_the_train_file():
 def test_a_second_difference_fails():
     module, control, treatment = _configs()
     treatment = copy.deepcopy(treatment)
-    treatment["training"]["num_epochs"] = 5
+    treatment["training"]["num_epochs"] = 9
     with pytest.raises(SystemExit, match="arms differ"):
         module.assert_pair_configs(control, treatment)
 
@@ -42,7 +42,15 @@ def test_loading_the_roles_eval_split_fails():
     module, control, treatment = _configs()
     treatment = copy.deepcopy(treatment)
     treatment["data"]["corpora"] = ["data/cmnee_roles_ner"]
-    with pytest.raises(SystemExit, match="corpora must stay empty"):
+    with pytest.raises(SystemExit, match="treatment corpora"):
+        module.assert_pair_configs(control, treatment)
+
+
+def test_missing_train_only_fails():
+    module, control, treatment = _configs()
+    treatment = copy.deepcopy(treatment)
+    treatment["data"]["train_only"] = []
+    with pytest.raises(SystemExit, match="train_only"):
         module.assert_pair_configs(control, treatment)
 
 

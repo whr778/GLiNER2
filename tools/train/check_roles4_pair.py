@@ -52,12 +52,14 @@ def assert_pair_configs(control: dict, treatment: dict) -> None:
         raise SystemExit("[roles4] val file differs across arms")
     if c_files.get("test") != "data/cmnee.test.jsonl" or t_files.get("test") != c_files.get("test"):
         raise SystemExit("[roles4] test file differs across arms")
-    if c_files.get("train") != "data/cmnee_ner_off.train.jsonl":
-        raise SystemExit(f"[roles4] control train is {c_files.get('train')}")
-    if t_files.get("train") != "data/cmnee_roles4.train.jsonl":
-        raise SystemExit(f"[roles4] treatment train is {t_files.get('train')}")
-    if c_data.get("corpora") or t_data.get("corpora"):
-        raise SystemExit("[roles4] corpora must stay empty; a directory would load roles val/test")
+    if c_files.get("train") or t_files.get("train"):
+        raise SystemExit("[roles4] event_files train would alias the corpus name away from the file")
+    if c_data.get("corpora") != ["data/cmnee_ner_off"]:
+        raise SystemExit(f"[roles4] control corpora is {c_data.get('corpora')}")
+    if t_data.get("corpora") != ["data/cmnee_roles4"]:
+        raise SystemExit(f"[roles4] treatment corpora is {t_data.get('corpora')}")
+    if c_data.get("train_only") != ["cmnee_ner_off"] or t_data.get("train_only") != ["cmnee_roles4"]:
+        raise SystemExit("[roles4] train_only must keep the train corpus out of val and test")
     if (c_data.get("partial_annotation") or {}) != {"cmnee_ner_off": ["entities"]}:
         raise SystemExit("[roles4] control partial_annotation is not cmnee_ner_off entities")
     if (t_data.get("partial_annotation") or {}) != {"cmnee_roles4": ["entities"]}:

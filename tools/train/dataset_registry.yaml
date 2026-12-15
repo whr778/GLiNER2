@@ -699,6 +699,14 @@ datasets:
     # against documents where only these argument spans are labelled.
     language: [zh]
     description: "Chinese military news event extraction; 8 event types, 11 argument roles."
+  cmnee_roles4:
+    name: CMNEE offset train plus namespaced Event<Role> spans (DERIVED)
+    tasks: NER + event extraction
+    license: see source (derived from CMNEE)
+    source_url: local (tools/data/merge_role_entities.py)
+    hf_jsonl: whr778/cmnee_roles4
+    language: [zh]
+    description: "TRAIN ONLY. The 9,281 cmnee_ner_off train documents, events unchanged, plus the Event<Role> entity spans from cmnee_roles_ner.train. No val or test file: those texts are the CMNEE eval documents. Entity gold is partial."
   docee:
     name: DocEE
     provenance: human

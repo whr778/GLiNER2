@@ -1,22 +1,75 @@
 # Option 4 retest, CONTROL. Pair: roles4-treatment.yaml.
 #
-# Warm start whr778/gliner2-eb23a. Same seed, schedule, and 9,281 CMNEE train
-# documents. Eval is data/cmnee.val.jsonl and data/cmnee.test.jsonl on both arms.
-# Select on val event_argument strict micro-F1. The blind test is scored once,
-# on the val-picked checkpoint. Single-run floor is ±0.02 strict micro-F1.
-# Do not compare these numbers to the September 2026 pair.
+# Cold start from jhu-clsp/mmBERT-base. Both arms build the eb23a boundary head,
+# including event_records, so the decoder can hold two events of one type.
+# Coref copy stays off: these documents have no coref clusters.
+# Same seed, same 5-epoch schedule, same 9,281 CMNEE train documents.
+# The one variable is the train file. Eval is data/cmnee.val.jsonl and
+# data/cmnee.test.jsonl. Select on val event_argument strict micro-F1.
+# Score the blind test once. Single-run floor ±0.02 strict micro-F1.
+# This pair stands on its own. The September pair used a different test set.
 #
-# Recipe matches events/cmnee-eb23a.yaml. The train entities are partial, so
-# this arm does not inject entity negatives. Event dose is 8.
+# Entity labels on the train file are partial, so this arm injects no entity
+# negatives. Event dose is 8. Gold injection starts at 1.0 so a fresh head
+# sees gold spans.
 model:
-  pretrained: whr778/gliner2-eb23a
+  encoder: jhu-clsp/mmBERT-base
   architecture: boundary
+  max_len: 8192
+  attn_implementation: flash_attention_2
   boundary_head:
+    max_gold_per_query: 768
+    training_candidate_budget: 768
+    candidate_budget: 384
+    start_top_k: 128
+    end_top_k: 128
+    candidate_pool: per_query
+    enable_relations: true
+    enable_records: true
+    event_records: true
+    record_role_hard_negatives: 8
+    proposal_gold: identity
+    record_link_mode: junction
+    record_link_column_weight: 0.3
+    record_coreferent_ownership: true
+    record_coref_link: true
     record_coref_link_weight: 0.0
+    record_coref_link_negatives: 4
+    relation_biaffine_content: true
+    directional_relation_states: true
+    enable_span_content: true
+    enable_rotary_endpoints: false
+    endpoint_difference_features: true
+    query_conditioned_inside_weight: true
+    boundary_attention_layers: 2
+    boundary_attention_window: 128
+    boundary_marginal_loss: bce
+    boundary_negative_weight: 0.5
+    boundary_top_k_alpha: 0.08
+    hard_negatives_per_positive: 20
+    minimum_hard_negatives: 16
+    hard_negative_keep_all_when_absent: false
+    negative_query_ratio: 1.0
+    relation_pair_cap: 64
+    relation_argument_proposal_threshold: 0.2
+    entity_coref_link: true
+    entity_coref_link_weight: 0.3
+    entity_coref_link_negatives: 4
+    coref_link_distance: mlp
+    coref_link_distance_dim: 64
+    span_residual_zero_init: true
+    record_drop_anchor_field_loss: true
+    pair_split_reduction: true
+    record_field_max_tokens: 48
+    record_field_min_pair_logit: -10.0
+    entity_coref_threshold: 0.5
+    record_argument_coref_match: relaxed
     record_argument_coref_copy: none
+    record_argument_coref_min_score: 0.25
     record_argument_coref_boost: 0.0
     report_task_losses: true
     loss_reduction: global
+  strip_bare_space_subword: true
 
 negative_sampling:
   k_sampling: loguniform
@@ -26,18 +79,18 @@ training:
   output_dir: ./out/roles4-control
   experiment_name: roles4_control
   data_parallel: false
-  num_epochs: 4
+  num_epochs: 5
   batch_size: 4
   gradient_accumulation_steps: 4
   encoder_lr: 2.0e-5
-  task_lr: 2.0e-4
+  task_lr: 5.0e-4
   encoder_lr_backbone_only: true
-  warmup_ratio: 0.10
-  scheduler_type: cosine
+  warmup_ratio: 0.05
+  scheduler_type: cosine_restarts
   bf16: true
   fp16: false
   max_grad_norm: 1.0
-  gold_injection_start: 0.75
+  gold_injection_start: 1.0
   gold_injection_end: 0.25
   eval_strategy: epoch
   metric_for_best: eval_event_argument_strict_micro_f1
@@ -83,12 +136,17 @@ eval:
 labels_file: labels/unified-full-v4.yaml
 
 data:
+  # The pool builder names a corpus from `corpora`, and the loader stamps
+  # `_corpus` from the filename. Both are cmnee_ner_off. train_only keeps a
+  # later val file out of the eval.
   partial_annotation:
     cmnee_ner_off:
       - entities
-  corpora: []
+  corpora:
+    - data/cmnee_ner_off
+  train_only:
+    - cmnee_ner_off
   event_files:
     cmnee:
-      train: data/cmnee_ner_off.train.jsonl
       val: data/cmnee.val.jsonl
       test: data/cmnee.test.jsonl
