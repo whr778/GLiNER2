@@ -6,7 +6,7 @@
 #
 # Single-run noise floor: ±0.02 strict micro-F1 (±0.041 on relations).
 model:
-  pretrained: whr778/gliner2-eb23a
+  encoder: fastino/gliner2.5-multi-v1
   architecture: boundary
   boundary_head:
     relation_keep_gold_pairs: true
@@ -22,8 +22,8 @@ negative_sampling:
 
 training:
   checkpoint_restart: null
-  output_dir: ./out/ace2005-coref-enable
-  experiment_name: ace2005_coref_enable
+  output_dir: ./out/ace2005-coref-enable-copy
+  experiment_name: ace2005_coref_enable_copy
   data_parallel: false
   num_epochs: 6
   batch_size: 4
@@ -63,8 +63,8 @@ training:
   coref_clusters: enable
   schema_dropout: false
   sliding_window: true
-  max_len: 4096
-  window_stride: 3072
+  max_len: 1024
+  window_stride: 512
   gradient_checkpointing: true
   pin_memory: true
   early_stopping: false
