@@ -50,13 +50,6 @@ from gliner2.training.matching import (
 )
 
 
-def _matched_norm_noise(state: torch.Tensor) -> torch.Tensor:
-    """A random direction with the same norm as ``state``."""
-    noise = torch.randn_like(state)
-    denom = noise.norm().clamp(min=1e-8)
-    return noise * (state.detach().norm() / denom)
-
-
 # =============================================================================
 # Backward-compatible low-level primitives
 # =============================================================================
@@ -573,76 +566,6 @@ class RecordHead(nn.Module):
             )
 
     # ------------------------------------------------------------------ utils
-    def _plato_anchor_states(
-        self,
-        anchor_states: torch.Tensor,
-        anchor_logits: torch.Tensor,
-        anchor_spans: Optional[torch.Tensor] = None,
-    ) -> torch.Tensor:
-        """Optional self-swap of the two strongest trigger states.
-
-        ``_plato_anchor_swap`` is ``None`` in ordinary decode. ``"swap"`` exchanges
-        the top two trigger states and leaves their spans and object logits in
-        place, the within-model ceiling from Plato's Key. ``"noise"`` replaces
-        those two states with matched-norm noise, the control that must not
-        reproduce a real swap. The proof line is printed only when the attribute
-        is set, including when fewer than two triggers exist and the swap cannot
-        fire.
-        """
-        mode = getattr(self, "_plato_anchor_swap", None)
-        if not mode:
-            return anchor_states
-        n = int(anchor_states.shape[0])
-        if n < 2:
-            proof = {"mode": mode, "n": n, "changed": False}
-            self._plato_proof = proof
-            getattr(self, "_plato_proofs", []).append(proof)
-            print(
-                f"[treatment-gate] plato anchor {mode} skipped n={n}",
-                flush=True,
-            )
-            return anchor_states
-        scores = anchor_logits.detach()
-        first = int(torch.argmax(scores).item())
-        masked = scores.clone()
-        masked[first] = torch.finfo(masked.dtype).min
-        second = int(torch.argmax(masked).item())
-        states = anchor_states.clone()
-        if mode == "swap":
-            states[first] = anchor_states[second]
-            states[second] = anchor_states[first]
-        elif mode == "noise":
-            states[first] = _matched_norm_noise(anchor_states[first])
-            states[second] = _matched_norm_noise(anchor_states[second])
-        else:
-            raise ValueError(f"unknown _plato_anchor_swap {mode!r}")
-        cos = torch.nn.functional.cosine_similarity(
-            anchor_states[first].detach(), states[first].detach(), dim=0
-        ).item()
-        changed = not torch.equal(states[first], anchor_states[first])
-        spans = []
-        if anchor_spans is not None and int(anchor_spans.shape[0]) == n:
-            spans = [
-                [int(anchor_spans[first, 0]), int(anchor_spans[first, 1])],
-                [int(anchor_spans[second, 0]), int(anchor_spans[second, 1])],
-            ]
-        proof = {
-            "mode": mode,
-            "n": n,
-            "pair": (first, second),
-            "spans": spans,
-            "cos_i": cos,
-            "changed": changed,
-        }
-        self._plato_proof = proof
-        getattr(self, "_plato_proofs", []).append(proof)
-        print(
-            f"[treatment-gate] plato anchor {mode} n={n} pair=({first},{second}) "
-            f"cos_i={cos:.4f} changed={changed}",
-            flush=True,
-        )
-        return states
-
     def _assign_logits(
         self,
         inst_states: torch.Tensor,        # [Ni, H]
@@ -1058,9 +981,7 @@ class RecordHead(nn.Module):
             anchor_spans = field_spans[anchor_field_idx]
             anchor_logits = field_cand_logits[anchor_field_idx]
             ni = anchor_states.shape[0]
-            inst_states = self._plato_anchor_states(
-                anchor_states, anchor_logits, anchor_spans
-            )
+            inst_states = anchor_states
             object_logits = anchor_logits
             for c, (start, end) in enumerate(field_spans_list[anchor_field_idx]):
                 instance_seed.append((anchor_field_idx, c))
