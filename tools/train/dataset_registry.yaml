@@ -566,6 +566,24 @@ datasets:
     hf_jsonl: whr778/wikievents_off
     language: [en]
     description: "TRAIN ONLY. The same 199 deduped documents as wikievents.train (inputs, entities and coref_clusters identical), with every event trigger and argument written as {text, start, end} -- code-point offsets into the cleaned text -- instead of a string, so training marks only the annotated occurrence. Built by convert_wikievents.py --offsets (7,776 placed, 0 kept as string) and filtered to the deduped train; gate: 0 spans not covering their text, 0 documents whose events differ from wikievents.train once read as text. Argument targets x3.48 (strings) -> x1.00 (eb21 collator, sampling off). Val/test stay in wikievents (strings; the evaluator matches text)."
+  wikievents_off_cls:
+    name: WikiEvents train, offset gold plus a document event-type classification
+    provenance: human
+    tasks: NER + event extraction + classification
+    license: see source
+    source_url: https://github.com/raspberryice/gen-arg
+    hf_jsonl: whr778/wikievents_off_cls
+    language: [en]
+    description: "TRAIN ONLY. The 199 wikievents_off documents, events and offsets unchanged, plus one multi-label event_type classification per document. labels is the 48 event types; true_label is the set present in that document. No val or test file. Built by tools/data/add_event_type_classification.py."
+  wikievents_off_cls_role:
+    name: WikiEvents train, offset gold plus event-type and argument-role classifications
+    provenance: human
+    tasks: NER + event extraction + classification
+    license: see source
+    source_url: https://github.com/raspberryice/gen-arg
+    hf_jsonl: whr778/wikievents_off_cls_role
+    language: [en]
+    description: "TRAIN ONLY. The 199 wikievents_off_cls documents plus a second multi-label classification, event_role. labels is the 56 argument roles; true_label is the set present in that document. The event_type classification is unchanged. No val or test file."
   casie_off:
     name: CASIE train, OFFSET-ANCHORED event gold (TODO #26)
     provenance: human
