@@ -34,6 +34,11 @@ it):
 Full workflow: [TRAINING.md §3a-2](../train/TRAINING.md). Costing method and the measured
 purity table: [`notes/ANNOTATION_ECONOMICS.md`](notes/ANNOTATION_ECONOMICS.md).
 
+The annotations from those runs are proprietary. Each corpus has a card in
+[`docs/notices/`](docs/notices/README.md). The notice sits on the annotation
+record where the file already has a provenance object, and in a sidecar
+otherwise. Public benchmarks converted here are not in that list.
+
 **The two contracts an annotated record must satisfy**, both enforced by
 `annotate_casualty.py` with the drop rate printed: field values are VERBATIM substrings of
 the source (the boundary head locates fields as spans, so a paraphrase trains nothing and

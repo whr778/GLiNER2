@@ -31,6 +31,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _split import dumps_record
 from annotation import rules
+from annotation.notice import COPYRIGHT
 from synthetic.providers import AnthropicProvider, ProviderConfig
 
 PRONOUNS = {"he", "she", "they", "him", "her", "them", "his", "their", "hers", "theirs", "its", "it", "we",
@@ -220,7 +221,8 @@ def main() -> int:
         rows.append({"input": u["text"], "output": {}, "coref_clusters": cl,
                      "provenance": {"source": args.corpus, "doc_index": i, "window": w, "char_offset": u["offset"],
                                     "annotator": model, "batch_id": batch_id,
-                                    **({"draws": args.draws, "vote": "pair majority"} if args.draws > 1 else {})}})
+                                    **({"draws": args.draws, "vote": "pair majority"} if args.draws > 1 else {}),
+                                    "notice": COPYRIGHT}})
     out = Path(f"data/{args.corpus}_coref_llm.{args.split}.jsonl")
     with out.open("w", encoding="utf-8") as fh:
         for r in rows:

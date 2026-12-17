@@ -231,6 +231,14 @@ def _fetch_if_missing(path: str):
         # "the split does not exist" would drop corpora on a box with no network.
         print(f"[data] {repo} has no {p.name}; that split does not exist for this corpus.")
         return ABSENT_SPLIT
+    key = canonical_dataset_key(p.name.rsplit(".", 2)[0])
+    from annotation_notice import download_notice, is_annotated, notice_filename
+    if is_annotated(key):
+        try:
+            download_notice(repo, key, p.parent)
+            print(f"[data] notice {p.parent / notice_filename(key)}")
+        except RemoteEntryNotFoundError:
+            print(f"[data] {repo} has no {notice_filename(key)}")
 
 
 def _dedupe_paths(paths: List[str], split: str) -> List[str]:

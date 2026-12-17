@@ -81,6 +81,36 @@ def test_eb22d_h100_config_wants_base_cmnee_val():
     assert "data/scaling_joint/cmnee.val.jsonl" in wanted
 
 
+def test_restore_notice_filename_and_line(tmp_path, monkeypatch):
+    """The restore helper asks for ``<dataset>_notice.md`` and that file carries the notice."""
+    import huggingface_hub
+    from annotation_notice import notice_body
+
+    jobs = restore.with_notices([
+        ("whr778/cc_news_haiku45", "cc_news_haiku45.train.jsonl",
+         tmp_path / "cc_news_haiku45.train.jsonl"),
+        ("whr778/wikievents", "wikievents.train.jsonl", tmp_path / "wikievents.train.jsonl"),
+    ])
+    notices = [job for job in jobs if str(job[1]).endswith("_notice.md")]
+    assert notices == [(
+        "whr778/cc_news_haiku45",
+        "cc_news_haiku45_notice.md",
+        tmp_path / "cc_news_haiku45_notice.md",
+    )]
+
+    def fake_download(repo_id, filename, repo_type="dataset", local_dir=None, token=None):
+        assert filename == "cc_news_haiku45_notice.md"
+        path = Path(local_dir) / filename
+        path.write_text(notice_body("cc_news_haiku45") + "\n", encoding="utf-8")
+        return str(path)
+
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", fake_download)
+    from annotation_notice import download_notice
+    written = download_notice("whr778/cc_news_haiku45", "cc_news_haiku45", tmp_path)
+    assert written.name == "cc_news_haiku45_notice.md"
+    assert "Internal Research Use Only" in written.read_text(encoding="utf-8")
+
+
 def test_belongs_to_corpus_scopes_prefix_strictly():
     assert restore._belongs_to_corpus("anatem", "anatem.train.jsonl")
     assert restore._belongs_to_corpus("anatem", "anatem.jsonl")

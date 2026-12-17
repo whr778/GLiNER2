@@ -2,6 +2,11 @@
 
 `/data/*` is gitignored; a few small corpora are re-included in `.gitignore`.
 
+Annotations produced in this project carry a research-use notice in
+`tools/data/docs/notices/` and `data/notices/`. That notice covers the
+annotations. It does not relicense the source text, and it is not a public
+license.
+
 The two `synthetic_haiku45_5k` corpora are NOT committed -- they live in private
 HuggingFace dataset repos and the trainer pulls a split on demand when it is
 missing locally (`hf_jsonl` in `tools/train/dataset_registry.yaml`, fetched by

@@ -127,6 +127,27 @@ def test_build_model_card_structure_and_honesty():
     assert "Effective license: Non-commercial" in card
     assert "FiNER-ORD (cc-by-nc-4.0)" in card
     assert "ACE 2005" in card
+    assert "## Annotation notice" not in card
+
+
+def test_annotation_notice_appears_only_for_an_annotated_dataset():
+    """A run on Roe's annotations quotes the notice. A converted benchmark does not."""
+    from annotation_notice import notice_body
+    config = type("C", (), {"experiment_name": "demo"})()
+    common = dict(
+        model_name="m", base_model="jhu-clsp/mmBERT-base", cfg={"model": {}},
+        config=config, results={}, eval_metrics=None, test_metrics=None,
+        generated_at="2026-12-17",
+    )
+    card = build_model_card(dataset_keys=["cc_news_haiku45"], **common)
+    body = notice_body("cc_news_haiku45")
+    assert body and "Internal Research Use Only" in body
+    assert "## Annotation notice" in card
+    assert "Internal Research Use Only" in card
+    assert "commoncrawl.org/terms-of-use" in card
+    plain = build_model_card(dataset_keys=["wikievents"], **common)
+    assert "## Annotation notice" not in plain
+    assert "Internal Research Use Only" not in plain
 
 
 def test_build_model_card_with_counts_and_descriptions():

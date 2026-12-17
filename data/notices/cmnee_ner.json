@@ -1,0 +1,25 @@
+{
+  "corpus": "cmnee_ner",
+  "annotator": "William Roe",
+  "year": 2026,
+  "notice": "Copyright © 2026 William Roe. All Rights Reserved. Internal Research Use Only — Do Not Redistribute.",
+  "source": "The underlying text is the CMNEE corpus (https://github.com/2086482524/CMNEE). It remains subject to that corpus's terms and must not be exported outside the research environment.",
+  "covers": "The notice covers the entity annotations added in this project, including the entity types carried on `cmnee_typed`. It does not cover the CMNEE event annotations.",
+  "access": [
+    "These annotations are Proprietary / All Rights Reserved, Internal Research Use Only. Do not add a public LICENSE.md such as CC BY or MIT.",
+    "Licenses govern distribution. If the files stay inside the lab, there is no third-party licensee.",
+    "A public license file inside a private folder can be mistaken for redistribution permission if someone later uploads the folder.",
+    "External collaborators at another institution need a Data Use Agreement from the institution, not a Creative Commons license.",
+    "If an employer owns the IP, check with them before any license or external share."
+  ],
+  "closing": "This reflects standard research data management practices and is not formal legal advice.",
+  "files": [
+    "data/cmnee_ner.train.jsonl",
+    "data/cmnee_ner.val.jsonl",
+    "data/cmnee_ner.test.jsonl",
+    "data/cmnee_ner_off.train.jsonl",
+    "data/cmnee_typed.train.jsonl",
+    "data/cmnee_typed.val.jsonl",
+    "data/cmnee_typed.test.jsonl"
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "corpus": "zh_multitask",
+  "annotator": "William Roe",
+  "year": 2026,
+  "notice": "Copyright © 2026 William Roe. All Rights Reserved. Internal Research Use Only — Do Not Redistribute.",
+  "source": "The underlying text of the annotated articles is Simplified Chinese news from shaowenchen/news_zh. It remains subject to the original publishers' copyrights and must not be exported outside the research environment. `zh_multitask_noreplay` is those articles alone.",
+  "covers": "The notice covers the annotations on the news_zh articles: entities, relations, events, classifications, and structures.",
+  "access": [
+    "These annotations are Proprietary / All Rights Reserved, Internal Research Use Only. Do not add a public LICENSE.md such as CC BY or MIT.",
+    "Licenses govern distribution. If the files stay inside the lab, there is no third-party licensee.",
+    "A public license file inside a private folder can be mistaken for redistribution permission if someone later uploads the folder.",
+    "External collaborators at another institution need a Data Use Agreement from the institution, not a Creative Commons license.",
+    "If an employer owns the IP, check with them before any license or external share."
+  ],
+  "closing": "This reflects standard research data management practices and is not formal legal advice.",
+  "files": [
+    "data/zh_multitask.train.jsonl",
+    "data/zh_multitask.val.jsonl",
+    "data/zh_multitask.test.jsonl",
+    "data/zh_multitask_noreplay.train.jsonl",
+    "data/zh_multitask_noreplay.val.jsonl",
+    "data/zh_multitask_noreplay.test.jsonl"
+  ]
+}

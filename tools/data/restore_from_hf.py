@@ -152,6 +152,29 @@ def plan(registry):
     return api, jobs, sorted(unrecoverable)
 
 
+def with_notices(jobs):
+    """Add ``<dataset>_notice.md`` beside each annotated corpus this restore fetches.
+
+    The file comes from the same repo as the JSONL, through the same download
+    loop. A converted benchmark is not in the notice list and gains nothing.
+    """
+    from annotation_notice import dataset_names, notice_filename
+    names = sorted(dataset_names(), key=len, reverse=True)
+    seen = set()
+    extra = []
+    for repo, name, local in jobs:
+        if str(name).endswith("_notice.md"):
+            continue
+        base = Path(name).name
+        match = next((key for key in names if _belongs_to_corpus(key, base)), None)
+        if match is None or (repo, match) in seen:
+            continue
+        seen.add((repo, match))
+        filename = notice_filename(match)
+        extra.append((repo, filename, Path(local).parent / filename))
+    return list(jobs) + extra
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--all", action="store_true", help="every corpus the registry can restore")
@@ -195,6 +218,7 @@ def main():
             for a in never:
                 print(f"   {a}")
 
+    jobs = with_notices(jobs)
     if not jobs:
         raise SystemExit("*** no mirrored file is visible to this token for this request -- that is a token or "
                          "access problem, not an empty restore. Check `HF account:` above.")
@@ -208,10 +232,20 @@ def main():
             print(f"   ... and {len(todo) - 40} more")
     else:
         from huggingface_hub import hf_hub_download
+        from huggingface_hub.errors import RemoteEntryNotFoundError
+        from annotation_notice import download_notice
         for i, (repo, name, local) in enumerate(todo, 1):
             local.parent.mkdir(parents=True, exist_ok=True)
-            hf_hub_download(repo_id=repo, filename=name, repo_type="dataset",
-                            local_dir=str(local.parent), token=os.environ.get("HF_TOKEN"))
+            if str(name).endswith("_notice.md"):
+                dataset_name = Path(name).name[: -len("_notice.md")]
+                try:
+                    download_notice(repo, dataset_name, local.parent)
+                except RemoteEntryNotFoundError:
+                    print(f"  [{i}/{len(todo)}] NOTICE ABSENT {repo} :: {name}")
+                    continue
+            else:
+                hf_hub_download(repo_id=repo, filename=name, repo_type="dataset",
+                                local_dir=str(local.parent), token=os.environ.get("HF_TOKEN"))
             print(f"  [{i}/{len(todo)}] {local}")
 
     if args.all and unrecoverable:

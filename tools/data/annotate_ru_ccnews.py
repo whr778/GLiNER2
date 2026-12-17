@@ -27,6 +27,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _split import dumps_record, normalize_group_key  # noqa: E402
 from annotation import rules  # noqa: E402
+from annotation.notice import COPYRIGHT  # noqa: E402
 from annotate_coref import clusters, parse as parse_clusters, render  # noqa: E402
 from annotate_long_news import (  # noqa: E402
     CLASSIFICATION_TASKS, ENTITY_SEEDS, EVENT_SEEDS, RELATION_SEEDS,
@@ -228,7 +229,8 @@ def annotate_one(api, rec: dict, max_tokens: int, effort: str) -> tuple[dict | N
         "provenance": {"model": MODEL, "annotator": "annotate_ru_ccnews.py",
                        "reasoning_effort": effort,
                        "verbatim_kept": kept, "verbatim_dropped": dropped,
-                       "coref": coref_status},
+                       "coref": coref_status,
+                       "notice": COPYRIGHT},
     }
     status = "ok" if coref_status in ("ok", "too_few_mentions") else "partial"
     return row, status, tin, tout, reasoning, ticks

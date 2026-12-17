@@ -117,6 +117,9 @@ test_api_client.py
 !/data/casualty_ft.train.jsonl
 !/data/casualty_ft.val.jsonl
 !/data/casualty_ft.test.jsonl
+# Annotation-rights sidecars. The JSONL stays ignored.
+!/data/notices/
+!/data/notices/**
 # The synthetic_haiku45_5k corpora are NOT committed: they live in private HF
 # dataset repos and the trainer pulls them on demand (dataset_registry.yaml
 # `hf_jsonl`, tools/train/train.py `_fetch_if_missing`).

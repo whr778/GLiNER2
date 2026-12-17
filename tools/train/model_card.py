@@ -324,6 +324,21 @@ def _data_section(datasets: List[tuple], counts: Optional[Dict[str, Dict[str, in
     return "\n".join(rows)
 
 
+def _annotation_notice_section(datasets: List[tuple]) -> str:
+    """Notice for each annotated training set. Empty when the run uses none."""
+    from annotation_notice import notice_body
+    blocks = []
+    for key, entry in datasets:
+        body = notice_body(key)
+        if not body:
+            continue
+        name = entry.get("name", key) if entry else key
+        blocks.append(f"### {name}\n\n{body}")
+    if not blocks:
+        return ""
+    return "## Annotation notice\n\n" + "\n\n".join(blocks)
+
+
 def _license_section(verdict: LicenseVerdict, base_name, base_license) -> str:
     order = ["non-commercial", "research-only", "unverified", "share-alike", "permissive"]
     titles = {
@@ -632,6 +647,11 @@ def build_model_card(
         f"- **Experiment:** `{getattr(config, 'experiment_name', '—')}`",
         "",
         _data_section(datasets, dataset_counts),
+    ]
+    notice = _annotation_notice_section(datasets)
+    if notice:
+        parts += ["", notice]
+    parts += [
         "",
         _training_section(config, cfg, results, generated_at),
         "",
