@@ -1,9 +1,9 @@
-# WikiEvents argument-role classification treatment.
+# WikiEvents event-type and argument-role classifications. loss_reduction global.
 #
 # Control: ab/wikievents-eb23a-eventcls.yaml, the event-type treatment. Not the 2026-12-02
 # loguniform run: this file already has the event_type classification, and the only added
-# variable is a second classification, event_role. Launch after the event-type run has a
-# validation score. Select on eval_event_argument_strict_micro_f1.
+# variable is a second classification, event_role. Train, val, and test each carry both.
+# Select on eval_event_argument_strict_micro_f1.
 # Single-run floor: ±0.02 strict micro-F1.
 model:
   pretrained: whr778/gliner2-eb23a
@@ -85,6 +85,5 @@ data:
   event_files:
     wikievents_off_cls_role:
       train: data/wikievents_off_cls_role.train.jsonl
-    wikievents_off_cls:
-      val: data/wikievents_off_cls.val.jsonl
-      test: data/wikievents_off_cls.test.jsonl
+      val: data/wikievents_off_cls_role.val.jsonl
+      test: data/wikievents_off_cls_role.test.jsonl

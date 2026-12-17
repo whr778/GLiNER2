@@ -592,7 +592,7 @@ datasets:
     source_url: https://github.com/raspberryice/gen-arg
     hf_jsonl: whr778/wikievents_off_cls_role
     language: [en]
-    description: "TRAIN ONLY. The 199 wikievents_off_cls documents plus a second multi-label classification, event_role. labels is the 56 argument roles; true_label is the set present in that document. The event_type classification is unchanged. No val or test file."
+    description: "The 199 wikievents_off_cls train documents plus the 20 dev documents and the 20 test documents. Each document keeps its event_type classification and gains a second multi-label event_role classification. Role labels are the 56 train roles; true_label is the set present. Val adds Regulator and test adds Position, each gold on one argument and absent from the train menu. Events, offsets, and the event_type classification are unchanged. Built by tools/data/add_event_type_classification.py."
   casie_off:
     name: CASIE train, OFFSET-ANCHORED event gold (TODO #26)
     provenance: human
