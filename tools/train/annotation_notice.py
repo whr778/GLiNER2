@@ -27,6 +27,7 @@ ALIASES = {
     "cmnee_typed": "cmnee_ner",
     "duee_typed": "duee_ner",
     "cmnee_ner_off": "cmnee_ner",
+    "cmnee_cls_role": "cmnee_ner",
 }
 
 # JSONL lives on a Hub repo whose registry key is not this corpus name.

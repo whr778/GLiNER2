@@ -602,6 +602,15 @@ datasets:
     hf_jsonl: whr778/casie_off
     language: [en]
     description: "val/test are BYTE-IDENTICAL copies of casie.val/casie.test (strings, so the evaluator can score them and swapping the corpus leaves evaluation unchanged); TRAIN: the same 798 deduped documents as casie.train, in the same order, inputs byte-identical (3 documents whose old input carries soft hyphens kept exactly as the string records), with triggers and arguments as {text, start, end} in the cleaned text (convert_casie.py --offsets). CASIE's own offsets start one character late in some documents: 1,083 spans recovered by an exact-match shift, 9 left as strings. Gate: 24,594 spans, 0 not covering their text; events identical as text except 4 documents kept as string records; entities unchanged. Argument targets x1.87 -> x1.01 (eb21 collator, sampling off). Val/test stay in casie (strings)."
+  casie_off_cls_role:
+    name: CASIE offset gold plus event-type and argument-role classifications
+    provenance: human
+    tasks: NER + event extraction + classification
+    license: see source
+    source_url: https://github.com/Ebiquity/CASIE
+    hf_jsonl: whr778/casie_off_cls_role
+    language: [en]
+    description: "The 798 casie_off train documents plus the 95 val documents and the 107 test documents. Events and offsets unchanged. Each document gains a multi-label event_type classification and a multi-label event_role classification. Train menu is 5 types and 26 roles. Val and test add no labels. No document has an empty true_label. Built by tools/data/add_event_type_classification.py."
   cmnee_ner_off:
     name: CMNEE events + LLM entities (cmnee_ner) train, OFFSET-ANCHORED event gold (TODO #26)
     provenance: human
@@ -611,6 +620,15 @@ datasets:
     hf_jsonl: whr778/cmnee_ner_off
     language: [zh]
     description: "TRAIN ONLY. The same 9,281 documents as cmnee_ner.train, same order, entities unchanged, with event triggers and arguments as {text, start, end} in the cleaned text (convert_cmnee.py --offsets; every raw CMNEE offset is exact, 285 spans (0.35%) could not be placed after NFKC cleaning and stay strings). Gate: 81,710 spans, 0 not covering their text; events identical as text. Argument targets x1.85 -> x1.00 (eb21 collator, sampling off). Val/test stay in cmnee (strings)."
+  cmnee_cls_role:
+    name: CMNEE offset gold plus event-type and argument-role classifications
+    provenance: {events: human, entities: llm_real}
+    tasks: NER + event extraction + classification
+    license: see source
+    source_url: https://github.com/2086482524/CMNEE
+    hf_jsonl: whr778/cmnee_cls_role
+    language: [zh]
+    description: "Train is the 9,281 cmnee_ner_off documents. Val is the 1,606 human cmnee documents and test is the 2,724. Events and offsets unchanged. Each document gains a multi-label event_type classification and a multi-label event_role classification. Train menu is 8 types and 11 roles. Val and test add no labels. No document has an empty true_label. Entity labels on train stay the partial LLM annotations. Built by tools/data/add_event_type_classification.py."
   rams_merged:
     name: RAMS, one record per passage (events of repeated passages unioned)
     provenance: human

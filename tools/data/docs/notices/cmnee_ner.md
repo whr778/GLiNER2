@@ -31,3 +31,6 @@ This reflects standard research data management practices and is not formal lega
 - `data/cmnee_typed.train.jsonl`
 - `data/cmnee_typed.val.jsonl`
 - `data/cmnee_typed.test.jsonl`
+- `data/cmnee_cls_role.train.jsonl`
+- `data/cmnee_cls_role.val.jsonl`
+- `data/cmnee_cls_role.test.jsonl`
