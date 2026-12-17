@@ -35,6 +35,7 @@ from train import (  # noqa: E402  (path set above)
 )
 
 from gliner2.inference.schema import derive_schema  # noqa: E402
+from gliner2.models.base import dumps_config  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -77,8 +78,7 @@ def _write(model_dir: Path, schema: dict | None) -> None:
         cfg.pop("default_schema", None)
     else:
         cfg["default_schema"] = schema
-    p.write_text(json.dumps(cfg, indent=2, ensure_ascii=False, sort_keys=True) + "\n",
-                 encoding="utf-8")
+    p.write_text(dumps_config(cfg), encoding="utf-8")
 
 
 def main() -> None:

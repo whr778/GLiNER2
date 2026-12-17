@@ -98,7 +98,7 @@ import yaml
 
 from gliner2.configuration import unreachable_config_keys
 from gliner2 import AutoExtractor
-from gliner2.inference.schema import derive_schema, merge_schemas
+from gliner2.inference.schema import derive_schema, merge_schemas, order_default_schema
 from gliner2.training import estimate_eta, evaluate_checkpoint, make_compute_metrics, sweep_thresholds
 from gliner2.training.metrics import DEFAULT_THRESHOLD_GRID, _selection_score, make_sweeping_compute_metrics
 from gliner2.training.eval_metrics import compute_metrics_per_head, per_head_report, pick_per_head_thresholds
@@ -2365,11 +2365,14 @@ def resolve_default_schema(
     partial_annotation: Optional[Dict[str, List[str]]] = None,
     base_schema: Optional[Dict] = None,
 ) -> Optional[Dict]:
-    """Build ``config.json`` ``default_schema`` under ``dataset`` | ``train`` | ``union_base``."""
+    """Build ``config.json`` ``default_schema`` under ``dataset`` | ``train`` | ``union_base``.
+
+    Task groups are stored in eval build order. Training shuffle does not apply.
+    """
     if mode == "train":
-        return derive_schema(train_recs) or None
+        return order_default_schema(derive_schema(train_recs)) or None
     if mode == "union_base":
-        return merge_schemas(base_schema, derive_schema(train_recs)) or None
+        return order_default_schema(merge_schemas(base_schema, derive_schema(train_recs))) or None
     if mode != "dataset":
         raise ValueError(f"Unknown default_schema_mode: {mode!r}")
 
@@ -2393,7 +2396,7 @@ def resolve_default_schema(
                         schema["open_vocab"] = ov
                     else:
                         schema.pop("open_vocab", None)
-    return schema or None
+    return order_default_schema(schema) or None
 
 
 def _build_training_config(cfg: Dict) -> TrainingConfig:

@@ -1238,6 +1238,20 @@ class ExtractorConfig(PretrainedConfig):
         """
         return super().from_dict(migrate_config_dict(config_dict), **kwargs)
 
+    def to_json_string(self, use_diff: bool = True) -> str:
+        """Serialize this config the way ``config.json`` is written.
+
+        Transformers sorts every key. ``default_schema`` task groups stay in
+        eval build order instead, and non-ASCII labels are written as characters.
+        """
+        if use_diff is True:
+            config_dict = self.to_diff_dict()
+        else:
+            config_dict = self.to_dict()
+        config_dict = self._encode_special_floats(config_dict)
+        from gliner2.models.base import dumps_config
+        return dumps_config(config_dict)
+
     def __init__(
         self,
         model_name: str = "bert-base-uncased",

@@ -174,6 +174,16 @@ def reduce_by_task(
         if query_mask is not None:
             active = active & query_mask
         denominator = active.to(dtype).sum().clamp_min(1)
+    elif mode == "sum":
+        # Same mask as ``_reduce``: a masked query contributes nothing, and the
+        # contributions add to the raw total because ``sum`` does not divide.
+        if query_mask is not None and keep_f.dim() >= 2:
+            keep_f = keep_f * query_mask.unsqueeze(-1).to(dtype)
+        per_query = (elementwise * keep_f).sum(-1)
+        denominator = per_query.new_ones(())
+        active = keep.any(-1)
+        if query_mask is not None:
+            active = active & query_mask
     else:
         raise ValueError(f"unknown reduction mode {mode!r}")
 

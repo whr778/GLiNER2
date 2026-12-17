@@ -133,6 +133,35 @@ def expand_entity_wildcards(entities: Any) -> Any:
 # Scanned across 130 corpora before adding this: nothing in the repository collides.
 _RESERVED_OUTPUT_KEYS = ("entities", "relation_extraction", "event_extraction")
 
+# Eval build order from SchemaTransformer._infer_from_json, under the key names
+# config.json already uses. `structures` is that file's name for `json_structures`.
+# Training may permute groups when shuffle_task_order is on; this schema must not.
+_DEFAULT_SCHEMA_TASK_KEYS = (
+    "structures",
+    "entities",
+    "relations",
+    "events",
+    "classifications",
+)
+
+
+def order_default_schema(schema: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Return ``default_schema`` with task groups in eval build order.
+
+    ``open_vocab`` and any other key stay after those groups, in the order
+    they already had. An empty schema stays empty.
+    """
+    if not schema:
+        return {}
+    ordered: Dict[str, Any] = {}
+    for key in _DEFAULT_SCHEMA_TASK_KEYS:
+        if key in schema:
+            ordered[key] = schema[key]
+    for key, value in schema.items():
+        if key not in ordered:
+            ordered[key] = value
+    return ordered
+
 
 def derive_schema(records: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     """Union a multi-task extraction schema from the gold ``output`` of records.
@@ -145,7 +174,8 @@ def derive_schema(records: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     marker instead, so consumers still see the model does that task (and can
     scaffold the field) while the concrete dims stay runnable. ``Schema.from_dict``
     ignores ``open_vocab``. Used to co-locate the schema a model was trained on
-    into its config, and by the viewer to derive corpus presets.
+    into its config, and by the viewer to derive corpus presets. Task-group
+    keys are emitted in eval build order.
     """
     from collections import Counter
 
@@ -261,20 +291,23 @@ def derive_schema(records: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     # field. Concrete dims above stay runnable; Schema.from_dict ignores this key.
     if open_vocab:
         schema["open_vocab"] = open_vocab
-    return schema
+    return order_default_schema(schema)
 
 
 def merge_schemas(
     base_schema: Optional[Dict[str, Any]],
     added_schema: Optional[Dict[str, Any]],
 ) -> Dict[str, Any]:
-    """Union two ``default_schema`` dicts, respecting ``open_vocab`` and ``_OPEN_VOCAB_LIMIT``."""
+    """Union two ``default_schema`` dicts, respecting ``open_vocab`` and ``_OPEN_VOCAB_LIMIT``.
+
+    Task-group keys come back in eval build order.
+    """
     base = dict(base_schema or {})
     added = dict(added_schema or {})
     if not base:
-        return dict(added)
+        return order_default_schema(dict(added))
     if not added:
-        return dict(base)
+        return order_default_schema(dict(base))
 
     out: Dict[str, Any] = {}
     open_vocab: List[str] = []
@@ -352,7 +385,7 @@ def merge_schemas(
 
     if open_vocab:
         out["open_vocab"] = open_vocab
-    return out
+    return order_default_schema(out)
 
 
 def _configs_to_builder(

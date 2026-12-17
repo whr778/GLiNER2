@@ -801,6 +801,9 @@ class ExtractorTrainer:
             changed = apply_schema_dropout(self.processor.sampling_config, setting)
             logger.info("schema_dropout: %s -- set %d removal probabilities (%s)", setting, len(changed),
                         ", ".join(f"{k}={v}" for k, v in sorted(changed.items())) or "none changed")
+        enabled = bool(getattr(config, "shuffle_task_order", True))
+        self.processor.sampling_config.shuffle_task_order = enabled
+        logger.info("shuffle_task_order: %s", enabled)
         self._log_span_residual_init()
         coref_applied = apply_coref_clusters_mode(self.model, config)
         if coref_applied:

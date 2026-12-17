@@ -394,6 +394,10 @@ class SamplingConfig:
     synthetic_label_prob: float = 0.5
     include_true_label_prob: float = 0.5
     max_num_labels: int = 1000
+    # Permute task groups together (structures, entities, relations, events,
+    # classifications). Within-group shuffles are the flags above. Read only
+    # while is_training is true, so eval and inference stay in build order.
+    shuffle_task_order: bool = True
 
 
 # =============================================================================
@@ -1206,8 +1210,8 @@ class SchemaTransformer:
         # Process classifications
         self._process_classifications(schema, schemas, labels, types, sampling)
 
-        # Shuffle task order during training
-        if sampling:
+        # Task-group order. sampling is set only while is_training is true.
+        if sampling and sampling.shuffle_task_order:
             order = list(range(len(types)))
             random.shuffle(order)
             schemas = [schemas[i] for i in order]

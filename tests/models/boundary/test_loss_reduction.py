@@ -35,6 +35,20 @@ def test_per_query_reduction_is_invariant_to_other_query_length():
     assert not torch.allclose(_two_query_loss(4, "global"), _two_query_loss(64, "global"))
 
 
+def test_sum_task_contributions_add_to_the_reduced_sum():
+    from gliner2.models.boundary.losses import _reduce, reduce_by_task
+
+    elementwise = torch.tensor([[[1.0, 2.0, 3.0], [4.0, 5.0, 0.0]]])
+    keep = torch.tensor([[[True, True, False], [True, False, True]]])
+    query_mask = torch.tensor([[True, False]])
+    task_ids = torch.tensor([[0, 2]])
+    total = _reduce(elementwise, keep, query_mask, "sum")
+    shares = reduce_by_task(elementwise, keep, query_mask, "sum", task_ids, 4)
+    assert torch.allclose(shares.sum(), total)
+    assert torch.allclose(shares[0], torch.tensor(3.0))
+    assert torch.allclose(shares[2], torch.tensor(0.0))
+
+
 def test_sum_reduction_returns_masked_loss_sum():
     logits = torch.zeros(1, 1, 3)
     targets = torch.zeros_like(logits)

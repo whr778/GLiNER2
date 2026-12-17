@@ -252,6 +252,34 @@ class EncodedBatch:
 # Base model
 # =============================================================================
 
+def dumps_config(payload: dict) -> str:
+    """Serialize a config dict the way ``config.json`` is written.
+
+    Dict keys are sorted, as transformers does with ``sort_keys=True``, except
+    ``default_schema`` task groups, which stay in eval build order. Non-ASCII
+    labels are written as characters.
+    """
+    import json
+
+    from gliner2.inference.schema import order_default_schema
+
+    def sort_json(value):
+        if isinstance(value, dict):
+            return {key: sort_json(item) for key, item in sorted(value.items())}
+        if isinstance(value, list):
+            return [sort_json(item) for item in value]
+        return value
+
+    prepared = {}
+    for key in sorted(payload):
+        value = payload[key]
+        if key == "default_schema" and isinstance(value, dict):
+            prepared[key] = order_default_schema(sort_json(value))
+        else:
+            prepared[key] = sort_json(value)
+    return json.dumps(prepared, indent=2, ensure_ascii=False) + "\n"
+
+
 def rewrite_config_as_utf8(save_directory) -> None:
     """Re-emit config.json with real characters instead of \\uXXXX escapes.
 
@@ -261,6 +289,9 @@ def rewrite_config_as_utf8(save_directory) -> None:
     股东减持. The two parse identically -- this is readability, not correctness -- but the
     label set is an INPUT to this model, and a vocabulary nobody can read is a vocabulary
     nobody checks. Chinese labels hid in exactly that way for two runs.
+
+    The rewrite also keeps ``default_schema`` task groups in eval build order.
+    A sorted dump would alphabetize them.
     """
     import json
     from pathlib import Path as _Path
@@ -269,8 +300,7 @@ def rewrite_config_as_utf8(save_directory) -> None:
     if not path.is_file():
         return
     payload = json.loads(path.read_text(encoding="utf-8"))
-    path.write_text(json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
-                    encoding="utf-8")
+    path.write_text(dumps_config(payload), encoding="utf-8")
 
 
 def _pad_hidden_states(

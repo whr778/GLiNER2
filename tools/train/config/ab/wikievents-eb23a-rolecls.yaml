@@ -59,6 +59,7 @@ training:
   negative_gold_full_roles: true
   expand_argument_coref: false
   schema_dropout: false
+  shuffle_task_order: true
   sliding_window: true
   max_len: 4096
   window_stride: 3072

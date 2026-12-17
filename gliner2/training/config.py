@@ -209,6 +209,11 @@ class TrainingConfig:
     # at their defaults (2026-10-23: the relation drop is per gold INSTANCE and flips labels to
     # negatives, the event drop is per TYPE; they deserve separate decisions).
     schema_dropout: Union[bool, Dict[str, float]] = True
+    # Permute schema task-group order during training. The trainer copies this
+    # onto SamplingConfig.shuffle_task_order. Default true is today's behavior
+    # when the key is absent. Eval and inference set is_training False and do
+    # not shuffle.
+    shuffle_task_order: bool = True
 
     # Restored feature knobs (pre-boundary; consumed by tools/train/train.py).
     # checkpoint_restart: resume selection ('last' | 'highest' | None).
