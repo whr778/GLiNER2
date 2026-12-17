@@ -8,8 +8,11 @@
 # (ner_uk), Vietnamese (phoner_covid19, bkee, vietnamese_ecommerce_ner),
 # Hindi (hiner, indee_hi), Bengali (indee_bn), Assamese (naamapadam_as),
 # German/French/Spanish/Italian/Polish/Dutch/Portuguese (gliner_multilingual,
-# which also contains English), and the combined MasakhaNER and MasakhaNEWS
-# files (20 and 16 languages).
+# which also contains English), the combined MasakhaNER and MasakhaNEWS
+# files (20 and 16 languages), and English NER
+# (pile_ner_standard_labels, already v4 names, so the map applies).
+# nuner_full stays out: 209,017 open-vocabulary labels and 53% of train
+# records. No per-corpus dose.
 #
 # Left out: arafinnlp2024 (its train overlaps arbanking77), the per-language
 # Masakha files (the same documents as the combined files), WikiANN (a streamed
@@ -186,6 +189,7 @@ data:
   - data/gliner_multilingual
   - data/masakhaner
   - data/masakhanews
+  - data/pile_ner_standard_labels
   train_only:
   - docee_zh
   - cmnee_ner_off
