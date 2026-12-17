@@ -574,7 +574,7 @@ datasets:
     source_url: https://github.com/raspberryice/gen-arg
     hf_jsonl: whr778/wikievents_off_cls
     language: [en]
-    description: "TRAIN ONLY. The 199 wikievents_off documents, events and offsets unchanged, plus one multi-label event_type classification per document. labels is the 48 event types; true_label is the set present in that document. No val or test file. Built by tools/data/add_event_type_classification.py."
+    description: "The 199 wikievents_off train documents, events and offsets unchanged, plus the 20 wikievents dev documents and the 20 wikievents test documents. Each document gains one multi-label event_type classification. labels is the 48 train types; true_label is the set present in that document. Test adds Contact.RequestCommand.Correspondence, gold on one test event and absent from the train menu. Built by tools/data/add_event_type_classification.py."
   wikievents_off_cls_role:
     name: WikiEvents train, offset gold plus event-type and argument-role classifications
     provenance: human

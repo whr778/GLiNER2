@@ -85,6 +85,6 @@ data:
   event_files:
     wikievents_off_cls_role:
       train: data/wikievents_off_cls_role.train.jsonl
-    wikievents:
-      val: data/wikievents.dev.jsonl
-      test: data/wikievents.test.jsonl
+    wikievents_off_cls:
+      val: data/wikievents_off_cls.val.jsonl
+      test: data/wikievents_off_cls.test.jsonl

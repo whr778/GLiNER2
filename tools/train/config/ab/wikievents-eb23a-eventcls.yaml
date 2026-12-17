@@ -1,8 +1,9 @@
 # WikiEvents event-type classification treatment.
 #
 # Control: tools/train/config/events/wikievents-eb23a.yaml (the 2026-12-02 loguniform run).
-# One variable: the train file adds one multi-label event_type classification per document.
-# Events, offsets, val, and test are the control's. Select on eval_event_argument_strict_micro_f1.
+# One variable: every train, val, and test document adds one multi-label event_type classification.
+# Events and offsets are the control's. The classification labels are in the eval schema, so
+# event_argument strict micro-F1 is not the 2026-12-02 condition. Select on that metric anyway.
 # Single-run floor: ±0.02 strict micro-F1. An unlogged claim of +0.02 to +0.03 is the hypothesis, not a result.
 model:
   pretrained: whr778/gliner2-eb23a
@@ -84,6 +85,5 @@ data:
   event_files:
     wikievents_off_cls:
       train: data/wikievents_off_cls.train.jsonl
-    wikievents:
-      val: data/wikievents.dev.jsonl
-      test: data/wikievents.test.jsonl
+      val: data/wikievents_off_cls.val.jsonl
+      test: data/wikievents_off_cls.test.jsonl

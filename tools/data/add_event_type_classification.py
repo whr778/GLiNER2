@@ -44,13 +44,20 @@ def argument_roles(record: dict) -> list:
     return roles
 
 
-def append_classification(records: list, task: str, values_of) -> list:
+def append_classification(records: list, task: str, values_of, labels=None) -> list:
     """Copy ``records`` and append one multi-label classification.
 
     Existing classifications are kept. ``labels`` is every value ``values_of``
-    returns in the file, sorted. ``true_label`` is the set in that record.
+    returns in the file, sorted, unless a menu is passed. A passed menu must
+    cover every value in the file. ``true_label`` is the set in that record.
     """
-    labels = sorted({value for record in records for value in values_of(record)})
+    if labels is None:
+        labels = sorted({value for record in records for value in values_of(record)})
+    else:
+        labels = list(labels)
+        missing = sorted({value for record in records for value in values_of(record) if value not in set(labels)})
+        if missing:
+            raise ValueError(f"{task} values missing from the menu: {missing}")
     out = []
     for record in records:
         present_set = set(values_of(record))
@@ -76,10 +83,18 @@ def main() -> None:
     parser.add_argument("--src", type=Path, required=True)
     parser.add_argument("--dst", type=Path, required=True)
     parser.add_argument("--task", choices=("event_type", "event_role"), default="event_type")
+    parser.add_argument("--labels-from", type=Path, default=None,
+                        help="JSONL whose classification menu is reused, plus any value this file has that the menu lacks")
     args = parser.parse_args()
     records = [json.loads(line) for line in args.src.read_text(encoding="utf-8").splitlines() if line]
     extract = event_types if args.task == "event_type" else argument_roles
-    written = append_classification(records, args.task, extract)
+    labels = None
+    if args.labels_from is not None:
+        donor = [json.loads(line) for line in args.labels_from.read_text(encoding="utf-8").splitlines() if line]
+        menu = next(c["labels"] for row in donor for c in (row.get("output") or {}).get("classifications") or [] if c.get("task") == args.task)
+        present = {value for record in records for value in extract(record)}
+        labels = sorted(set(menu) | present)
+    written = append_classification(records, args.task, extract, labels)
     args.dst.write_text("".join(dumps_record(record) + "\n" for record in written), encoding="utf-8")
     added = written[0]["output"]["classifications"][-1] if written else {"labels": []}
     empty = sum(1 for record in written if not record["output"]["classifications"][-1]["true_label"])

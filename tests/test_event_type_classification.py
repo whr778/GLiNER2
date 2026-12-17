@@ -24,6 +24,37 @@ def test_true_labels_are_the_document_types_in_menu_order():
     assert written[0]["output"]["events"] == _record(["Life.Die", "Conflict.Attack", "Life.Die"])["output"]["events"]
 
 
+def test_a_passed_menu_is_kept_and_an_unknown_value_is_refused():
+    from add_event_type_classification import append_classification, event_types
+    records = [_record(["Life.Die"])]
+    written = append_classification(records, "event_type", event_types, labels=["Conflict.Attack", "Life.Die"])
+    classification = written[0]["output"]["classifications"][0]
+    assert classification["labels"] == ["Conflict.Attack", "Life.Die"]
+    assert classification["true_label"] == ["Life.Die"]
+    try:
+        append_classification(records, "event_type", event_types, labels=["Conflict.Attack"])
+    except ValueError as exc:
+        assert "Life.Die" in str(exc)
+    else:
+        raise AssertionError("a gold type outside the menu was accepted")
+
+
+def test_eval_schema_keeps_multi_label():
+    from gliner2.training.eval_metrics import _schema_from_gold
+    schema = _schema_from_gold({"classifications": [{
+        "task": "event_type",
+        "labels": ["Conflict.Attack", "Life.Die"],
+        "true_label": ["Life.Die"],
+        "multi_label": True,
+    }]})
+    assert schema["classifications"] == [{
+        "task": "event_type",
+        "labels": ["Conflict.Attack", "Life.Die"],
+        "true_label": ["N/A"],
+        "multi_label": True,
+    }]
+
+
 def test_a_role_classification_is_appended_beside_the_type_classification():
     from add_event_type_classification import append_classification, argument_roles
     base = add_event_type_classification([

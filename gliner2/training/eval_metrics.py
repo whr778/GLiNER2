@@ -840,7 +840,10 @@ def _schema_from_gold(output: Dict) -> Dict:
             task = c.get("task")
             labels = c.get("labels")
             if isinstance(task, str) and isinstance(labels, list) and labels:
-                cls_schema.append({"task": task, "labels": list(labels), "true_label": ["N/A"]})
+                entry = {"task": task, "labels": list(labels), "true_label": ["N/A"]}
+                if c.get("multi_label"):
+                    entry["multi_label"] = True
+                cls_schema.append(entry)
         if cls_schema:
             schema["classifications"] = cls_schema
 
