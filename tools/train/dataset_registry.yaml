@@ -575,6 +575,15 @@ datasets:
     hf_jsonl: whr778/wikievents_off_cls
     language: [en]
     description: "The 199 wikievents_off train documents, events and offsets unchanged, plus the 20 wikievents dev documents and the 20 wikievents test documents. Each document gains one multi-label event_type classification. labels is the 48 train types; true_label is the set present in that document. Test adds Contact.RequestCommand.Correspondence, gold on one test event and absent from the train menu. Built by tools/data/add_event_type_classification.py."
+  wikievents_off_role:
+    name: WikiEvents offset gold plus an argument-role classification
+    provenance: human
+    tasks: NER + event extraction + classification
+    license: see source
+    source_url: https://github.com/raspberryice/gen-arg
+    hf_jsonl: whr778/wikievents_off_role
+    language: [en]
+    description: "The 199 wikievents_off train documents plus the 20 wikievents dev documents and the 20 wikievents test documents. Events and offsets unchanged. Each document gains one multi-label event_role classification and no event_type classification. labels is the 56 train roles; true_label is the set present. Val adds Regulator and test adds Position, each gold on one argument and absent from the train menu. 13 train documents, 1 val document, and 1 test document have an empty true_label. Built by tools/data/add_event_type_classification.py."
   wikievents_off_cls_role:
     name: WikiEvents train, offset gold plus event-type and argument-role classifications
     provenance: human
