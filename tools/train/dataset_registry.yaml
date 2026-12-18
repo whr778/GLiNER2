@@ -18,6 +18,14 @@
 # description (one-sentence qualitative summary for the model card).
 
 base_models:
+  whr778/gliner2-eb25b:
+    name: gliner2-eb25b
+    license: derived from jhu-clsp/mmBERT-base
+    source_url: https://huggingface.co/whr778/gliner2-eb25b
+  whr778/gliner2-eb25a:
+    name: gliner2-eb25a
+    license: derived from jhu-clsp/mmBERT-base
+    source_url: https://huggingface.co/whr778/gliner2-eb25a
   whr778/gliner2-eb24a:
     name: gliner2-eb24a
     license: derived from jhu-clsp/mmBERT-base
@@ -931,6 +939,27 @@ datasets:
     source_url: https://catalog.ldc.upenn.edu/LDC2006T06
     language: [en]
     description: "ACE 2005 with offset-anchored event trigger/argument spans and gold entity coreference clusters."
+  ace2005_doc_eng:
+    name: ACE 2005 English, document-level events
+    tasks: NER + relations + events + coreference
+    license: LDC (LDC2006T06)
+    source_url: https://catalog.ldc.upenn.edu/LDC2006T06
+    language: [en]
+    description: "LDC-licensed English ACE 2005 rebuilt with convert_ace2005.py --merge-event-mentions: one event record per ACE event, coreferent triggers on that record. Not redistributable."
+  ace2005_doc_ara:
+    name: ACE 2005 Arabic, document-level events
+    tasks: NER + relations + events + coreference
+    license: LDC (LDC2006T06)
+    source_url: https://catalog.ldc.upenn.edu/LDC2006T06
+    language: [ar]
+    description: "LDC-licensed Arabic ACE 2005 rebuilt with convert_ace2005.py --merge-event-mentions: one event record per ACE event, coreferent triggers on that record. Not redistributable."
+  ace2005_doc_zho:
+    name: ACE 2005 Chinese, document-level events
+    tasks: NER + relations + events + coreference
+    license: LDC (LDC2006T06)
+    source_url: https://catalog.ldc.upenn.edu/LDC2006T06
+    language: [zh]
+    description: "LDC-licensed Chinese ACE 2005 rebuilt with convert_ace2005.py --merge-event-mentions: one event record per ACE event, coreferent triggers on that record. Not redistributable."
   masakhaner:
     name: MasakhaNER 2.0
     tasks: NER (20 African languages, 4 types)
