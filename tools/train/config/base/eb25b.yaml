@@ -85,10 +85,14 @@ training:
   negative_label_seed: 42
   output_dir: ./out/eb25b
   experiment_name: eb25b
+  # 2x H100 80GB. Per-GPU batch 8, accum 1, eval batch 4.
+  # Effective batch is 8 x 1 x 2 = 16, the same as a 4 x 4 single-GPU run.
+  # Launch with torchrun --nproc_per_node=2. data_parallel is a no-op.
+  # event_base_run.sh rescales a 4x4 file, so set KEEP_BATCH_SHAPE=1.
   data_parallel: false
   num_epochs: 5
-  batch_size: 4
-  gradient_accumulation_steps: 4
+  batch_size: 8
+  gradient_accumulation_steps: 1
   encoder_lr: 2.0e-05
   task_lr: 0.0005
   warmup_ratio: 0.05
@@ -121,7 +125,7 @@ training:
   expand_argument_coref: false
   ignore_missing_entities: true
 eval:
-  batch_size: 2
+  batch_size: 4
   threshold: 0.3
   threshold_sweep: true
   eval_by_language: true
