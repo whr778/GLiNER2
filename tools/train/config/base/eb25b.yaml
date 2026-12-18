@@ -1,15 +1,16 @@
 # eb25b. The eb25a train mix. Val and test stay the eb24a sets, so a score
-# here can be compared to eb24a. Three changes from eb24a, all in this file:
+# here can be compared to eb24a. Key points relative to eb24a:
 #
 # 1. nuner_full stays out. 209,017 open-vocabulary labels and 53% of the
 #    eb25a-with-nuner train records. No pretrain stage.
-# 2. pile_ner_standard_labels is in train only. Its keys are already v4
-#    names, so the taxonomy map applies. It is not labels_passthrough.
-# 3. The other corpora added after eb24a are train_only too, including
-#    arbanking77 and masakhanews, so a new classification head cannot pick
-#    the checkpoint. gliner_multilingual stays on the map: on 5,000 train
-#    records the v4 map rewrote 51% of entity uses, mostly onto the v4
-#    spelling (organization -> Organization).
+# 2. pile_ner_standard_labels stays out. Upstream Pile-NER-definition is
+#    sparse definition Q&A, not exhaustive NER; collapsing definitions to v4
+#    entity labels leaves unannotated spans as false intra-label negatives.
+# 3. The corpora added after eb24a are train_only, including arbanking77 and
+#    masakhanews, so a new classification head cannot pick the checkpoint.
+#    gliner_multilingual stays on the map: on 5,000 train records the v4 map
+#    rewrote 51% of entity uses, mostly onto the v4 spelling
+#    (organization -> Organization).
 #
 # No per-corpus dose. ignore_missing_entities still skips a gold span that
 # misses a segmented:* token edge; count those drops per language before
@@ -193,7 +194,6 @@ data:
   - data/gliner_multilingual
   - data/masakhaner
   - data/masakhanews
-  - data/pile_ner_standard_labels
   train_only:
   - docee_zh
   - cmnee_ner_off
@@ -232,7 +232,6 @@ data:
   - gliner_multilingual
   - masakhaner
   - masakhanews
-  - pile_ner_standard_labels
   partial_annotation:
     cmnee_ner_off:
     - entities

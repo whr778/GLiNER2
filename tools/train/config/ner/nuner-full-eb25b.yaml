@@ -1,0 +1,70 @@
+# NuNER (numind/NuNER, open-vocabulary NER + descriptions), warm-started from eb25b.
+# Language: 96% en (multilingual tail). Tasks: entities. No relations, no events.
+# Private Hub: whr778/nuner_full. This file does not start a job.
+#
+# Train/val/test are data/nuner_full.{train,val,test}.jsonl
+# (784,182 / 98,076 / 98,275; 0 cross-split overlap, 0 empty entity records).
+# 209,017 exact open-vocab entity classes in train (99.99% carry entity_descriptions).
+# data.labels_passthrough keeps nuner_full labels raw so the v4 map does not touch them.
+# Max combined text + description length is 2,220 chars, so max_len: 2048 and
+# sliding_window: false fit every record. word_splitter: segmented:* matches eb25b.
+#
+# Effective batch = 16 (8 x 2 on 1 GPU; on 2 GPUs with torchrun --nproc_per_node=2,
+# set gradient_accumulation_steps: 1 to preserve effective batch = 16).
+# Single-run noise floor: ±0.02 strict micro-F1.
+model:
+  pretrained: whr778/gliner2-eb25b
+  architecture: boundary
+  word_splitter: "segmented:*"
+
+training:
+  checkpoint_restart: null
+  output_dir: ./out/nuner-full-eb25b
+  experiment_name: nuner_full_eb25b
+  data_parallel: false
+  num_epochs: 3
+  batch_size: 8
+  gradient_accumulation_steps: 2
+  encoder_lr: 2.0e-5
+  task_lr: 2.0e-4
+  encoder_lr_backbone_only: true
+  warmup_ratio: 0.10
+  scheduler_type: cosine
+  bf16: true
+  fp16: false
+  max_grad_norm: 1.0
+  eval_strategy: epoch
+  metric_for_best: eval_entity_strict_micro_f1
+  greater_is_better: true
+  save_best: true
+  save_total_limit: 2
+  save_epoch_checkpoint: true
+  logging_steps: 50
+  num_workers: 4
+  validate_data: false
+  allow_invalid_samples: true
+  ignore_missing_entities: true
+  error_policy: skip
+  on_capacity_exceeded: truncate_with_warning
+  schema_dropout: false
+  sliding_window: false
+  max_len: 2048
+  gradient_checkpointing: true
+  pin_memory: true
+  early_stopping: false
+  seed: 42
+  default_schema_mode: dataset
+
+eval:
+  batch_size: 16
+  threshold: 0.5
+  eval_by_language: false
+
+labels_file: labels/unified-full-v4.yaml
+
+data:
+  corpora:
+    - data/nuner_full
+  labels_passthrough:
+    - nuner_full
+  event_files: {}
