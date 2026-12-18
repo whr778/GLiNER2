@@ -1,0 +1,111 @@
+# ACE 2005 (LDC2006T06, EN + AR + ZH) rank-16 LoRA on frozen eb24a.
+#
+# Same recipe as ace2005-lora-eb23a.yaml. ACE was held out of eb24a. eb24a
+# has no word_splitter, so this file leaves the checkpoint splitter.
+# Rank-16 LoRA on eb23a did not adapt Arabic events (event_argument strict
+# micro-F1 0.0000). This is that recipe on eb24a.
+#
+# Score the zero-shot eb24a control on these splits before comparing:
+#
+#   uv run python tools/train/eval.py \
+#     --checkpoint whr778/gliner2-eb24a \
+#     --config tools/train/config/ace2005/ace2005-lora-eb24a.yaml \
+#     --split val --model-schema
+#
+# Single-run noise floor: ±0.02 strict micro-F1 (±0.041 on relations).
+model:
+  pretrained: whr778/gliner2-eb24a
+  architecture: boundary
+  boundary_head:
+    relation_keep_gold_pairs: true
+    relation_argument_proposal_threshold: 0.05
+    relation_loss_weight: 2.0
+    record_coref_link_weight: 0.0
+    record_argument_coref_copy: none
+    record_argument_coref_boost: 0.0
+    report_task_losses: true
+
+negative_sampling:
+  k_sampling: loguniform
+
+training:
+  checkpoint_restart: null
+  output_dir: ./out/ace2005-lora-eb24a
+  experiment_name: ace2005_lora_eb24a
+  data_parallel: false
+  num_epochs: 8
+  batch_size: 4
+  gradient_accumulation_steps: 4
+  encoder_lr: 1.0e-4
+  task_lr: 3.0e-4
+  encoder_lr_backbone_only: true
+  warmup_ratio: 0.10
+  scheduler_type: cosine
+  bf16: true
+  fp16: false
+  max_grad_norm: 1.0
+  gold_injection_start: 0.75
+  gold_injection_end: 0.25
+  eval_strategy: epoch
+  metric_for_best: eval_overall_strict_head_macro_f1
+  greater_is_better: true
+  save_best: true
+  save_total_limit: 3
+  save_epoch_checkpoint: true
+  logging_steps: 10
+  num_workers: 2
+  validate_data: false
+  allow_invalid_samples: true
+  ignore_missing_entities: true
+  suppress_orphaned_queries: true
+  error_policy: skip
+  on_capacity_exceeded: truncate_with_warning
+  relation_gold_pairs: nearest
+  negative_pools: auto
+  negative_labels_per_dim:
+    entities: 7
+    events: 33
+  negative_label_seed: 42
+  negative_gold_full_roles: true
+  expand_argument_coref: false
+  schema_dropout: false
+  sliding_window: true
+  max_len: 4096
+  window_stride: 3072
+  gradient_checkpointing: true
+  pin_memory: true
+  early_stopping: false
+  seed: 42
+  use_lora: true
+  lora_r: 16
+  lora_alpha: 32.0
+  lora_dropout: 0.0
+  lora_target_modules:
+    - encoder
+    - boundary_head
+    - record_decoder
+    - relation_scorer
+    - mention_link
+  save_adapter_only: true
+  default_schema_mode: dataset
+
+eval:
+  batch_size: 2
+  threshold: 0.3
+  threshold_sweep: true
+  calibration_menu: model_schema
+  calibrate_min_field_pair_logit: [-10.0, -4.0, -2.0]
+  global_decode: true
+  eval_by_language: true
+  metric_sweep: true
+  model_schema: true
+
+labels_file: labels/unified-full-v4.yaml
+
+data:
+  office_ace: true
+  corpora:
+    - data/ace2005_eng
+    - data/ace2005_ara
+    - data/ace2005_zho
+  event_files: {}
