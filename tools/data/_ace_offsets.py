@@ -1,6 +1,7 @@
 """Measure ACE character displacement without exporting text or source identifiers."""
 
 import json
+import unicodedata
 from collections import Counter
 from functools import cached_property
 
@@ -62,10 +63,12 @@ def scan_offsets(paths, parse, mode):
             records.append(row)
     issues = [issue for item in findings for issue in item["issues"]]
     shifts = Counter(i["apf_shift"] for i in issues if i["applied"] and "apf_shift" in i)
+    repairs = Counter(i.get("boundary_repair") for i in issues if i["applied"])
     report = dict(mode=mode, status="PASS" if scanned and not failed else "FAIL",
                   documents=scanned, failed_documents=failed, verified_spans=checked,
                   corrected=sum(i["applied"] for i in issues),
                   apf_minus_one=shifts[-1], apf_plus_one=shifts[1],
+                  cluster_end=repairs["cluster_end"], local_plus_one=repairs["local_plus_one"],
                   boundaries=boundary_summary(issues),
                   unresolved=sum(not i["applied"] for i in issues), findings=findings)
     return report, records if report["status"] == "PASS" else []
@@ -184,6 +187,10 @@ class OffsetEvidence:
         delta = next(iter(votes))
         if not delta or votes[delta] < 2:
             return None
+        return self._shifted_span(cs, surface, scope, delta)
+
+    def _shifted_span(self, cs, surface, scope, delta):
+        """Verify the adjusted source interval against the actual normalized input."""
         _, candidate = project(cs, self.text, self.ldc_map, apf_shift=delta)
         if not candidate:
             return None
@@ -193,6 +200,32 @@ class OffsetEvidence:
         if self.text[start:end] == surface:
             return candidate, delta
         return None
+
+    def boundary_correction(self, cs, issue, scope):
+        """Preserve an exact source end or use an independently bracketed +1 shift."""
+        boundary = issue["boundary"]
+        surface = self.normalize(cs.text)
+        if boundary["source"] == "exact":
+            if boundary["split_start"] or not boundary["split_end"] or not issue["projected"]:
+                return
+            start, stop = issue["projected"]
+            end = start + len(surface)
+            cluster_start, cluster_end = self.ldc_map[issue["apf"][1]]
+            if not (cluster_start < end < stop == cluster_end):
+                return
+            if scope and not (scope[0] <= start and end <= scope[1]):
+                return
+            if self.text[start:end] == surface and all(unicodedata.combining(c) for c in self.text[end:stop]):
+                issue.update(correction=(start, end), boundary_repair="cluster_end")
+            return
+
+        if boundary["source_matches"] != [(1, 1)] or not boundary["corroborated"]:
+            return
+        if issue["apf"][0] < 0 or issue["apf_votes"]["-1"]:
+            return
+        shifted = self._shifted_span(cs, surface, scope, 1)
+        if shifted:
+            issue.update(correction=shifted[0], apf_shift=1, boundary_repair="local_plus_one")
 
     def neighbors(self, start, end):
         """Require matching shifts on both sides, including any tied neighbors."""

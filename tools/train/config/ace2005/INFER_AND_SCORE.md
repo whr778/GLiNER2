@@ -24,11 +24,16 @@ For an unresolved mention, the converter tests −1, 0 and +1 against the origin
 
 `apf_votes` gives the independent counts per shift; `apf_shift` is added to both inclusive APF endpoints. `apf_minus_one` and `apf_plus_one` count applied source-coordinate corrections within `corrected`, not additional corrections. The separate `shift` field is for local corrections in normalized text.
 
-`Boundaries:` summarizes unresolved annotations with coordinates and a nonempty surface, excluding dependent relation errors. With `--report`, share just this line and the status line. The JSON report has the same `boundaries` summary and a `boundary` entry per measured issue. These measurements never authorize a correction.
+If those checks fail, two boundary repairs are available. Both require a verbatim match in normalized input within any resolved scope:
+
+- `cluster_end` keeps the projected start when the original source slice is exact and only the end splits a normalization cluster. Only trailing combining marks in that cluster can fall outside the repaired span. The document text is unchanged.
+- `local_plus_one` requires `1,1` as the only exact source adjustment for the target and the nearest independent annotations on both sides, including ties. Distant zero votes are allowed; a −1 vote blocks it. This count is included in `apf_plus_one`.
+
+`Boundaries:` summarizes unresolved annotations with coordinates and a nonempty surface, excluding dependent relation errors. With `--report`, share just this line and the status line. The JSON report has the same `boundaries` summary and a `boundary` entry per measured issue.
 
 - `source_matches` and `projected_matches` test all nine `start,end` adjustments independently in tagless SGML and normalized input. `0,-1` means shorten the end by one; `0,0` is the unchanged control. `multiple` means more than one exact match, `none` means no match, and `unavailable` means no projection. Source offsets follow the document's escape convention, decoding literal escapes after slicing.
 - `source` and `projected` classify the unchanged slice by the first comparison that agrees: exact, NFKC, converter normalization, or ignoring Unicode marks. `split_start` and `split_end` count boundaries inside a shared normalization cluster. No marks are removed from the data.
-- `corroborated` counts source adjustments also supported by the nearest non-overlapping, globally unique annotations on both sides. All ties must agree on one pair. This is local evidence, not proof of placement.
+- `corroborated` counts source adjustments also supported by the nearest non-overlapping, globally unique annotations on both sides. `plus_one_neighbors` groups remaining `1,1` cases by left/right evidence; e.g. `1,1/0,0` means only the left neighbor supports the shift.
 
 Reports contain document ordinals in sorted traversal order, no filenames, source IDs, paths or text. `apf` uses inclusive ends; `projected` and `correction` use exclusive ends. `nearest_shifts` lists up to five signed start differences in normalized characters. `unresolved` counts issues, not distinct mentions: one missing entity can also invalidate a relation or argument. `verified_spans` counts only passing documents. Omit `--report` for JSON on stdout, or supply a new `.json` file. Exit 1 means unresolved issues or no documents; a failing `diagnose` can still yield a passing `audit`.
 

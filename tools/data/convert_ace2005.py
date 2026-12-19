@@ -420,16 +420,18 @@ def parse_apf(
                     break
         cs = parent.find(f"{tag}/charseq")
         issue = evidence.measure(cs, kind, scope)
+        if issue["apf"] and issue["length"] and (issue["correction"] is None or not correct_offsets):
+            if diagnostics is None:
+                source = "".join(
+                    tok if literal_escapes else html.unescape(tok)
+                    for tok in SGM_TOKEN_RE.findall(sgm_text) if not tok.startswith("<")
+                )
+                diagnostics = BoundaryDiagnostics(source, literal_escapes, evidence)
+            issue["boundary"] = diagnostics.measure(cs, issue)
+            if issue["correction"] is None and issue["occurrences"]:
+                evidence.boundary_correction(cs, issue, scope)
         issue["applied"] = correct_offsets and issue["correction"] is not None
         if offset_issues is not None:
-            if not issue["applied"] and issue["apf"] and issue["length"]:
-                if diagnostics is None:
-                    source = "".join(
-                        tok if literal_escapes else html.unescape(tok)
-                        for tok in SGM_TOKEN_RE.findall(sgm_text) if not tok.startswith("<")
-                    )
-                    diagnostics = BoundaryDiagnostics(source, literal_escapes, evidence)
-                issue["boundary"] = diagnostics.measure(cs, issue)
             offset_issues.append(issue)
         if issue["applied"]:
             stats["offsets_corrected"] += 1
@@ -928,7 +930,8 @@ def main() -> int:
             print(f"{report['status']}: documents={report['documents']} "
                   f"failed={report['failed_documents']} corrected={report['corrected']} "
                   f"unresolved={report['unresolved']} "
-                  f"apf_minus_one={report['apf_minus_one']} apf_plus_one={report['apf_plus_one']}")
+                  f"apf_minus_one={report['apf_minus_one']} apf_plus_one={report['apf_plus_one']} "
+                  f"cluster_end={report['cluster_end']} local_plus_one={report['local_plus_one']}")
             if report["boundaries"]["annotations"]:
                 print("Boundaries:", json.dumps(report["boundaries"], ensure_ascii=False))
         else:

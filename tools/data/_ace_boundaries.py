@@ -1,4 +1,4 @@
-"""Text-free ACE boundary measurements. No candidate is used for placement."""
+"""Text-free ACE boundary evidence for diagnosis and verified span repairs."""
 
 import html
 import unicodedata
@@ -103,6 +103,10 @@ def _pattern(matches):
     return f"{a},{b}"
 
 
+def _neighbor(vote):
+    return vote if isinstance(vote, str) else _pattern([vote])
+
+
 def boundary_summary(issues):
     """Count annotations, never dependent relation errors or applied corrections."""
     rows = [i["boundary"] for i in issues if "boundary" in i and not i["applied"]]
@@ -111,6 +115,10 @@ def boundary_summary(issues):
         summary[key] = Counter(r[key] for r in rows)
         summary[key + "_matches"] = Counter(_pattern(r[key + "_matches"]) for r in rows)
     summary["corroborated"] = Counter(_pattern([r["left"]]) for r in rows if r["corroborated"])
+    summary["plus_one_neighbors"] = Counter(
+        f"{_neighbor(r['left'])}/{_neighbor(r['right'])}"
+        for r in rows if r["source_matches"] == [(1, 1)]
+    )
     for key in ("split_start", "split_end"):
         summary[key] = sum(r[key] for r in rows)
     return summary
