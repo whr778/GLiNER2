@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from tools.data.build_negative_pools import scan
+from tools.data.build_negative_pools import _train_helpers, build_pools, scan
 
 
 def _write(tmp_path, name, records):
@@ -58,17 +58,47 @@ def test_the_pool_is_built_AFTER_the_label_map(tmp_path):
     With `LOC -> Location` in force, a pool holding BOTH would let an injector offer `LOC` as
     absent to a document whose gold says `Location` -- the same entity, asserted both ways.
     """
-    from tools.data.build_negative_pools import _train_helpers
-
-    category_fns, _, transform_record = _train_helpers()
-    fns = category_fns({"entities": {"map": {"LOC": "Location"}}})
+    train = _train_helpers()
+    fns = train._category_fns({"entities": {"map": {"LOC": "Location"}}})
     recs = [{"input": "he flew to Paris",
              "output": {"entities": {"LOC": ["Paris"]}}}]
     info = scan(_write(tmp_path, "aliased", recs), fns=fns, limit=0,
-                transform=transform_record)
+                transform=train.transform_record)
 
     assert info["entities"] == ["Location"], "the pool must hold canonical names only"
     assert "LOC" not in info["entities"]
+
+
+def test_passthrough_pool_matches_training_and_supplies_raw_negatives(tmp_path):
+    from gliner2.training.negatives import NegativeLabels
+
+    rows = [{"input": "kitchen shears", "output": {"entities": {"kitchen utensil": ["shears"]}}},
+            {"input": "Ada", "output": {"entities": {"person": ["Ada"]}}}]
+    paths = [_write(tmp_path, f"{name}.train", rows) for name in ("nuner_full", "taxonomy")]
+    cfg = {
+        "labels": {"style": {"name": "title_snake"}, "entities": {"map": {"person": "Human"}}},
+        "data": {"corpora": [str(tmp_path / name) for name in ("nuner_full", "taxonomy")],
+                 "labels_passthrough": ["nuner_full"]},
+    }
+    path = tmp_path / "config.yaml"
+    pools = build_pools(cfg, path)
+    assert pools["nuner_full"]["entities"] == ["kitchen utensil", "person"]
+    assert pools["taxonomy"]["entities"] == ["Human", "Kitchen_Utensil"]
+
+    train = _train_helpers()
+    fns = train._category_fns(train.load_labels_cfg(cfg, path))
+    records = train.read_transformed(list(map(str, paths)), fns, train.labels_passthrough(cfg))
+    neg = NegativeLabels(pools, {"entities": 1})
+    for i, expected in enumerate(("person", "kitchen utensil", "Human", "Kitchen_Utensil")):
+        record = records[i]
+        out = neg.inject(record["output"], i, record["_corpus"])
+        assert out["entities"] == {**record["output"]["entities"], expected: []}
+
+
+def test_pool_builder_refuses_unknown_passthrough(tmp_path):
+    cfg = {"data": {"corpora": ["data/nuner_full"], "labels_passthrough": ["nuner_ful"]}}
+    with pytest.raises(SystemExit, match="nuner_ful"):
+        build_pools(cfg, tmp_path / "config.yaml")
 
 
 def test_records_with_counts_are_reported_so_a_thin_dimension_is_visible(tmp_path):

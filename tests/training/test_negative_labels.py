@@ -5,9 +5,12 @@ loss weight, for a whole run -- so the properties below are the feature, not dec
 See LABEL_NEGATIVES_PLAN.md section 3.
 """
 
+import random
+import tracemalloc
+
 import pytest
 
-from gliner2.training.negatives import NegativeLabels
+from gliner2.training.negatives import NegativeLabels, _stable_seed
 
 # cmnee annotates events and NO entities; biored annotates entities and NO events. That
 # asymmetry is real (measured by tools/data/build_negative_pools.py) and is the whole reason
@@ -106,6 +109,52 @@ def test_pool_exhaustion_is_not_an_error():
     out = _neg({"entities": 5}).inject(dict(BIORED_REC), 0)
     added = set(out["entities"]) - set(BIORED_REC["entities"])
     assert added == {"Gene", "Species"}
+
+
+@pytest.mark.parametrize("size", [6, 128, 4096])
+def test_indexed_sampling_matches_sorted_difference_in_order(size):
+    labels = [f"type {i:04}" for i in reversed(range(size))]
+    pools = {"raw": {"annotates": {"entities": True}, "entities": labels + labels[:2]}}
+    neg = NegativeLabels(pools, {"entities": 20}, seed=42, gold_free_dims=True)
+    for epoch in (0, 2):
+        neg.set_epoch(epoch)
+        for i, keys in enumerate(([], labels[:2], labels[-2:], labels[1::3], labels)):
+            gold = {key: ["span"] for key in keys}
+            available = sorted(set(labels) - set(gold))
+            rng = random.Random(_stable_seed(42, epoch, i))
+            expected = rng.sample(available, min(20, len(available)))
+            out = neg.inject({"entities": gold}, i, "raw")
+            assert list(out["entities"]) == list(gold) + expected
+            assert all(out["entities"][key] == ["span"] for key in gold)
+
+
+def test_shared_signature_keeps_only_intersection_and_respects_veto():
+    pools = {
+        "a": {"annotates": {"entities": True}, "entities": ["Person", "City", "A"]},
+        "b": {"annotates": {"entities": True}, "entities": ["Person", "City", "B"]},
+    }
+    schema = {"entities": {"Person": ["Ada"]}}
+    neg = NegativeLabels(pools, {"entities": 20})
+    assert neg.inject(schema, 0, "a")["entities"] == {"Person": ["Ada"], "City": []}
+    pools["b"]["annotates"]["entities"] = False
+    assert NegativeLabels(pools, {"entities": 20}).inject(schema, 0, "a") == schema
+
+
+@pytest.mark.skipif(tracemalloc.is_tracing(), reason="requires isolated allocation tracing")
+def test_large_pool_injection_does_not_allocate_a_pool_per_record():
+    labels = [f"type {i}" for i in range(50_000)]
+    pools = {"raw": {"annotates": {"entities": True}, "entities": labels}}
+    neg = NegativeLabels(pools, {"entities": 20})
+    tracemalloc.start()
+    try:
+        for i in range(100):
+            out = neg.inject({"entities": {labels[i]: ["span"]}}, i, "raw")
+            assert len(out["entities"]) == 21
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    # Even a single shallow copy of the label list needs 400 KB on 64-bit Python.
+    assert peak < 256 * 1024
 
 
 def test_composition_line_can_actually_fail_an_AB_gate():

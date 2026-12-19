@@ -31,8 +31,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import random
+from bisect import bisect_left
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, FrozenSet, List, Optional
 
 DIMENSIONS = ("entities", "events", "relations", "structures")
 
@@ -41,6 +43,20 @@ def _stable_seed(*parts: Any) -> int:
     """Deterministic across processes, ranks and runs -- `hash()` is not."""
     h = hashlib.sha256("|".join(str(p) for p in parts).encode("utf-8")).digest()
     return int.from_bytes(h[:8], "little")
+
+
+def _sample_excluding(labels: tuple, gold: set, k: int, rng: random.Random) -> List[str]:
+    """Sample the sorted pool minus gold without copying it. Gold is a subset of labels."""
+    excluded = sorted(bisect_left(labels, label) for label in gold)
+    size = len(labels) - len(excluded)
+    chosen = []
+    for index in rng.sample(range(size), min(k, size)):
+        for skip in excluded:
+            if skip > index:
+                break
+            index += 1
+        chosen.append(labels[index])
+    return chosen
 
 
 class NegativeLabels:
@@ -52,6 +68,14 @@ class NegativeLabels:
                  gold_free_dims: bool = False, k_sampling: str = "fixed",
                  schedule: Optional[Dict[str, list]] = None, gold_full_roles: bool = False):
         self.pools = pools
+        # Fixed-size indexes per corpus, never per record or combination of candidates.
+        self._labels = {
+            name: {dim: frozenset(pool.get(dim) or ()) for dim in DIMENSIONS}
+            for name, pool in pools.items()
+        }
+        self._ordered_entities = {
+            name: tuple(sorted(dims["entities"])) for name, dims in self._labels.items()
+        }
         # ROLE-LIST SYMMETRY. An absent event type lists its FULL pool role list, a gold type only the roles
         # argued in its document, so a rarely argued role (CASIE Damage_Amount: 26 gold vs 1,543 absent
         # listings) became an "absent" cue that zeroed its type at inference (2026-10-17). On, every gold
@@ -187,30 +211,19 @@ class NegativeLabels:
         used = {d: g for d, g in gold.items() if g}
         if not used:
             return []
-        out = []
-        for name, pool in self.pools.items():
-            ok = True
-            for dim, labels in used.items():
-                have = pool.get(dim) or {}
-                have = set(have) if isinstance(have, (dict, list)) else set()
-                if not labels <= have:
-                    ok = False
-                    break
-            if ok:
-                out.append(name)
-        return out
+        return [name for name, pool in self._labels.items()
+                if all(labels <= pool[dim] for dim, labels in used.items())]
 
-    def _usable_pool(self, dim: str, candidates: List[str]) -> set:
+    def _usable_pool(self, dim: str, candidates: List[str]) -> FrozenSet[str]:
         """Intersection across candidates, and only where the corpus ANNOTATES the dim."""
-        pool: Optional[set] = None
+        pool = None
         for name in candidates:
             spec = self.pools[name]
             if not (spec.get("annotates") or {}).get(dim):
-                return set()          # one candidate that does not annotate it vetoes the dim
-            have = spec.get(dim) or {}
-            have = set(have) if isinstance(have, (dict, list)) else set()
+                return frozenset()    # one candidate that does not annotate it vetoes the dim
+            have = self._labels[name][dim]
             pool = have if pool is None else (pool & have)
-        return pool or set()
+        return pool or frozenset()
 
     def _own_pool(self, dim: str, corpus: Optional[str]):
         """(labels, spec) of the record's OWN corpus pool for a dimension it annotates, else empty."""
@@ -218,7 +231,7 @@ class NegativeLabels:
         if not (spec.get("annotates") or {}).get(dim):
             return set(), {}
         have = spec.get(dim) or {}
-        return (set(have) if isinstance(have, (dict, list)) else set()), (have if isinstance(have, dict) else {})
+        return self._labels[corpus][dim], (have if isinstance(have, dict) else {})
 
     # -- injection -------------------------------------------------------------------
     def inject(self, schema: Any, index: int, corpus: Optional[str] = None) -> Any:
@@ -241,8 +254,7 @@ class NegativeLabels:
             self.stats["no_candidate"] += 1
             return schema
 
-        import random as _random
-        rng = _random.Random(_stable_seed(self.seed, self.epoch, index))
+        rng = random.Random(_stable_seed(self.seed, self.epoch, index))
         out = dict(schema)
         added = 0
 
@@ -263,9 +275,13 @@ class NegativeLabels:
         k = 0 if "entities" in skip else k_for("entities")
         from_own = k and not gold["entities"] and gold_free
         if k and (gold["entities"] or from_own):
-            pool = sorted((self._usable_pool("entities", candidates) - gold["entities"]) if not from_own
-                          else self._own_pool("entities", corpus)[0])
-            chosen = rng.sample(pool, min(k, len(pool))) if pool else []
+            sources = [corpus] if from_own else candidates
+            usable = self._usable_pool("entities", sources)
+            if usable and len(sources) == 1:
+                chosen = _sample_excluding(self._ordered_entities[sources[0]], gold["entities"], k, rng)
+            else:
+                pool = sorted(usable - gold["entities"])
+                chosen = rng.sample(pool, min(k, len(pool)))
             if chosen and from_own:
                 self.stats["gold_free_injected"] += len(chosen)
             if chosen:

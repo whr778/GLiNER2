@@ -26,9 +26,8 @@ dimension while being refused as a source of NEGATIVES for it:
 
 POOLS ARE DERIVED AFTER LABEL UNIFICATION. If a pool held a pre-map alias (``LOC``) of a
 label present under its canonical name (``Location``), the injected negative would contradict
-the gold directly. This reuses the training pipeline's own transforms --
-``load_labels_cfg`` + ``_category_fns`` + ``transform_record`` from ``tools/train/train.py``
--- so the pool is built from exactly the records training sees.
+the gold directly. This uses the training pipeline's transforms and corpus-level
+``labels_passthrough`` so each pool uses the same spellings as its training records.
 
 AND FROM RECORDS, NOT FROM ``default_schema``. The persisted schema is capped:
 ``_OPEN_VOCAB_LIMIT = 1000`` drops a whole dimension past the limit, which is why the
@@ -65,7 +64,7 @@ def _train_helpers():
     spec = importlib.util.spec_from_file_location("_gliner2_train_helpers", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    return mod._category_fns, mod.load_labels_cfg, mod.transform_record
+    return mod
 
 
 def _partial_annotation(cfg: dict) -> dict:
@@ -179,8 +178,9 @@ def build_pools(cfg: dict, config_path: Path, limit: int = 0, log=print) -> dict
     derived corpus was absent from the static file, so 300 of 300 of its records were
     `no_candidate` and it received no negatives at all -- the static list is why.
     """
-    _category_fns, load_labels_cfg, transform_record = _train_helpers()
-    fns = _category_fns(load_labels_cfg(cfg, config_path))
+    train = _train_helpers()
+    fns = train._category_fns(train.load_labels_cfg(cfg, config_path))
+    passthrough = train.labels_passthrough(cfg)
     partial = _partial_annotation(cfg)
     known = _corpus_train_paths(cfg)
     unknown = sorted(set(partial) - set(known))
@@ -194,7 +194,8 @@ def build_pools(cfg: dict, config_path: Path, limit: int = 0, log=print) -> dict
         if not p.is_file():
             log(f"[pools] {name}: train file ABSENT at {path}")
             continue
-        info = scan(p, fns, limit, transform_record, office_ace=office_ace)
+        transforms = {} if train._corpus_of(path) in passthrough else fns
+        info = scan(p, transforms, limit, train.transform_record, office_ace=office_ace)
         # PARTIAL wins over the inferred value, and only in the safe direction: it can turn
         # annotation OFF, never on.
         for dim in sorted(partial.get(name, ())):
@@ -215,9 +216,11 @@ def main() -> int:
 
     config_path = Path(args.config)
     cfg = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-    _category_fns, load_labels_cfg, transform_record = _train_helpers()
-    fns = _category_fns(load_labels_cfg(cfg, config_path))
+    train = _train_helpers()
+    fns = train._category_fns(train.load_labels_cfg(cfg, config_path))
     print(f"[pools] label transforms active for: {sorted(fns) or 'NONE'}")
+    if passthrough := train.labels_passthrough(cfg):
+        print(f"[pools] unmapped corpora: {sorted(passthrough)}")
     for nm, dims in sorted(_partial_annotation(cfg).items()):
         print(f"[pools] PARTIAL {nm}: {sorted(dims)} — positives only, refused as negatives")
 
