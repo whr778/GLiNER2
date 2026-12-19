@@ -1357,6 +1357,17 @@ class SchemaTransformer:
         if sampling and random.random() < sampling.remove_entities_prob:
             return
 
+        if "_entity_mentions" in schema:
+            # Only placed mentions are positives. Keep explicitly empty menu entries
+            # (injected negatives), but don't teach an unplaced label as absent.
+            placed = {}
+            for mention in schema["_entity_mentions"]:
+                placed.setdefault(mention["label"], []).append(mention)
+            schema["entities"] = {
+                label: placed.get(label, []) for label, surfaces in schema["entities"].items()
+                if not surfaces or label in placed
+            }
+
         entity_fields = list(schema["entities"].keys())
         descs = schema.get("entity_descriptions", {})
         example_modes = ["none", "descriptions"]
@@ -1408,7 +1419,16 @@ class SchemaTransformer:
 
         relation_descriptions = schema.get("relation_descriptions", {})
         groups = {}
-        for item in schema["relations"]:
+        relations = schema["relations"]
+        pinned = "_relation_mentions" in schema
+        if pinned:
+            # One instance per annotated pair: neither Cartesian matching nor
+            # 'nearest' can reassign an endpoint to a different occurrence.
+            relations = [
+                {m["label"]: {"head": m["head"], "tail": m["tail"]}}
+                for m in schema["_relation_mentions"]
+            ]
+        for item in relations:
             if sampling and random.random() < sampling.remove_relations_prob:
                 continue
             for parent, fields in item.items():
@@ -1417,7 +1437,7 @@ class SchemaTransformer:
         for parent, occurrences in groups.items():
             field_names = list(occurrences[0].keys())
 
-            if sampling and "head" in field_names and "tail" in field_names:
+            if sampling and not pinned and "head" in field_names and "tail" in field_names:
                 if random.random() < sampling.swap_head_tail_prob:
                     idx_h = field_names.index("head")
                     idx_t = field_names.index("tail")

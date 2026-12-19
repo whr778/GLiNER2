@@ -707,6 +707,13 @@ def transform_record(record: Dict, fns: Dict) -> Dict:
     for key in ("output", "schema"):
         if isinstance(record.get(key), dict):
             rec[key] = _transform_container(record[key], fns)
+    for key, category in (("_entity_mentions", "entities"), ("_relation_mentions", "relations")):
+        fn = fns.get(category)
+        if fn and key in record:
+            rec[key] = [
+                dict(mention, label=label) for mention in record[key]
+                if (label := fn(mention["label"])) is not None
+            ]
     return rec
 
 
@@ -737,12 +744,17 @@ def labels_passthrough(cfg: Dict) -> Set[str]:
 
 
 _OFFICE_ACE = False
+_ACE_DOCUMENT = False
 
 
 def bind_data_flags(cfg: Dict) -> None:
-    """Remember ``data.office_ace`` for every later ``_read_records`` in this process."""
-    global _OFFICE_ACE
-    _OFFICE_ACE = bool((cfg.get("data") or {}).get("office_ace"))
+    """Select the ACE input contract for every split read in this process."""
+    global _OFFICE_ACE, _ACE_DOCUMENT
+    data = cfg.get("data") or {}
+    _OFFICE_ACE = bool(data.get("office_ace"))
+    _ACE_DOCUMENT = bool(data.get("ace_document"))
+    if _OFFICE_ACE and _ACE_DOCUMENT:
+        raise ValueError("data.office_ace splits mentions; it cannot be used with data.ace_document")
 
 
 def _is_office_ace(record: Dict) -> bool:
@@ -999,9 +1011,26 @@ def merge_shipped(best: Path) -> bool:
     return bh.get("record_merge_coreferent", "off") not in ("off", False, None)
 
 
+def _check_ace_coref(model, mode: str) -> None:
+    """Check the live warm start after applying the document arm's overrides."""
+    settings = model.boundary_settings
+    if (not settings.record_coref_link or settings.record_coref_link_weight <= 0
+            or settings.record_merge_coreferent != "link"):
+        raise ValueError("ACE document gold requires TriggerLink training and link decoding")
+    weight = settings.entity_coref_link_weight
+    threshold = settings.entity_coref_threshold
+    if mode == "enable":
+        if getattr(model, "mention_link", None) is None or weight <= 0 or threshold is None:
+            raise ValueError("ACE enable requires MentionLink, a positive loss weight and a decode threshold")
+    elif weight != 0 or threshold is not None:
+        raise ValueError("ACE ignore requires MentionLink loss and decoding to be disabled")
+    print(f"[ACE document] TriggerLink=link MentionLink={mode} weight={weight} threshold={threshold}")
+
+
 def _read_records(paths: List[str]) -> List[Dict]:
     """Read JSONL records. With ``data.office_ace``, office ACE side lists become GLiNER2 spans first."""
     from collections import Counter
+    from gliner2.training.ace_document import require_ace_document
 
     adapt = None
     if _OFFICE_ACE:
@@ -1023,6 +1052,8 @@ def _read_records(paths: List[str]) -> List[Dict]:
                     continue
                 rec = json.loads(line)
                 seen += 1
+                if _ACE_DOCUMENT:
+                    require_ace_document(rec, f"{p}:{seen}")
                 if adapt is not None and isinstance(rec, dict) and _is_office_ace(rec):
                     rec = adapt(rec, stats)
                     adapted += 1
@@ -2620,6 +2651,8 @@ def main(config_path: str) -> None:
         from gliner2.training.trainer import apply_coref_clusters_mode
         applied_coref = apply_coref_clusters_mode(model, config)
         print(f"[coref] coref_clusters=ignore -> disabled training coref_clusters + decode overrides {applied_coref}", flush=True)
+    if _ACE_DOCUMENT:
+        _check_ace_coref(model, config.coref_clusters)
 
     # `partial_annotation` is declared under `data:` but is consumed by the TRAINER, via
     # the negatives injector. Until 2026-09-22 nothing carried it across that gap, so the
@@ -2689,7 +2722,7 @@ def main(config_path: str) -> None:
             print(f"[labels] passthrough (labels NOT mapped): {sorted(passthrough)}")
         print(f"[labels] transforms: {', '.join(sorted(fns))}; "
               f"transformed {len(train_data)}/{len(eval_data)}/{len(test_data)} train/val/test records")
-    elif _OFFICE_ACE:
+    elif _OFFICE_ACE or _ACE_DOCUMENT:
         train_data = _read_records(train_data)
         eval_data = _read_records(eval_data)
         test_data = _read_records(test_data)
@@ -2772,6 +2805,8 @@ def main(config_path: str) -> None:
     # labels are an INPUT, so a consumer (viewer, pipeline) must replay the map training
     # applied, and decode the way this model was evaluated.
     model.config.label_map, model.config.inference_defaults = checkpoint_fields(labels_cfg, ev)
+    if _ACE_DOCUMENT or getattr(model.config, "ace_document", False):
+        model.config.ace_document = _ACE_DOCUMENT
     model.config.label_style = labels_cfg.get("style")
     selection_schema = _selection_schema(cfg, model.config) if eval_data else None
     if is_main:
@@ -3027,7 +3062,7 @@ def main(config_path: str) -> None:
         print(f"\n[blind test] scoring again under menu {menu_mode}")
         test_metrics["by_menu"] = {menu_mode: score_under_menu(
             AutoExtractor.from_pretrained(str(best)), cfg, config_path, menu_mode, "test", eval_bs, eval_thr, gd_kwargs)}
-    if test_metrics and merge_shipped(best):
+    if test_metrics and not _ACE_DOCUMENT and merge_shipped(best):
         # The shipped merge changes event identity, so these numbers are not comparable with a base that
         # decoded one event per mention. Score the SAME test once more with the merge off, beside them.
         print("\n[blind test] coreference merge ships in config.json: scoring again with it OFF (comparable to eb19)")

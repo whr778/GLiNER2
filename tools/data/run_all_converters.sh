@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Run every converter under tools/data/ except ACE 2005 (which the user
-# stratifies on their own LDC-licensed corpus). Writes split JSONL into
-# data/ and a per-step log to /tmp/converters.log so failures are easy
+# Run the base converters under tools/data/. Writes split JSONL into
+# data/ and a per-step log to $CONVERTERS_LOG so failures are easy
 # to diagnose without losing the rest of the run.
 #
 # Usage:
@@ -11,6 +10,7 @@
 #   - HuggingFace cache is reachable (most converters stream directly).
 #   - data/maven/train.jsonl       — manual MAVEN download (skipped if absent).
 #   - data/RAMS_1.0c/data/         — manual RAMS download (skipped if absent).
+#   - ACE2005_ROOT                 — licensed English/Arabic/Chinese folders (optional).
 #
 # SCOPE: base corpora only. This does NOT build the derived corpora (scaling slices,
 # warmstart/replay mixes, the Turkish dose arms, loc_control, zh_multitask) and does NOT
@@ -293,15 +293,23 @@ run_optional rams_test  "data/RAMS_1.0c/data/test.jsonlines"     uv run python t
 
 # ACE 2005 — LDC2006T06 (English, Arabic, Chinese; manual licensed copy, skipped when absent).
 # Override root at work via: ACE2005_ROOT=/path/to/ace_2005_td_v7/data tools/data/run_all_converters.sh
+# Keep mention controls separate from the merged document recipes. Fix hash order
+# as well as the split seed: the stratifier shuffles queues built from label sets.
+convert_ace2005() {
+  local input="$1" base="$2"; shift 2
+  PYTHONHASHSEED=0 uv run python tools/data/convert_ace2005.py --offsets "$@" \
+      --input "$input" --out "$base.jsonl" &&
+    uv run python tools/data/dedupe_splits.py "$base"
+}
+
 ACE2005_ROOT="${ACE2005_ROOT:-data/ace_2005_td_v7/data}"
 for ace_pair in English:eng Arabic:ara Chinese:zho; do
-  ace_dir="${ace_pair%%:*}"
+  ace_dir="$ACE2005_ROOT/${ace_pair%%:*}"
   ace_code="${ace_pair##*:}"
-  run_optional "ace2005_${ace_code}" "$ACE2005_ROOT/$ace_dir" \
-      uv run python tools/data/convert_ace2005.py --offsets \
-          --input "$ACE2005_ROOT/$ace_dir" --out "data/ace2005_${ace_code}.jsonl"
-  run_optional "ace2005_${ace_code}_dedupe" "data/ace2005_${ace_code}.train.jsonl" \
-      uv run python tools/data/dedupe_splits.py "data/ace2005_${ace_code}"
+  run_optional "ace2005_${ace_code}" "$ace_dir" \
+      convert_ace2005 "$ace_dir" "data/ace2005_${ace_code}"
+  run_optional "ace2005_doc_${ace_code}" "$ace_dir" \
+      convert_ace2005 "$ace_dir" "data/ace2005_doc_${ace_code}" --merge-event-mentions
 done
 
 # Labels, not text. The Chinese converters emit the SOURCE's labels: convert_duee.py

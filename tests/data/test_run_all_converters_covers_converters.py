@@ -112,6 +112,39 @@ def test_the_runner_does_not_name_a_script_that_is_gone():
     assert not absent, f"run_all_converters.sh invokes scripts that no longer exist: {absent}"
 
 
+def test_ace_runner_builds_both_gold_formats(tmp_path):
+    """Run only the licensed-data block, on an APF fixture outside the real data directory."""
+    import json
+    import os
+    import subprocess
+
+    from gliner2.training.ace_document import require_ace_document
+    from tests.test_ace2005_mention_filter import _write_ldc_full_pair
+
+    source = tmp_path / "licensed copy"
+    adj = source / "English" / "adj"
+    adj.mkdir(parents=True)
+    _write_ldc_full_pair(adj)
+    (tmp_path / "tools").symlink_to(ROOT / "tools", target_is_directory=True)
+    data = tmp_path / "data"
+    data.mkdir()
+    src = RUNNER.read_text(encoding="utf-8")
+    helpers = src[src.index("run_step() {"):src.index("# Small / fast")]
+    ace = src[src.index("# ACE 2005"):src.index("# Labels, not text.")]
+    env = dict(os.environ, ACE2005_ROOT=str(source), LOG=str(tmp_path / "log"),
+               UV_PROJECT=str(ROOT), UV_NO_SYNC="1", UV_OFFLINE="1")
+    subprocess.run(["bash", "-uc", helpers + ace], cwd=tmp_path, env=env, check=True)
+    assert {p.name for p in data.iterdir()} == {
+        f"ace2005_{prefix}eng.{split}.jsonl"
+        for prefix in ("", "doc_") for split in ("train", "val", "test")
+    }
+    mention = json.loads((data / "ace2005_eng.train.jsonl").read_text(encoding="utf-8"))
+    document = json.loads((data / "ace2005_doc_eng.train.jsonl").read_text(encoding="utf-8"))
+    require_ace_document(document, "runner")
+    assert [len(e["triggers"]) for e in mention["output"]["events"]] == [1, 1, 1]
+    assert [len(e["triggers"]) for e in document["output"]["events"]] == [1, 2]
+
+
 @pytest.mark.parametrize("prefix", sorted(EXCLUDED_PREFIXES))
 def test_each_exclusion_still_matches_something(prefix):
     """An exclusion that matches nothing is dead, and dead exclusions hide the next one.

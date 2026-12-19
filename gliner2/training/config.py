@@ -236,6 +236,8 @@ class TrainingConfig:
     partial_annotation: Optional[Dict[str, list]] = None
     sliding_window: bool = False
     window_stride: int = 256
+    # Compute selection metrics on the original documents; loss still uses bounded windows.
+    eval_full_documents: bool = False
     # data_parallel: DEPRECATED no-op. The trainer now uses DistributedDataParallel
     # (torchrun / local_rank); the old single-process nn.DataParallel path is gone.
     data_parallel: bool = False

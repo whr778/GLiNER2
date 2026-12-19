@@ -32,7 +32,8 @@ extractor config.json beside the adapter supplies label_map and inference_defaul
 An office ACE ``.jsonl`` or ``.json`` file keeps spans on ``event_facts`` and a
 string summary in ``output.events``. A record that still has those side lists is
 adapted with ``adapt_ace2005_office`` before the schema is built and before gold
-is written. A record that is already GLiNER2-shaped is left as written.
+is written. Document ACE checkpoints instead require merged gold and request
+in-engine MentionLink when enabled.
 
 Like the viewer: --model-schema starts from the schema the checkpoint ships (config.json
 default_schema), every decode setting not passed falls back to the checkpoint's
@@ -54,7 +55,7 @@ _OMIT = object()
 def prediction_row(rec: Dict[str, Any], pred: Dict[str, Any], gold_mapped: Any = _OMIT) -> Dict[str, Any]:
     """One ``--output`` line. The viewer lists a file only when ``input``, ``output`` and ``gold`` are present."""
     row = {"input": rec["input"], "output": pred, "gold": rec.get("output")}
-    if rec.get("coref_clusters"):
+    if rec.get("coref_clusters") is not None:
         row["gold_coref"] = rec["coref_clusters"]
     if gold_mapped is not _OMIT:
         row["gold_mapped"] = gold_mapped
@@ -71,7 +72,7 @@ def _office():
     return adapt_record, is_office_record, load_records
 
 
-def _read_records(inp: str) -> List[Dict[str, Any]]:
+def _read_records(inp: str, *, ace_document: bool = False) -> List[Dict[str, Any]]:
     """A literal string, a ``.txt`` file (one document), or a ``.jsonl`` / ``.json`` file.
 
     JSONL is one record per line. JSON is one object or a list, the same way
@@ -84,7 +85,10 @@ def _read_records(inp: str) -> List[Dict[str, Any]]:
         records: List[Dict[str, Any]] = []
         adapted = 0
         for record in load_records(path):
-            if is_office_record(record):
+            if ace_document and (record.get("output") or is_office_record(record)):
+                from gliner2.training.ace_document import require_ace_document
+                require_ace_document(record, f"{path}:{len(records) + 1}")
+            elif is_office_record(record):
                 record = adapt_record(record)
                 adapted += 1
             records.append(record)
@@ -233,6 +237,12 @@ def _decode_settings(args: argparse.Namespace, model) -> Dict[str, Any]:
         out["per_head_thresholds"] = dict(per_head)
     if getattr(args, "head_spans", False):
         out["head_spans"] = True
+    if getattr(args, "include_coref", False) or (
+        getattr(model.config, "ace_document", False)
+        and getattr(args, "entity_coref", None) is None
+        and getattr(model.boundary_settings, "entity_coref_threshold", None) is not None
+    ):
+        out["include_coref"] = True
     return out
 
 
@@ -301,14 +311,15 @@ def _parse_args(argv: List[str] = None) -> argparse.Namespace:
                    help="Give every event argument the entity_id of the entity on its exact span; arguments "
                         "with none get a derived entity under derived_entities (typed from the optional "
                         "role_types JSON). Needs --include-spans. See gliner2/inference/argument_links.py.")
-    p.add_argument("--entity-coref", type=float, default=None, metavar="LINK_THRESHOLD",
-                   help="Cluster predicted entity mentions + event arguments + pronouns with the trained entity "
-                        "coref link (gliner2/inference/entity_coref.py) into output['coref_clusters'], multi-mention "
-                        "clusters only. The value is the link-logit cut-off picked on val "
-                        "(tools/train/coref_threshold.py; 0.2 for gliner2-corefC-treatment). Needs --include-spans "
-                        "and a checkpoint with the link. With spans, an argument whose span matches a "
-                        "mention in exactly one of those clusters gets coref_cluster, and the cluster's "
-                        "other mentions are added according to --argument-coref-copy.")
+    coref = p.add_mutually_exclusive_group()
+    coref.add_argument("--include-coref", action="store_true",
+                        help="Request in-engine MentionLink clusters from the same forward pass as validation. "
+                             "Requires a checkpoint with mention_link and entity_coref_threshold enabled.")
+    coref.add_argument("--entity-coref", type=float, default=None, metavar="LINK_THRESHOLD",
+                        help="Re-encode separately to cluster predicted entities, event arguments and pronouns "
+                             "at a validation-selected link-logit threshold. Needs --include-spans and a "
+                             "checkpoint with mention_link. Writes multi-mention output['coref_clusters'] "
+                             "and attaches arguments according to --argument-coref-copy.")
     p.add_argument("--argument-coref-match", choices=["strict", "relaxed"], default=None,
                    help="How event arguments join coref_clusters: 'strict' (exact [start, end) match) or "
                         "'relaxed' (exact first, then unambiguous character overlap). "
@@ -431,7 +442,6 @@ def main(argv: List[str] = None) -> None:
     if args.entity_coref is not None and not args.include_spans:
         raise SystemExit("--entity-coref clusters predicted spans and needs --include-spans.")
     role_types = load_role_types(args.link_arguments) if args.link_arguments else None
-    records = _read_records(args.input)
     model_id, load_extra = _split_model_subfolder(args.model)
     word_splitter = (args.word_splitter or "").strip() or None
     load_kwargs = {
@@ -441,6 +451,8 @@ def main(argv: List[str] = None) -> None:
     if word_splitter is not None:
         load_kwargs["word_splitter"] = word_splitter
     model = AutoExtractor.from_pretrained(model_id, **load_kwargs)
+    ace_document = getattr(model.config, "ace_document", False)
+    records = _read_records(args.input, ace_document=ace_document)
     print(f"[infer] device {getattr(model, 'device', args.device)}")
     print(f"[infer] word_splitter {_word_splitter_report(model, word_splitter)}")
     if args.entity_coref is not None and getattr(model, "mention_link", None) is None:
@@ -448,6 +460,8 @@ def main(argv: List[str] = None) -> None:
     # Decode reads the merge from boundary_settings, so it is applied the way eval applies overrides.
     apply_boundary_overrides(model, _coref_overrides(args))
     s = getattr(model, "boundary_settings", None)
+    if ace_document and args.entity_coref is not None and s.entity_coref_threshold is None:
+        raise SystemExit("--entity-coref cannot re-enable MentionLink on an ACE document ignore checkpoint.")
     if s is not None:
         print(f"[infer] coreferent merge {s.record_merge_coreferent} (link threshold "
               f"{s.record_coref_link_threshold}, link {'trained' if s.record_coref_link else 'absent'})")
@@ -484,6 +498,9 @@ def main(argv: List[str] = None) -> None:
         print(f"[infer] schema {', '.join(f'{k}={len(v)}' for k, v in schema.items())}")
     print(f"[infer] label_map rewrites: {json.dumps(rewrites, ensure_ascii=False) if rewrites else 'none'}")
     decode = _decode_settings(args, model)
+    if decode.get("include_coref") and (getattr(model, "mention_link", None) is None
+                                        or getattr(s, "entity_coref_threshold", None) is None):
+        raise SystemExit("--include-coref needs a checkpoint with mention_link and an enabled entity_coref_threshold.")
     print(f"[infer] decode {decode} (model max_len {getattr(model.config, 'max_len', '?')} tokens; "
           f"checkpoint inference_defaults {getattr(model.config, 'inference_defaults', None)})")
 
@@ -508,7 +525,7 @@ def main(argv: List[str] = None) -> None:
                     r["coref_clusters"] = strip_leading_stopwords_from_results(
                         {"coref_clusters": r["coref_clusters"]}
                     )["coref_clusters"]
-        if args.include_spans:
+        if args.include_spans and not decode.get("include_coref"):
             from gliner2.inference.argument_coref import attach_argument_clusters
             match_mode, copy_mode, min_score = _argument_coref_settings(args, model)
             totals = {"linked": 0, "ambiguous": 0, "none": 0}

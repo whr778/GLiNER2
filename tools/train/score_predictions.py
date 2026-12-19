@@ -86,15 +86,14 @@ def _gold_record(row: Dict[str, Any], gold: Dict[str, Any]) -> Tuple[Dict[str, A
 
 
 def _with_coref_opportunities(gold: Dict[str, Any], clusters, text: str) -> Dict[str, Any]:
-    """Attach the mentions the blind test counts, without adding them to the scored gold."""
+    """Retain cluster references and opportunity counts without expanding event arguments."""
     if not clusters or not isinstance(gold, dict):
         return gold
     from gliner2.processing.argument_coref import added_argument_mentions
     mentions = added_argument_mentions(gold, clusters, text or "")
-    if not mentions:
-        return gold
-    out = dict(gold)
-    out["_argument_coref_opportunities"] = [list(mention) for mention in mentions]
+    out = dict(gold, _coref_clusters=clusters)
+    if mentions:
+        out["_argument_coref_opportunities"] = [list(mention) for mention in mentions]
     return out
 
 
@@ -175,20 +174,25 @@ def _row_gold_coref(row: Dict[str, Any]):
 
 
 def coref_scores(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """End-to-end entity coref (``infer.py --entity-coref`` on rows carrying ``gold_coref``): mention-pair
+    """End-to-end entity coref on rows carrying ``gold_coref``: mention-pair
     P/R/F1 with EXACT spans -- a predicted pair is a hit only when both spans are gold mentions of one gold
     cluster -- over all pairs and over pairs with a pronoun. ``candidate_recall`` is the share of gold
     mentions in multi-mention clusters that were candidates at all (predicted entity span or pronoun):
-    the ceiling mention detection puts on recall."""
+    the ceiling mention detection puts on recall. Missing predictions are skipped;
+    an explicit empty list is graded as zero predicted pairs."""
     tp, npred, ngold = {"all": 0, "pronoun": 0}, {"all": 0, "pronoun": 0}, {"all": 0, "pronoun": 0}
-    covered = linked = docs = 0
+    covered = linked = docs = skipped = empty = 0
     for r in rows:
         gold = _row_gold_coref(r)
         if gold is None:
             continue
-        docs += 1
         out = r.get("output") or {}
-        pred = out.get("coref_clusters") or []
+        pred = out.get("coref_clusters")
+        if not isinstance(pred, list):
+            skipped += 1
+            continue
+        docs += 1
+        empty += not pred
         text = {(m["start"], m["end"]): m["text"].casefold() for c in gold + pred for m in c}
         gp, pp = _pairs(gold), _pairs(pred)
         pron = {q for q in gp | pp if text[q[0]] in PRONOUNS or text[q[1]] in PRONOUNS}
@@ -201,7 +205,10 @@ def coref_scores(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         multi = [(m["start"], m["end"]) for c in gold if len(c) > 1 for m in c]
         covered += sum(m in cands for m in multi)
         linked += len(multi)
-    return {"docs": docs, **{k: _prf(tp[k], npred[k], ngold[k]) for k in tp},
+    counts = {"docs": docs, "skipped_docs": skipped, "empty_docs": empty}
+    if not docs:
+        return counts
+    return {**counts, **{k: _prf(tp[k], npred[k], ngold[k]) for k in tp},
             "candidate_recall": round(covered / max(linked, 1), 4)}
 
 
@@ -260,10 +267,12 @@ def main(argv=None) -> None:
         print(f"[score] WARNING: {stray} records predict labels outside the menu they are scored under -- the "
               f"predictions were made with a different menu, so this is NOT the {args.menu} number")
     metrics = score(records, args.by_language)
-    if any(_row_gold_coref(r) is not None for r in rows):
-        metrics["coref"] = coref_scores(rows)
-        c = metrics["coref"]
-        print(f"[score] entity coref, {c['docs']} docs, mention-pair (exact span) "
+    c = coref_scores(rows)
+    if c["docs"] or c["skipped_docs"]:
+        metrics["coref"] = c
+        print(f"[score] entity coref: graded={c['docs']} empty={c['empty_docs']} skipped={c['skipped_docs']}")
+    if c["docs"]:
+        print(f"[score] mention-pair (exact span) "
               f"all P {c['all']['precision']:.3f} R {c['all']['recall']:.3f} F1 {c['all']['f1']:.3f} | pronoun "
               f"P {c['pronoun']['precision']:.3f} R {c['pronoun']['recall']:.3f} F1 {c['pronoun']['f1']:.3f} | "
               f"candidate recall {c['candidate_recall']:.3f}")

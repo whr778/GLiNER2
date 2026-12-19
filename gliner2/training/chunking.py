@@ -8,8 +8,8 @@ trains on supervision that actually appears inside the chunk.
 
 Per-task filtering rules:
 
-* **Entities** — keep mention only in chunks where its surface verbatim
-  appears (same rule the rest of the pipeline uses).
+* **Entities and relations** — use annotated occurrences when present, otherwise
+  use verbatim surface membership.
 * **Entity descriptions** — keep descriptions only for entity types that
   survived the entity filter in this chunk.
 * **Classifications** — doc-level labels are inherited by every chunk
@@ -97,12 +97,16 @@ def chunk_text_by_subwords(
         end = min(start + window_size, n)
         char_start = offsets[start][0]
         char_end = offsets[end - 1][1]
-        # Snap to whitespace boundaries on both sides so chunks always
-        # start and end on a word boundary.
-        while char_start > 0 and not text[char_start - 1].isspace():
-            char_start -= 1
-        while char_end < n_text and not text[char_end].isspace():
-            char_end += 1
+        # Don't expand every window back to the whole document in unspaced scripts.
+        margin = min(32, window_size)
+        for pos in range(char_start, max(0, char_start - margin - 1), -1):
+            if text[pos - 1].isspace():
+                char_start = pos
+                break
+        for pos in range(char_end, min(n_text, char_end + margin + 1)):
+            if text[pos].isspace():
+                char_end = pos
+                break
         chunks.append((char_start, char_end, text[char_start:char_end]))
         if end == n:
             break
@@ -176,11 +180,10 @@ def _filter_events(
     chunk_text: str,
     c_start: int = 0,
     c_end: Optional[int] = None,
+    *,
+    document_events: bool = False,
 ) -> List[Dict[str, Any]]:
-    """Keep an event mention only if EVERY trigger span survives in the
-    chunk -- a partial trigger set changes what the trigger phrase means,
-    unlike a partial argument set, which is still independently useful.
-    ``[c_start, c_end)`` is the chunk's character range in the document (offset gold)."""
+    """Document event IDs group independent mentions. Ordinary trigger phrases are indivisible."""
     c_end = c_start + len(chunk_text) if c_end is None else c_end
     kept: List[Dict[str, Any]] = []
     for ev in events or []:
@@ -190,7 +193,9 @@ def _filter_events(
         if not isinstance(triggers, list) or not triggers:
             continue
         placed = [_in_chunk(t, chunk_text, c_start, c_end) for t in triggers]
-        if any(t is None for t in placed):
+        if document_events:
+            placed = [t for t in placed if t is not None]
+        if not placed or any(t is None for t in placed):
             continue
         kept_args: List[Dict[str, Any]] = []
         for arg in ev.get("arguments") or []:
@@ -199,11 +204,7 @@ def _filter_events(
             entity = _in_chunk(arg.get("entity"), chunk_text, c_start, c_end)
             if entity is not None:
                 kept_args.append(dict(arg, entity=entity))
-        kept.append({
-            "event_type": ev.get("event_type"),
-            "triggers": placed,
-            "arguments": kept_args,
-        })
+        kept.append(dict(ev, triggers=placed, arguments=kept_args))
     return kept
 
 
@@ -212,6 +213,8 @@ def _filter_record_output(
     chunk_text: str,
     c_start: int = 0,
     c_end: Optional[int] = None,
+    *,
+    document_events: bool = False,
 ) -> Dict[str, Any]:
     """Return a new ``output`` dict filtered to annotations present in ``chunk_text``."""
     new_out: Dict[str, Any] = {}
@@ -234,7 +237,8 @@ def _filter_record_output(
     if rels:
         new_out["relations"] = rels
 
-    evs = _filter_events(output.get("events") or [], chunk_text, c_start, c_end)
+    evs = _filter_events(output.get("events") or [], chunk_text, c_start, c_end,
+                         document_events=document_events)
     if evs:
         new_out["events"] = evs
 
@@ -269,6 +273,38 @@ def _chunk_clusters(clusters, c_start: int, c_end: int) -> List[List[Dict[str, A
         if kept:
             out.append(kept)
     return out
+
+
+def _chunk_mentions(record, output, text, start, end):
+    """Rebuild the surface views from the exact mentions inside this window."""
+    metadata = {}
+    if "_entity_mentions" in record:
+        mentions = [span for m in record["_entity_mentions"]
+                    if (span := _in_chunk(m, text, start, end)) is not None]
+        metadata["_entity_mentions"] = mentions
+        entities = {}
+        for mention in mentions:
+            surfaces = entities.setdefault(mention["label"], [])
+            if mention["text"] not in surfaces:
+                surfaces.append(mention["text"])
+        output.pop("entities", None)
+        if entities:
+            output["entities"] = entities
+    if "_relation_mentions" in record:
+        pairs, relations = [], []
+        for pair in record["_relation_mentions"]:
+            head = _in_chunk(pair["head"], text, start, end)
+            tail = _in_chunk(pair["tail"], text, start, end)
+            if head is not None and tail is not None:
+                pairs.append(dict(pair, head=head, tail=tail))
+                relation = {pair["label"]: {"head": head["text"], "tail": tail["text"]}}
+                if relation not in relations:
+                    relations.append(relation)
+        metadata["_relation_mentions"] = pairs
+        output.pop("relations", None)
+        if relations:
+            output["relations"] = relations
+    return metadata
 
 
 def _record_has_content(out: Dict[str, Any]) -> bool:
@@ -343,7 +379,9 @@ def chunk_records(
             continue
         n_chunked += 1
         for c_start, c_end, chunk_text in chunks:
-            new_out = _filter_record_output(output, chunk_text, c_start, c_end)
+            new_out = _filter_record_output(output, chunk_text, c_start, c_end,
+                                            document_events=record.get("_ace_document", False))
+            mentions = _chunk_mentions(record, new_out, chunk_text, c_start, c_end)
             clusters = (
                 _chunk_clusters(record.get("coref_clusters"), c_start, c_end)
                 if use_coref_clusters
@@ -351,7 +389,7 @@ def chunk_records(
             )
             if not _record_has_content(new_out) and sum(map(len, clusters)) < 2:
                 continue
-            chunk = {"input": chunk_text, "output": new_out}
+            chunk = {"input": chunk_text, "output": new_out, **mentions}
             if clusters:
                 chunk["coref_clusters"] = clusters
             # Carry provenance for the same reason record_metadata is carried: a chunk

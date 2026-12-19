@@ -465,6 +465,13 @@ def _eval_item(eval_dataset, index: int):
     return eval_dataset[index]
 
 
+def _coref_readout_enabled(model, eval_dataset) -> bool:
+    """Ignore arms strip training gold and save a null threshold for standalone eval."""
+    settings = getattr(model, "boundary_settings", None)
+    return (getattr(eval_dataset, "use_coref_clusters", True)
+            and getattr(settings, "entity_coref_threshold", None) is not None)
+
+
 def _predict(model, eval_dataset, batch_size, threshold, full_menu, menu_negatives, chunk_size, chunk_overlap,
              global_decode, global_decode_config, menus, per_head_thresholds=None) -> Tuple[List[Dict], List[Dict]]:
     """The decode half of :func:`compute_metrics`: ``(golds, preds)`` for the records with a usable gold
@@ -500,6 +507,9 @@ def _predict(model, eval_dataset, batch_size, threshold, full_menu, menu_negativ
         print(f"[menu] offered per document (min, median, max): {menu_sizes(schemas)} over {len(schemas)} documents")
 
     ph_kw = {"per_head_thresholds": dict(per_head_thresholds)} if per_head_thresholds else {}
+    document_mode = getattr(getattr(model, "config", None), "ace_document", False)
+    if _coref_readout_enabled(model, eval_dataset) and (document_mode or any(g.get("_coref_clusters") for g in golds)):
+        ph_kw.update(include_coref=True, include_spans=True)
     if any(g.get("events") and _gold_offset_bindings(g) is not None for g in golds):
         ph_kw["include_spans"] = True
     if chunk_size is not None:
@@ -827,6 +837,9 @@ def _print_micro_report(metrics: Dict[str, Any], label: str | None = None) -> No
               f"skipped={metrics['eval_event_argument_offset_skipped_documents']}  "
               f"predictions missing offsets={metrics['eval_event_argument_offset_missing_predictions']}",
               flush=True)
+    if "eval_argument_mention_cluster_graded_documents" in metrics:
+        print(f"  argument mention clusters: graded={metrics['eval_argument_mention_cluster_graded_documents']}  "
+              f"skipped={metrics['eval_argument_mention_cluster_skipped_documents']}", flush=True)
 
     # Fair regime (Ortmann 2022) exists only for span categories; show it as a
     # compact extra line rather than a column so the strict->relaxed table stays
@@ -2158,13 +2171,17 @@ def _splice_dataset_predictions(
 ) -> Tuple[List[Dict], List[Dict], List[int]]:
     """Return ``(golds, spliced_preds, kept_dataset_indices)`` across distinct head thresholds."""
     kept_indices: List[int] = []
+    has_clusters = False
     for i in range(len(eval_dataset)):
         text, output = _eval_item(eval_dataset, i)
         if isinstance(text, str) and isinstance(output, dict) and _schema_from_gold(output):
             kept_indices.append(i)
-    if "event_argument" in thresholds and thresholds["event_argument"] != thresholds.get("event", default):
-        # Decoupled trigger/argument thresholds cannot be spliced from top-level event_extraction
-        # dicts; decode once natively with per_head_thresholds applied inside the engine.
+            has_clusters |= bool(output.get("_coref_clusters"))
+    separate_args = "event_argument" in thresholds and thresholds["event_argument"] != thresholds.get("event", default)
+    document_mode = getattr(getattr(model, "config", None), "ace_document", False)
+    if document_mode or separate_args or (has_clusters and _coref_readout_enabled(model, eval_dataset)):
+        # MentionLink candidates span entity and event heads. Like decoupled trigger/argument
+        # thresholds, they need a single native decode, not clusters from the structure run.
         golds, merged = _predict(
             model, eval_dataset, batch_size, default, None, 0,
             chunk_size, chunk_overlap, global_decode, global_decode_config, None,
@@ -2202,8 +2219,8 @@ def compute_metrics_per_head(
     """:func:`compute_metrics` with ONE threshold per decode head (``thresholds``, see
     :func:`pick_per_head_thresholds`); heads it does not name decode at ``default``.
 
-    Decodes once per distinct value, splices every record head by head (:func:`splice_heads`) and
-    scores the spliced predictions ONCE, so the overall keys pool the per-head operating points.
+    Independent heads are spliced from one decode per distinct value (:func:`splice_heads`).
+    Coupled heads (MentionLink, separate argument threshold) decode together in the engine.
     The thresholds are stamped in as ``per_head_thresholds``.
     """
     golds, merged, _ = _splice_dataset_predictions(

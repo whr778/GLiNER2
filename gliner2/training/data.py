@@ -169,6 +169,18 @@ def detect_data_format(data: Any) -> str:
     raise ValueError(f"Unsupported data format: {type(data)}")
 
 
+_MENTION_KEYS = ("_entity_mentions", "_relation_mentions")
+
+
+def _with_mention_targets(record: Dict) -> Dict:
+    """ExtractorDataset passes only the schema to the collator, in both coref modes."""
+    if "_entity_mentions" not in record and "_relation_mentions" not in record:
+        return record
+    key = "output" if "input" in record else "schema"
+    targets = {k: record[k] for k in _MENTION_KEYS if k in record}
+    return {**record, key: {**record[key], **targets}}
+
+
 class DataLoader_Factory:
     """
     Factory for loading data from various formats into a unified internal format.
@@ -289,7 +301,7 @@ class DataLoader_Factory:
             records = records[:max_samples]
             sources = sources[:max_samples]
         
-        return records, sources
+        return [_with_mention_targets(record) for record in records], sources
     
     @staticmethod
     def _load_jsonl(path: Union[str, Path]) -> List[Dict]:
@@ -430,7 +442,7 @@ class DataLoader_Factory:
                     # injector saw corpus=None in every validated run -- `negative_gold_free_dims`
                     # never fired and partial_annotation went unread (menuref A/B, 2026-10-07).
                     sanitized = example.to_dict()
-                    for key in ("_corpus", "coref_clusters"):   # to_dict drops both
+                    for key in ("_corpus", "coref_clusters", "_ace_document", *_MENTION_KEYS):
                         if key in record:
                             sanitized[key] = record[key]
                     records[i] = sanitized
@@ -835,6 +847,7 @@ class Event:
     event_type: str
     triggers: List[str]
     arguments: Optional[List[Union[EventArgument, Dict[str, str]]]] = None
+    event_id: Optional[str] = None
 
     def __post_init__(self):
         if not isinstance(self.triggers, list) or not all(
@@ -890,6 +903,7 @@ class Event:
 
     def to_dict(self) -> Dict[str, Any]:
         return {
+            **({"event_id": self.event_id} if self.event_id is not None else {}),
             "event_type": self.event_type,
             "triggers": list(self.triggers),
             "arguments": [a.to_dict() for a in self.arguments],
@@ -1332,6 +1346,7 @@ class InputExample:
                 continue
             events.append(Event(
                 event_type=evt_data.get("event_type", ""),
+                event_id=evt_data.get("event_id"),
                 triggers=list(evt_data.get("triggers") or []),
                 arguments=evt_data.get("arguments") or [],
             ))

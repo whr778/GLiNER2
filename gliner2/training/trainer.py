@@ -1907,6 +1907,11 @@ class ExtractorTrainer:
         from gliner2.processing.argument_coref import attach_coref_copies
         coref_attach_stats = attach_coref_copies(records) if (is_train and use_coref) else {
             "attached": 0, "ambiguous": 0, "coref_only": 0}
+        metric_documents = None
+        if not is_train and self.config.eval_full_documents:
+            metric_documents = ExtractorDataset(
+                records, shuffle=False, expand_argument_coref=False, use_coref_clusters=use_coref,
+            )
         records = chunk_records(
             records,
             tokenizer=self.processor.tokenizer,
@@ -1945,6 +1950,10 @@ class ExtractorTrainer:
         )
         if is_train and dataset is not None:
             dataset.coref_attach_stats = coref_attach_stats
+        if metric_documents is not None:
+            dataset.metric_documents = metric_documents
+            logger.info("[selection] %d original documents; eval loss on %d windows",
+                        len(metric_documents), len(dataset))
         return self._wired(dataset, is_train)
 
     def _negative_labels(self):
@@ -2984,7 +2993,8 @@ class ExtractorTrainer:
             # DistributedDataParallel wrapper, so passing self.model raises
             # AttributeError at the first epoch-end eval -- after a full epoch of
             # training, under torchrun only.
-            metrics.update(self.compute_metrics(model, eval_dataset))
+            metric_data = getattr(eval_dataset, "metric_documents", eval_dataset)
+            metrics.update(self.compute_metrics(model, metric_data))
 
         self._log_metrics(metrics, prefix="eval")
         self.eval_metrics_history.append(metrics)

@@ -2,20 +2,48 @@
 
 Concise reference for running `tools/infer.py`, `tools/train/score_predictions.py`, and the viewer's **Predictions vs gold** panel against ACE 2005 checkpoints trained with the configs in this directory.
 
-## What the ACE 2005 configs train
+## Choose the gold format before decoding
 
-All configs under `tools/train/config/ace2005/` warm-start from `whr778/gliner2-eb23a` with `data.office_ace: true`, `labels_file: labels/unified-full-v4.yaml`, and `training.default_schema_mode: dataset`.
+- **Document runs** (`ace2005-eb25{a,b}-doc-coref-{enable,ignore}.yaml`): use `data/ace2005_doc_{eng,ara,zho}.val.jsonl` rebuilt with `convert_ace2005.py --offsets --merge-event-mentions`. One ACE event ID owns all its triggers. Document checkpoints reject Office side lists and mention-level gold. Both arms train TriggerLink (weight `0.3`) and decode with `record_merge_coreferent: link` at a fixed sigmoid probability of `0.5`. Do not override it or use `eval.coref_calibration` to reread raw splits. Full-document validation scores the assembled predictions; links are predicted within each encoder window.
+- **Mention runs** (the other examples below): use single-trigger gold, e.g. `data/ace2005_eng.val.jsonl`. Do not pass `--merge-coreferent link`; merged events do not match these targets.
+- **Entity coreference** is separate from trigger merging. For `enable`, `--include-coref` requests MentionLink on the same encoded states as validation, using the checkpoint's logit threshold. Document checkpoints with a non-null `entity_coref_threshold` request it automatically. For `ignore`, omit the flag: the saved threshold is null. Do not use `--entity-coref FLOAT` for this comparison; it re-encodes the text separately.
 
-- **Entities:** Active (`output.entities`, populated from `entity_facts` on office-ACE records).
-- **Relations:** Active (`enable_relations: true`, `relation_keep_gold_pairs: true`, `relation_argument_proposal_threshold: 0.05`).
-- **Events (triggers + arguments):** Active (`enable_records: true`, `expand_argument_coref: false` so argument supervision stays on local annotated spans).
-- **Entity coref clusters (`MentionLink`):** Active (`entity_coref_link_weight: 0.3`) on `ace2005-eb23a.yaml`, `ace2005-eb23a-schedule.yaml`, `ace2005-eb23a-events.yaml`, `ace2005-coref-enable.yaml`, and `ace2005-lora-eb23a.yaml`. Intentionally disabled only on `ace2005-coref-ignore.yaml` (`training.coref_clusters: ignore`, the A/B treatment arm).
-- **Event-trigger coref (`TriggerLink`):** Disabled (`record_coref_link_weight: 0.0`, `record_merge_coreferent: off`).
+### Audit reconstructed documents before training
 
-## Decode flags to keep off (or default)
+From the repository root, with the nine `ace2005_doc_{eng,ara,zho}.{train,val,test}.jsonl` files in `data/`:
 
-- **Do not pass `--merge-coreferent link`.** It merges separate event mentions of the same type into multi-trigger event objects (`TriggerLink`), which is unrelated to entity coref (`coref_clusters`), is not trained on ACE 2005 (`record_coref_link_weight: 0.0`), and breaks strict `event_argument` F1 against single-trigger ACE 2005 gold.
-- **Leave `--threshold`, `--argument-coref-match`, `--argument-coref-copy`, and `--argument-coref-min-score` unset** unless overriding deliberately. `tools/infer.py` inherits the checkpoint's calibrated `inference_defaults` (`per_head_thresholds`) and `boundary_settings` (`entity_coref_threshold: 0.5`, `record_argument_coref_copy: none`).
+```bash
+uv run python tools/data/audit_ace2005_documents.py \
+  --apf-root /path/to/ace_2005_td_v7/data \
+  --tokenizer /path/to/local/eb25a \
+  --out ace-audit.json
+```
+
+`--apf-root` and `--tokenizer` are optional. Without them the report marks APF comparison and training-window coverage as unchecked. Use `--data-dir` for another split directory or `--config` for another document recipe. The audit reads all splits without scoring, uploading or rewriting them. `--out` must be a new file; omit it for stdout.
+
+Exit codes: `0` PASS, `1` FAIL (including duplicates or invalid annotations), `2` REVIEW (source count changes, unaligned spans or links that do not fit a single window). Cross-sentence counts use punctuation as an estimate. Window coverage measures span containment, not model performance; argument links count every trigger–argument pair in a merged event.
+
+### Document comparison on validation
+
+```bash
+mkdir -p out/predictions
+for arm in enable ignore; do
+  name="ace2005-eb25a-doc-coref-$arm"
+  uv run python tools/infer.py \
+    --model "./out/$name/best" --input data/ace2005_doc_eng.val.jsonl \
+    --model-schema --labels-file tools/train/config/labels/unified-full-v4.yaml \
+    --include-spans --output "out/predictions/$name.val.jsonl"
+  uv run python tools/train/score_predictions.py \
+    --predictions "out/predictions/$name.val.jsonl" \
+    --out "out/predictions/$name.val.metrics.json"
+done
+```
+
+Repeat with `eb25b` or the other languages using distinct output paths. Verify `coreferent merge link` in both logs and `'include_coref': True` only on `enable`. Inspect event cluster F1 and event cluster argument F1 alongside strict event argument F1. Compare only identical document splits; reserve blind test for the final score.
+
+## Shared decode flags
+
+- Leave `--threshold` and argument-coref overrides unset to inherit the checkpoint's calibrated `inference_defaults` and `boundary_settings`.
 - **Always pass `--include-spans` and `--labels-file tools/train/config/labels/unified-full-v4.yaml`** when you plan to score or inspect predictions in the viewer:
   - `--include-spans` emits character offsets so the viewer can draw predictions and `score_predictions.py` can score span-exact `coref` `candidate_recall` and OneIE criteria.
   - `--labels-file` writes `gold_mapped` in the checkpoint's canonical spellings (`PER -> Person`, `ORG -> Organization`, `LOC -> Location`, `FAC -> Facility`, hyphen-to-underscore subtypes). Without it, predictions use mapped spellings while `gold` stays in raw corpus spellings, causing strict-match misses.
@@ -40,7 +68,7 @@ print("inference_defaults:", cfg.get("inference_defaults"))
 
 ## 2. Run inference (`tools/infer.py`)
 
-Both converted GLiNER2 `.jsonl` files and raw office-ACE `.json`/`.jsonl` files work directly (`tools/infer.py` adapts office side lists automatically). On Apple Silicon, add `--device cpu` (or `--batch-size 1` on MPS) for long files; on CUDA, use `--device cuda --batch-size 8`.
+The following **mention-level** examples accept converted GLiNER2 `.jsonl` files and raw Office ACE `.json`/`.jsonl` files. On Apple Silicon, add `--device cpu` (or `--batch-size 1` on MPS) for long files; on CUDA, use `--device cuda --batch-size 8`.
 
 ### A. Full-ontology decode (`--model-schema`, matches `eval.model_schema: true`)
 
@@ -49,6 +77,7 @@ uv run python tools/infer.py \
   --model ./out/ace2005-eb23a/best \
   --input data/ace2005_eng.test.jsonl \
   --model-schema \
+  --include-coref \
   --labels-file tools/train/config/labels/unified-full-v4.yaml \
   --include-spans \
   --include-confidence \
@@ -151,7 +180,7 @@ uv run python tools/train/score_predictions.py \
 
 - Automatically selects `gold_mapped` (`--gold auto`) when `--labels-file` was passed to `infer.py`.
 - Reports strict and relaxed micro P/R/F1 for `entity`, `relation`, `event_type`, `event_trigger`, `event_argument`, and `event`, plus OneIE criteria (`Trig-I`, `Trig-C`, `Arg-I`, `Arg-C`).
-- Automatically reports entity coref mention-pair exact-span P/R/F1 (`all` and `pronoun`) and `candidate_recall` when `gold_coref` (or office `clusters`) is present.
+- With `gold_coref` (or Office `clusters`), `coref.docs` counts graded documents and `empty_docs` counts the subset with `output.coref_clusters: []` (zero predicted pairs). Missing or null predictions count toward `skipped_docs` only. If all are skipped, no entity mention-pair precision, recall, F1 or candidate recall is reported.
 - On `--model-schema` runs, the `off_menu` warning is expected because the full ACE ontology was offered on every document; predictions outside a single document's gold types are scored as false positives against `gold_mapped`.
 
 ## 4. Inspect in the viewer

@@ -618,9 +618,9 @@ def build_boundary_batch_metadata(
     to restore the pre-fix behavior (every independently found position
     becomes a gold mention, including phantom sub-spans).
 
-    ``original_texts``/``original_schemas`` are optional and used only to
-    enrich the ``ValueError`` raised for an unalignable entity (literal listed
-    value(s) and a text snippet); omit them to get the older, terser message.
+    ``original_schemas`` identifies explicitly placed entity mentions, for
+    which nested spans are real annotations, not phantom substring matches.
+    Both original inputs also enrich the error for an unalignable entity.
 
     Returns ``(layouts, targets, record_specs)`` where ``record_specs`` is a
     per-sample tuple of ``{task_index: RecordSpec}`` mappings.
@@ -653,6 +653,10 @@ def build_boundary_batch_metadata(
         queries: list[QuerySpec] = []
         mentions: list[MentionTarget] = []
         sample_relation_gold: List[List[Tuple[int, int, int, int]]] = []
+        pinned_entities = (
+            original_schemas is not None and sample_idx < len(original_schemas)
+            and "_entity_mentions" in (original_schemas[sample_idx] or {})
+        )
         query_id = 0
         marker_at = 0
         dropped: List[int] = []
@@ -781,7 +785,7 @@ def build_boundary_batch_metadata(
             for entity_query_id, pairs in entity_pairs.items():
                 kept_pairs = (
                     _dedupe_contained_spans(pairs)
-                    if dedupe_contained_entity_spans
+                    if dedupe_contained_entity_spans and not pinned_entities
                     else pairs
                 )
                 for start, end in kept_pairs:

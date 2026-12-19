@@ -105,8 +105,12 @@ def _office_helpers():
     return mod.adapt_record, mod.is_office_record
 
 
-def scan(path: Path, fns: dict, limit: int, transform=None, *, office_ace: bool = False) -> dict:
+def scan(path: Path, fns: dict, limit: int, transform=None, *, office_ace: bool = False,
+         ace_document: bool = False) -> dict:
     """Label sets per dimension, plus which dimensions this corpus annotates at all."""
+    if ace_document:
+        from gliner2.training.ace_document import require_ace_document
+
     entities: set = set()
     events: dict = {}
     relations: set = set()
@@ -122,6 +126,8 @@ def scan(path: Path, fns: dict, limit: int, transform=None, *, office_ace: bool 
                 continue
             n += 1
             rec = json.loads(line)
+            if ace_document:
+                require_ace_document(rec, f"{path}:{n}")
             if office_ace and is_office_record(rec):
                 rec = adapt_record(rec)
             if fns:
@@ -188,6 +194,7 @@ def build_pools(cfg: dict, config_path: Path, limit: int = 0, log=print) -> dict
         raise SystemExit(f"[pools] partial_annotation names corpora not in this config: {unknown}")
 
     office_ace = bool((cfg.get("data") or {}).get("office_ace"))
+    ace_document = bool((cfg.get("data") or {}).get("ace_document"))
     pools: dict = {}
     for name, path in sorted(known.items()):
         p = Path(path)
@@ -195,7 +202,8 @@ def build_pools(cfg: dict, config_path: Path, limit: int = 0, log=print) -> dict
             log(f"[pools] {name}: train file ABSENT at {path}")
             continue
         transforms = {} if train._corpus_of(path) in passthrough else fns
-        info = scan(p, transforms, limit, train.transform_record, office_ace=office_ace)
+        info = scan(p, transforms, limit, train.transform_record,
+                    office_ace=office_ace, ace_document=ace_document)
         # PARTIAL wins over the inferred value, and only in the safe direction: it can turn
         # annotation OFF, never on.
         for dim in sorted(partial.get(name, ())):

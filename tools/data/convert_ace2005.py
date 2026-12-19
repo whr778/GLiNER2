@@ -47,6 +47,10 @@ Pass ``--merge-event-mentions`` to merge coreferent ``<event_mention>`` children
 of the same ``<event>`` into a single multi-trigger event record (feeding
 ``record_coreferent_ownership`` and ``record_coref_link``). Default emits one
 event dict per ``<event_mention>`` for OneIE / per-trigger comparability.
+With both ``--offsets`` and ``--merge-event-mentions``, the document also
+carries ``_entity_mentions`` and ``_relation_mentions``. These pin training
+to typed mentions and directed Arg-1/Arg-2 pairs, while ``output`` retains
+the surface lists used by existing consumers.
 
 Entity surfaces use each mention's **head** span by default (dropping
 determiners and modifiers: "the vice president" -> "president"); pass
@@ -346,8 +350,11 @@ def parse_apf(
         return None
 
     # ----- entities & entity coreference clusters -----
+    document_offsets = offsets and merge_event_mentions
     entity_mention_text: Dict[str, str] = {}
     entity_mention_span: Dict[str, Optional[Tuple[int, int]]] = {}
+    placed_mentions: Dict[str, Dict[str, Any]] = {}
+    entity_mentions: List[Dict[str, Any]] = []
     mention_types_out: Dict[str, str] = {}
     entity_mention_type: Dict[str, str] = {}
     filtered_mids: Set[str] = set()
@@ -382,16 +389,17 @@ def parse_apf(
             bucket = entities_by_type.setdefault(full_type, [])
             if span_text not in bucket:
                 bucket.append(span_text)
-            if span_offs is not None and span_offs not in seen_cluster_spans:
-                seen_cluster_spans.add(span_offs)
-                cluster_mentions.append({
-                    "text": span_text,
-                    "start": span_offs[0],
-                    "end": span_offs[1],
-                })
-                stats["coref_mentions_placed"] += 1
-            elif span_offs is None:
+            if span_offs is None:
                 stats["coref_mentions_unplaced"] += 1
+                continue
+            mention = {"text": span_text, "start": span_offs[0], "end": span_offs[1]}
+            if document_offsets:
+                placed_mentions[mid] = mention
+                entity_mentions.append({"label": full_type, **mention})
+            if span_offs not in seen_cluster_spans:
+                seen_cluster_spans.add(span_offs)
+                cluster_mentions.append(mention)
+                stats["coref_mentions_placed"] += 1
 
         if cluster_mentions:
             cluster_mentions.sort(key=lambda m: (m["start"], m["end"]))
@@ -401,6 +409,7 @@ def parse_apf(
 
     # ----- relations -----
     relations_out: List[Dict[str, Dict[str, str]]] = []
+    relation_mentions: List[Dict[str, Any]] = []
     seen_rel: Set[Tuple[str, str, str]] = set()
     for rel in root.iter("relation"):
         rtype = (rel.get("TYPE") or "").strip()
@@ -409,8 +418,7 @@ def parse_apf(
             continue
         rel_type = f"{rtype}.{rsub}" if relation_subtypes and rsub else rtype
         for rmention in rel.iter("relation_mention"):
-            head: Optional[str] = None
-            tail: Optional[str] = None
+            head_id = tail_id = None
             dropped_by_filter = False
             for ramg in rmention.iter("relation_mention_argument"):
                 refid = ramg.get("REFID")
@@ -421,12 +429,17 @@ def parse_apf(
                     if refid in filtered_mids:
                         dropped_by_filter = True
                     continue
-                surface = entity_mention_text[refid]
                 if role == "Arg-1":
-                    head = surface
+                    head_id = refid
                 elif role == "Arg-2":
-                    tail = surface
-            if head and tail and head != tail:
+                    tail_id = refid
+            if head_id and tail_id:
+                head, tail = entity_mention_text[head_id], entity_mention_text[tail_id]
+                head_span, tail_span = placed_mentions.get(head_id), placed_mentions.get(tail_id)
+                if head_span and tail_span and head_span != tail_span:
+                    relation_mentions.append({"label": rel_type, "head": head_span, "tail": tail_span})
+                elif head == tail:
+                    continue
                 key = (rel_type, head, tail)
                 if key in seen_rel:
                     continue
@@ -520,6 +533,7 @@ def parse_apf(
 
         if merge_event_mentions and merged_triggers:
             events_out.append({
+                "event_id": evt.get("ID"),
                 "event_type": event_type,
                 "triggers": merged_triggers,
                 "arguments": merged_args,
@@ -538,6 +552,10 @@ def parse_apf(
     if not output:
         return None
     record: Dict[str, Any] = {"input": text, "output": output}
+    if document_offsets:
+        record["_entity_mentions"] = entity_mentions
+        record["_relation_mentions"] = relation_mentions
+        record["_ace_document"] = True
     if clusters_out:
         record["coref_clusters"] = clusters_out
     _verify_record_offsets(record)
