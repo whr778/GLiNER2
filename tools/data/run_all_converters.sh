@@ -309,7 +309,7 @@ for ace_pair in English:eng Arabic:ara Chinese:zho; do
   run_optional "ace2005_${ace_code}" "$ace_dir" \
       convert_ace2005 "$ace_dir" "data/ace2005_${ace_code}"
   run_optional "ace2005_doc_${ace_code}" "$ace_dir" \
-      convert_ace2005 "$ace_dir" "data/ace2005_doc_${ace_code}" --merge-event-mentions
+      convert_ace2005 "$ace_dir" "data/ace2005_doc_${ace_code}" --offset-mode correct
 done
 
 # Labels, not text. The Chinese converters emit the SOURCE's labels: convert_duee.py

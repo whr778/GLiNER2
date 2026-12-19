@@ -22,9 +22,9 @@ sys.path.insert(0, str(ROOT))
 
 from gliner2.inference.chunking import split_text_into_chunks
 from gliner2.processing.word_splitter import resolve_word_splitter
-from gliner2.training.ace_document import require_ace_document
 from gliner2.training.chunking import chunk_text_by_subwords
 from gliner2.training.split_hygiene import document_key
+from tools.data._ace_offsets import check_record
 from tools.data._split import dumps_record
 from tools.data.convert_ace2005 import iter_apf_files, parse_apf
 from tools.train import train
@@ -44,10 +44,10 @@ def source_documents(folder, errors, warnings):
         except ValueError as exc:
             errors.append(f"{folder.name}: {exc}")
             continue
-        apf = ET.parse(path)
         if row is None:
             warnings.append(f"{path.name}: converter produced no document")
             continue
+        apf = ET.parse(path)
         owners = {event.get("ID"): len(event.findall("event_mention"))
                   for event in apf.iter("event") if event.find("event_mention") is not None}
         if owners != {e["event_id"]: len(e["triggers"]) for e in row["output"].get("events", [])}:
@@ -117,23 +117,6 @@ def coverage(row, counts, cfg, splitter, tokenizer):
             counts[f"estimated_cross_sentence_{kind}"] += bool(SENTENCE_END.search(text, a[1], b[0]))
         for mode, ranges in windows.items():
             counts[f"{mode}_uncovered_{kind}"] += not any(s <= left and right <= e for s, e in ranges)
-
-
-def check_record(row):
-    require_ace_document(row, "ACE")
-    if not row["input"].strip():
-        raise ValueError("empty input")
-    entities = {span(m) for m in row["_entity_mentions"]}
-    clustered = [span(m) for c in row.get("coref_clusters", []) for m in c]
-    if set(clustered) != entities:
-        raise ValueError("entity mentions and coreference spans disagree")
-    for pair in row["_relation_mentions"]:
-        head, tail = span(pair["head"]), span(pair["tail"])
-        if head == tail or head not in entities or tail not in entities:
-            raise ValueError("invalid directed relation endpoints")
-    for event in row["output"].get("events", []):
-        if len(set(map(span, event["triggers"]))) != len(event["triggers"]):
-            raise ValueError("duplicate trigger in one event")
 
 
 def read_split(path, seen, source, errors):

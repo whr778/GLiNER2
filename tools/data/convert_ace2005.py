@@ -83,11 +83,13 @@ from __future__ import annotations
 
 import argparse
 import html
+import json
 import re
 import sys
 import unicodedata
 import xml.etree.ElementTree as ET
 from collections import Counter
+from functools import partial
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -96,6 +98,7 @@ _REPO_ROOT = _DATA_DIR.parents[1]
 for _p in (str(_DATA_DIR), str(_REPO_ROOT)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+from _ace_offsets import OffsetEvidence, project, scan_offsets  # noqa: E402
 from _mention_filter import MentionFilter, load_mention_filter  # noqa: E402
 from _split import clean_text, dumps_record  # noqa: E402
 from _stratify import (  # noqa: E402
@@ -272,27 +275,17 @@ def _resolve_charseq(
     if not surface:
         return None, None
 
-    s_attr, e_attr = cs.get("START"), cs.get("END")
-    if s_attr is not None and e_attr is not None:
-        try:
-            s_ldc, e_ldc = int(s_attr), int(e_attr)
-        except ValueError:
-            s_ldc, e_ldc = -1, -2
-        mapped = [ldc_map[k] for k in range(s_ldc, e_ldc + 1) if k in ldc_map]
-        if mapped:
-            cs_idx, ce_idx = mapped[0][0], mapped[-1][1]
-            while cs_idx < ce_idx and text[cs_idx].isspace():
-                cs_idx += 1
-            while ce_idx > cs_idx and text[ce_idx - 1].isspace():
-                ce_idx -= 1
-            if text[cs_idx:ce_idx] == surface:
-                return surface, (cs_idx, ce_idx)
-            if not document:
-                lo = max(0, cs_idx - 8)
-                hi = min(len(text), cs_idx + len(surface) + 8)
-                near = text.find(surface, lo, hi)
-                if near != -1:
-                    return surface, (near, near + len(surface))
+    _, projected = project(cs, text, ldc_map)
+    if projected:
+        cs_idx, ce_idx = projected
+        if text[cs_idx:ce_idx] == surface:
+            return surface, projected
+        if not document:
+            lo = max(0, cs_idx - 8)
+            hi = min(len(text), cs_idx + len(surface) + 8)
+            near = text.find(surface, lo, hi)
+            if near != -1:
+                return surface, (near, near + len(surface))
 
     if surface not in text:
         return None, None
@@ -303,7 +296,7 @@ def _resolve_charseq(
                 if scope:
                     return surface, _unique_span(text, surface, *scope)
         return surface, _unique_span(text, surface, 0, len(text))
-    if s_attr is None and text.count(surface) == 1:
+    if cs.get("START") is None and text.count(surface) == 1:
         idx = text.index(surface)
         return surface, (idx, idx + len(surface))
     return surface, None
@@ -320,7 +313,7 @@ def _mention_span(
     """Surface text and ``(start, end)`` for an entity mention (head or extent)."""
     if use_head:
         head_text, head_span = _resolve_charseq(emention, "head", text, ldc_map, document=document)
-        if head_text:
+        if head_text or (document and emention.find("head/charseq") is not None):
             return head_text, head_span
     return _resolve_charseq(emention, "extent", text, ldc_map, document=document)
 
@@ -361,6 +354,8 @@ def parse_apf(
     event_subtypes: bool = True,
     offsets: bool = False,
     merge_event_mentions: bool = False,
+    offset_issues: Optional[list] = None,
+    correct_offsets: bool = True,
 ) -> Optional[Dict[str, Any]]:
     """Parse one ``.apf.xml`` + ``.sgm`` pair into a single GLiNER2 record.
 
@@ -401,6 +396,36 @@ def parse_apf(
     if not text:
         return None
 
+    evidence = OffsetEvidence(root, text, ldc_map, _normalize_surface)
+    first_issue = len(offset_issues) if offset_issues is not None else 0
+
+    def invalid(kind):
+        """An absent annotation field cannot be fixed by moving a character span."""
+        if not document_offsets:
+            return
+        if offset_issues is None:
+            raise ValueError(f"{apf_path.name}: invalid ACE {kind}")
+        offset_issues.append(dict(kind=kind, applied=False))
+
+    def recover(parent, tag, kind, description):
+        """Collect all failures during an audit, but never return a partial document."""
+        scope = None
+        if tag in ("anchor", "head"):
+            for context in ("extent", "ldc_scope"):
+                _, scope = _resolve_charseq(parent, context, text, ldc_map, document=True)
+                if scope:
+                    break
+        issue = evidence.measure(parent.find(f"{tag}/charseq"), kind, scope)
+        issue["applied"] = correct_offsets and issue["correction"] is not None
+        if offset_issues is not None:
+            offset_issues.append(issue)
+        if issue["applied"]:
+            stats["offsets_corrected"] += 1
+            return issue["correction"]
+        if offset_issues is None:
+            raise ValueError(f"{apf_path.name}: unresolved ACE {description}")
+        return None
+
     # ----- entities & entity coreference clusters -----
     entity_mention_text: Dict[str, str] = {}
     entity_mention_span: Dict[str, Optional[Tuple[int, int]]] = {}
@@ -416,6 +441,7 @@ def parse_apf(
         etype = (entity.get("TYPE") or "").strip()
         esub = (entity.get("SUBTYPE") or "").strip()
         if not etype:
+            invalid("entity_type")
             continue
         full_type = f"{etype}.{esub}" if entity_subtypes and esub else etype
         cluster_mentions: List[Dict[str, Any]] = []
@@ -424,20 +450,24 @@ def parse_apf(
         for emention in entity.iter("entity_mention"):
             mid = emention.get("ID")
             if not mid:
+                invalid("entity_id")
                 continue
             m_type = (emention.get("TYPE") or "").strip()
             entity_mention_type[mid] = m_type
             span_text, span_offs = _mention_span(
                 emention, use_head, text, ldc_map, document=document_offsets,
             )
-            if not span_text:
-                continue
             if not mention_filter.allows(m_type):
                 filtered_mids.add(mid)
                 stats["filtered_mentions"] += 1
                 continue
             if document_offsets and span_offs is None:
-                raise ValueError(f"{apf_path.name}: unresolved ACE entity mention {mid}")
+                tag = "head" if use_head and emention.find("head/charseq") is not None else "extent"
+                span_offs = recover(emention, tag, "entity", f"entity mention {mid}")
+                if span_offs is None:
+                    continue
+            if not span_text:
+                continue
             entity_mention_text[mid] = span_text
             entity_mention_span[mid] = span_offs
             mention_types_out.setdefault(span_text, m_type)
@@ -470,6 +500,7 @@ def parse_apf(
         rtype = (rel.get("TYPE") or "").strip()
         rsub = (rel.get("SUBTYPE") or "").strip()
         if not rtype:
+            invalid("relation_type")
             continue
         rel_type = f"{rtype}.{rsub}" if relation_subtypes and rsub else rtype
         for rmention in rel.iter("relation_mention"):
@@ -488,20 +519,24 @@ def parse_apf(
                     head_id = refid
                 elif role == "Arg-2":
                     tail_id = refid
-            if head_id and tail_id:
-                head, tail = entity_mention_text[head_id], entity_mention_text[tail_id]
-                head_span, tail_span = placed_mentions.get(head_id), placed_mentions.get(tail_id)
-                if head_span and tail_span and head_span != tail_span:
-                    relation_mentions.append({"label": rel_type, "head": head_span, "tail": tail_span})
-                elif head == tail:
-                    continue
-                key = (rel_type, head, tail)
-                if key in seen_rel:
-                    continue
-                seen_rel.add(key)
-                relations_out.append({rel_type: {"head": head, "tail": tail}})
-            elif dropped_by_filter:
+            if dropped_by_filter and not (head_id and tail_id):
                 stats["filtered_relations"] += 1
+                continue
+            if not head_id or not tail_id:
+                invalid("relation_endpoints")
+                continue
+            head, tail = entity_mention_text[head_id], entity_mention_text[tail_id]
+            head_span, tail_span = placed_mentions.get(head_id), placed_mentions.get(tail_id)
+            if head_span and tail_span and head_span != tail_span:
+                relation_mentions.append({"label": rel_type, "head": head_span, "tail": tail_span})
+            elif head == tail:
+                invalid("relation_endpoints")
+                continue
+            key = (rel_type, head, tail)
+            if key in seen_rel:
+                continue
+            seen_rel.add(key)
+            relations_out.append({rel_type: {"head": head, "tail": tail}})
 
     # ----- non-entity value / timex2 lookup (for event arguments) -----
     non_entity_spans: Dict[str, Tuple[str, Optional[Tuple[int, int]]]] = {}
@@ -521,6 +556,7 @@ def parse_apf(
         etype = (evt.get("TYPE") or "").strip()
         esub = (evt.get("SUBTYPE") or "").strip()
         if not etype:
+            invalid("event_type")
             continue
         event_type = f"{etype}.{esub}" if event_subtypes and esub else etype
         merged_triggers: List[Any] = []
@@ -535,20 +571,19 @@ def parse_apf(
             if document_offsets and anchor_span is None:
                 cs = emention.find("anchor/charseq")
                 coords = f"START={cs.get('START')} END={cs.get('END')}" if cs is not None else "missing charseq"
-                raise ValueError(
-                    f"{apf_path.name}: unresolved ACE trigger {emention.get('ID')} "
-                    f"(event {evt.get('ID')}, {coords})"
+                anchor_span = recover(
+                    emention, "anchor", "trigger",
+                    f"trigger {emention.get('ID')} (event {evt.get('ID')}, {coords})",
                 )
-            if not anchor_text:
+            if not anchor_text and not document_offsets:
                 continue
-            trig_item = _as_gold_item(anchor_text, anchor_span, offsets, stats)
-            trig_key = (anchor_text, anchor_span) if offsets and anchor_span is not None else anchor_text
 
             arguments: List[Dict[str, Any]] = []
             seen_args: Set[Any] = set()
             for arg in emention.iter("event_mention_argument"):
                 role = (arg.get("ROLE") or "").strip()
                 if not role:
+                    invalid("argument_role")
                     continue
                 refid = arg.get("REFID")
                 if refid in entity_mention_type and not mention_filter.allows(
@@ -569,10 +604,12 @@ def parse_apf(
                         arg, "extent", text, ldc_map, document=document_offsets,
                     )
                 if document_offsets and arg_span is None:
-                    raise ValueError(
-                        f"{apf_path.name}: unresolved ACE argument {refid} "
-                        f"(mention {emention.get('ID')}, role {role})"
+                    arg_span = recover(
+                        arg, "extent", "argument",
+                        f"argument {refid} (mention {emention.get('ID')}, role {role})",
                     )
+                    if arg_span is None:
+                        continue
                 if not arg_text:
                     continue
 
@@ -583,6 +620,10 @@ def parse_apf(
                 arg_item = _as_gold_item(arg_text, arg_span, offsets, stats)
                 arguments.append({"role": role, "entity": arg_item})
 
+            if document_offsets and anchor_span is None:
+                continue
+            trig_item = _as_gold_item(anchor_text, anchor_span, offsets, stats)
+            trig_key = (anchor_text, anchor_span) if offsets and anchor_span is not None else anchor_text
             if merge_event_mentions:
                 if trig_key not in seen_trigs:
                     seen_trigs.add(trig_key)
@@ -610,6 +651,8 @@ def parse_apf(
                 "arguments": merged_args,
             })
 
+    if offset_issues and any(not issue["applied"] for issue in offset_issues[first_issue:]):
+        return None
     output: Dict[str, Any] = {}
     if entities_by_type:
         output["entities"] = entities_by_type
@@ -657,7 +700,7 @@ def _verify_record_offsets(record: Dict[str, Any]) -> None:
 def iter_apf_files(root: Path):
     """Yield ``.apf.xml`` files from the adjudicated (``adj``) folders only."""
     for path in sorted(root.rglob("*.apf.xml")):
-        if "adj" in path.relative_to(root).parts:
+        if root.name == "adj" or "adj" in path.relative_to(root).parts:
             yield path
 
 
@@ -790,7 +833,12 @@ def main() -> int:
     parser.add_argument("--input", required=True, type=Path,
                         help="Root directory of the ACE 2005 corpus (typically "
                              "ace_2005_td_v7/data/English).")
-    parser.add_argument("--out", required=True, type=Path,
+    parser.add_argument("--offset-mode", choices=("diagnose", "audit", "correct"),
+                        help="Scan all adjudicated documents: diagnose original offsets, audit "
+                             "repairs in memory, or write verified corrected document splits.")
+    parser.add_argument("--report", type=Path,
+                        help="New text-free offset report (.json); otherwise print JSON.")
+    parser.add_argument("--out", type=Path,
                         help="Output JSONL base path. Stratified mode writes "
                              "<base>.train.jsonl / .test.jsonl / .val.jsonl; "
                              "with --no-stratify, --out is the single output file.")
@@ -829,8 +877,21 @@ def main() -> int:
                              "tools/data/config/mention_filter*.yaml). Default: keep all.")
     args = parser.parse_args()
 
+    if args.offset_mode in ("diagnose", "audit"):
+        if args.out:
+            parser.error("Use --report instead of --out for read-only offset scans.")
+    elif not args.out:
+        parser.error("--out is required for conversion")
+    if args.report and (not args.offset_mode or args.report.suffix != ".json" or args.report == args.out):
+        parser.error("--report requires --offset-mode and a separate .json file")
+    if args.report and args.report.exists():
+        parser.error("--report must name a new file")
+    if args.offset_mode:
+        if args.max_records != -1:
+            parser.error("Offset modes require a complete scan; omit --max-records")
+        args.offsets = args.merge_event_mentions = True
     if not args.input.is_dir():
-        raise SystemExit(f"input directory not found: {args.input}")
+        raise SystemExit("input directory not found")
     if args.all_subtypes and args.no_subtypes:
         raise SystemExit("cannot combine --all-subtypes and --no-subtypes")
 
@@ -841,22 +902,34 @@ def main() -> int:
     mention_filter = load_mention_filter(args.filter_config, "ace2005")
     stats: Counter = Counter()
 
-    records: List[Dict[str, Any]] = []
+    parse = partial(parse_apf, mention_filter=mention_filter, stats=stats, use_head=use_head,
+                    entity_subtypes=entity_subtypes, relation_subtypes=relation_subtypes,
+                    event_subtypes=event_subtypes, offsets=args.offsets,
+                    merge_event_mentions=args.merge_event_mentions)
+    paths = iter_apf_files(args.input)
+    if args.offset_mode:
+        report, records = scan_offsets(paths, parse, args.offset_mode)
+        result = json.dumps(report, indent=2, ensure_ascii=False)
+        if args.report:
+            with args.report.open("x", encoding="utf-8") as stream:
+                stream.write(result + "\n")
+            print(f"{report['status']}: documents={report['documents']} "
+                  f"failed={report['failed_documents']} corrected={report['corrected']} "
+                  f"unresolved={report['unresolved']}")
+        else:
+            print(result)
+        if report["status"] != "PASS":
+            return 1
+        if args.offset_mode != "correct":
+            return 0
+        return _write_records(records, args)
+
+    records = []
     skipped = 0
-    for apf_path in iter_apf_files(args.input):
+    for apf_path in paths:
         if 0 <= args.max_records <= len(records):
             break
-        rec = parse_apf(
-            apf_path,
-            mention_filter=mention_filter,
-            stats=stats,
-            use_head=use_head,
-            entity_subtypes=entity_subtypes,
-            relation_subtypes=relation_subtypes,
-            event_subtypes=event_subtypes,
-            offsets=args.offsets,
-            merge_event_mentions=args.merge_event_mentions,
-        )
+        rec = parse(apf_path)
         if rec is None:
             skipped += 1
             continue
@@ -870,6 +943,7 @@ def main() -> int:
     if args.offsets:
         print(
             f"[offsets] placed={stats['offsets_placed']} "
+            f"corrected={stats['offsets_corrected']} "
             f"kept_as_string={stats['offsets_kept_as_string']}"
         )
     if mention_filter.active:
@@ -881,13 +955,17 @@ def main() -> int:
         )
     if records:
         print(alignment_summary(records))
+    return _write_records(records, args)
 
+
+def _write_records(records, args):
     if args.no_stratify:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         with args.out.open("w", encoding="utf-8") as f:
             for rec in records:
                 f.write(dumps_record(rec) + "\n")
-        print(f"Wrote {len(records)} records -> {args.out}")
+        if not args.offset_mode:
+            print(f"Wrote {len(records)} records -> {args.out}")
         return 0
 
     train, test, val = stratified_split(
@@ -901,6 +979,8 @@ def main() -> int:
             for rec in slice_records:
                 f.write(dumps_record(rec) + "\n")
 
+    if args.offset_mode:
+        return 0
     print(
         f"Stratified split (ratios={args.split_ratios}): "
         f"train={len(train)} test={len(test)} val={len(val)}\n"

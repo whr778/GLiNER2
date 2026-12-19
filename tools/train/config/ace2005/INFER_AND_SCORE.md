@@ -8,6 +8,34 @@ Concise reference for running `tools/infer.py`, `tools/train/score_predictions.p
 - **Mention runs** (the other examples below): use single-trigger gold, e.g. `data/ace2005_eng.val.jsonl`. Do not pass `--merge-coreferent link`; merged events do not match these targets.
 - **Entity coreference** is separate from trigger merging. For `enable`, `--include-coref` requests MentionLink on the same encoded states as validation, using the checkpoint's logit threshold. Document checkpoints with a non-null `entity_coref_threshold` request it automatically. For `ignore`, omit the flag: the saved threshold is null. Do not use `--entity-coref FLOAT` for this comparison; it re-encodes the text separately.
 
+### Diagnose and correct APF offsets
+
+From the repository root, set `ACE2005_ROOT` to the directory containing English, Arabic and Chinese. The default is `data/ace_2005_td_v7/data`. Scan all three languages without writing splits:
+
+```bash
+root="${ACE2005_ROOT:-data/ace_2005_td_v7/data}"
+uv run python tools/data/convert_ace2005.py --input "$root" --offset-mode diagnose --report offsets-before.json
+uv run python tools/data/convert_ace2005.py --input "$root" --offset-mode audit --report offsets-audit.json
+```
+
+Both scans inspect every adjudicated (`adj`) file, ignoring `fp1` and `fp2`. `diagnose` reports failures before displacement correction. `audit` applies proposed corrections in memory and validates the normalized JSONL records. A repeated surface is repaired only if unique annotations on both sides establish the same shift and exactly one occurrence in that interval matches the projected shift. A nearby match alone is insufficient.
+
+Reports contain document ordinals in sorted traversal order, no filenames, source IDs, paths or text. `apf` uses inclusive ends; `projected` and `correction` use exclusive ends. `nearest_shifts` lists up to five signed start differences in normalized characters. `unresolved` counts issues, not distinct mentions: one missing entity can also invalidate a relation or argument. `verified_spans` counts only passing documents. Omit `--report` for JSON on stdout, or supply a new `.json` file. Exit 1 means unresolved issues or no documents; a failing `diagnose` can still yield a passing `audit`.
+
+After `audit` passes, rebuild **one language per output base**. `correct` repeats the checks and refuses to write any splits for that invocation if a document fails. It never changes the source APF or SGM. `run_all_converters.sh` uses this mode for document splits.
+
+```bash
+(
+  set -e
+  for pair in English:eng Arabic:ara Chinese:zho; do
+    base="data/ace2005_doc_${pair##*:}"
+    PYTHONHASHSEED=0 uv run python tools/data/convert_ace2005.py \
+      --input "$root/${pair%%:*}" --offset-mode correct --out "$base.jsonl"
+    uv run python tools/data/dedupe_splits.py "$base"
+  done
+)
+```
+
 ### Audit reconstructed documents before training
 
 From the repository root, with the nine `ace2005_doc_{eng,ara,zho}.{train,val,test}.jsonl` files in `data/`:
