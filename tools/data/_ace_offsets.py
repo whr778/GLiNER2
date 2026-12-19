@@ -60,15 +60,17 @@ def scan_offsets(paths, parse, mode):
         if mode == "correct":
             records.append(row)
     issues = [issue for item in findings for issue in item["issues"]]
+    shifts = Counter(i["apf_shift"] for i in issues if i["applied"] and "apf_shift" in i)
     report = dict(mode=mode, status="PASS" if scanned and not failed else "FAIL",
                   documents=scanned, failed_documents=failed, verified_spans=checked,
                   corrected=sum(i["applied"] for i in issues),
+                  apf_minus_one=shifts[-1], apf_plus_one=shifts[1],
                   unresolved=sum(not i["applied"] for i in issues), findings=findings)
     return report, records if report["status"] == "PASS" else []
 
 
-def project(cs, text, ldc_map):
-    """Return inclusive APF coordinates and a half-open normalized span."""
+def project(cs, text, ldc_map, *, apf_shift=0):
+    """Shift inclusive source coordinates before mapping and trimming; retain the originals."""
     if cs is None:
         return None, None
     try:
@@ -76,8 +78,12 @@ def project(cs, text, ldc_map):
     except ValueError:
         return None, None
     original = (start, end)
+    if start < 0 or end < start:
+        return original, None
+    start += apf_shift
+    end += apf_shift
     last = next(reversed(ldc_map), -1)  # The SGML reader inserts positions in source order.
-    if start < 0 or end < start or start > last:
+    if start < 0 or start > last or (apf_shift and end > last):
         return original, None
     mapped = [ldc_map[k] for k in range(start, min(end, last) + 1) if k in ldc_map]
     if not mapped:
@@ -101,7 +107,7 @@ def occurrences(text, surface):
 
 
 class OffsetEvidence:
-    """Only independently unique APF surfaces may establish a local displacement."""
+    """Use independently located annotations to measure source and normalized shifts."""
 
     def __init__(self, root, text, ldc_map, normalize):
         self.root = root
@@ -110,18 +116,68 @@ class OffsetEvidence:
         self.normalize = normalize
 
     @cached_property
-    def anchors(self):
-        anchors = set()
+    def unique_annotations(self):
+        """Locate independent evidence without relying on any proposed offset adjustment."""
+        unique = []
         for cs in self.root.iter("charseq"):
-            _, span = project(cs, self.text, self.ldc_map)
             surface = self.normalize(cs.text or "")
-            if not span or not surface or span[1] - span[0] != len(surface):
-                continue
             hits = occurrences(self.text, surface)
             first = next(hits, None)
             if first is not None and next(hits, None) is None:
+                unique.append((cs, (first, first + len(surface))))
+        return unique
+
+    @cached_property
+    def anchors(self):
+        anchors = set()
+        for cs, (first, end) in self.unique_annotations:
+            _, span = project(cs, self.text, self.ldc_map)
+            if span and span[1] - span[0] == end - first:
                 anchors.add((*span, first - span[0]))
         return anchors
+
+    @cached_property
+    def apf_votes(self):
+        """Only a unique winning source shift can vote, including the unchanged control."""
+        votes = set()
+        for cs, exact in self.unique_annotations:
+            matches = []
+            for delta in (-1, 0, 1):
+                original, span = project(cs, self.text, self.ldc_map, apf_shift=delta)
+                if span == exact:
+                    matches.append(delta)
+            if len(matches) == 1:
+                votes.add((*original, matches[0]))
+        return sorted(votes, key=lambda vote: vote[1])
+
+    def independent_votes(self, original):
+        """Exclude the target and count disjoint APF intervals, not copies of a head or extent."""
+        counts = Counter()
+        last = {}
+        for start, end, delta in self.apf_votes:
+            if start <= original[1] and end >= original[0]:
+                continue
+            if start > last.get(delta, -1):
+                counts[delta] += 1
+                last[delta] = end
+        return counts
+
+    def source_correction(self, cs, surface, scope, votes):
+        """Require two independent votes and no support for another source convention."""
+        if len(votes) != 1:
+            return None
+        delta = next(iter(votes))
+        if not delta or votes[delta] < 2:
+            return None
+        _, candidate = project(cs, self.text, self.ldc_map, apf_shift=delta)
+        if not candidate:
+            return None
+        start, end = candidate
+        if scope and not (scope[0] <= start and end <= scope[1]):
+            return None
+        if self.text[start:end] == surface:
+            return candidate, delta
+        return None
 
     def neighbors(self, start, end):
         """Require matching shifts on both sides, including any tied neighbors."""
@@ -135,14 +191,22 @@ class OffsetEvidence:
         return left, right, shifts.pop()
 
     def measure(self, cs, kind, scope=None):
-        """Propose only an exact, unique match inside a corroborated interval."""
+        """Try a corroborated APF shift before the local normalized-coordinate repair."""
         surface = self.normalize(cs.text or "") if cs is not None else ""
         original, span = project(cs, self.text, self.ldc_map)
         hits = list(occurrences(self.text, surface))
         shifts = sorted((pos - span[0] for pos in hits), key=abs) if span else []
         detail = dict(kind=kind, apf=original, projected=span, length=len(surface),
                       occurrences=len(hits), nearest_shifts=shifts[:5], correction=None)
-        if not span or span[1] - span[0] != len(surface) or not hits:
+        if not original or not hits:
+            return detail
+        votes = self.independent_votes(original)
+        detail["apf_votes"] = {str(d): votes[d] for d in (-1, 0, 1)}
+        source = self.source_correction(cs, surface, scope, votes)
+        if source:
+            detail["correction"], detail["apf_shift"] = source
+            return detail
+        if not span or span[1] - span[0] != len(surface):
             return detail
         evidence = self.neighbors(*span)
         if not evidence:

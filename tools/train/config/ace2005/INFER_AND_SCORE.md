@@ -18,7 +18,11 @@ uv run python tools/data/convert_ace2005.py --input "$root" --offset-mode diagno
 uv run python tools/data/convert_ace2005.py --input "$root" --offset-mode audit --report offsets-audit.json
 ```
 
-Both scans inspect every adjudicated (`adj`) file, ignoring `fp1` and `fp2`. `diagnose` reports failures before displacement correction. `audit` applies proposed corrections in memory and validates the normalized JSONL records. A repeated surface is repaired only if unique annotations on both sides establish the same shift and exactly one occurrence in that interval matches the projected shift. A nearby match alone is insufficient.
+Both scans inspect every adjudicated (`adj`) file, ignoring `fp1` and `fp2`. `diagnose` reports failures before displacement correction. `audit` applies proposed corrections in memory and validates the normalized JSONL records.
+
+For an unresolved mention, the converter tests −1, 0 and +1 against the original APF coordinates **before** mapping and whitespace trimming. Each globally unique annotation votes only if exactly one shift reproduces its span. Two disjoint annotations outside the target must agree, with no contrary votes. The shifted target must match the normalized surface exactly and respect any resolved scope. Otherwise the existing local check still requires unique annotations on both sides agreeing on the displacement and only one candidate in that interval. Neither check picks the nearest occurrence.
+
+`apf_votes` gives the independent counts per shift; `apf_shift` is added to both inclusive APF endpoints. `apf_minus_one` and `apf_plus_one` count applied source-coordinate corrections within `corrected`, not additional corrections. The separate `shift` field is for local corrections in normalized text.
 
 Reports contain document ordinals in sorted traversal order, no filenames, source IDs, paths or text. `apf` uses inclusive ends; `projected` and `correction` use exclusive ends. `nearest_shifts` lists up to five signed start differences in normalized characters. `unresolved` counts issues, not distinct mentions: one missing entity can also invalidate a relation or argument. `verified_spans` counts only passing documents. Omit `--report` for JSON on stdout, or supply a new `.json` file. Exit 1 means unresolved issues or no documents; a failing `diagnose` can still yield a passing `audit`.
 

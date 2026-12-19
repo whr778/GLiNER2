@@ -915,7 +915,8 @@ def main() -> int:
                 stream.write(result + "\n")
             print(f"{report['status']}: documents={report['documents']} "
                   f"failed={report['failed_documents']} corrected={report['corrected']} "
-                  f"unresolved={report['unresolved']}")
+                  f"unresolved={report['unresolved']} "
+                  f"apf_minus_one={report['apf_minus_one']} apf_plus_one={report['apf_plus_one']}")
         else:
             print(result)
         if report["status"] != "PASS":

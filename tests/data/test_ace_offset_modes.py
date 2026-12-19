@@ -111,3 +111,76 @@ def test_empty_and_broken_sources_never_pass(tmp_path, run):
     apf.write_text("<broken>", encoding="utf-8")
     code, output = run("audit")
     assert code == 1 and json.loads(output)["failed_documents"] == 1
+
+
+def _arabic_pair(folder, shift, anchors):
+    """Repeated surfaces after whitespace, inside a word and on a single character."""
+    folder.mkdir(exist_ok=True)
+    text = "  بغداد هو وهو ه ثم هو والقاهرة دمشق  "
+    (folder / "doc.sgm").write_text(f"<TEXT>{text}</TEXT>", encoding="utf-8")
+    doc = ET.Element("document")
+    entity = ET.SubElement(doc, "entity", ID="E1", TYPE="PER")
+    targets = [("هو", text.index("هو")), ("هو", text.index("وهو") + 1), ("ه", text.index(" ه ثم") + 1)]
+    mentions = [(word, start - shift) for word, start in targets]
+    for word, delta in zip(("بغداد", "القاهرة", "دمشق"), anchors):
+        mentions.append((word, text.index(word) - delta))
+    for i, (word, start) in enumerate(mentions):
+        mention = ET.SubElement(entity, "entity_mention", ID=f"M{i}", TYPE="PRO")
+        for tag in ("head", "extent"):
+            ET.SubElement(ET.SubElement(mention, tag), "charseq",
+                          START=str(start), END=str(start + len(word) - 1)).text = word
+    relation = ET.SubElement(ET.SubElement(doc, "relation", TYPE="PHYS"), "relation_mention")
+    ET.SubElement(relation, "relation_mention_argument", ROLE="Arg-1", REFID="M0")
+    ET.SubElement(relation, "relation_mention_argument", ROLE="Arg-2", REFID="M2")
+    event = ET.SubElement(ET.SubElement(doc, "event", ID="EV1", TYPE="Contact"), "event_mention")
+    ET.SubElement(event, "anchor").append(entity[1].find("head/charseq"))
+    ET.SubElement(event, "event_mention_argument", ROLE="Entity", REFID="M2")
+    apf = folder / "doc.apf.xml"
+    ET.ElementTree(doc).write(apf, encoding="utf-8")
+    return apf
+
+
+@pytest.mark.parametrize("delta", [1, -1])
+def test_apf_shift_before_trimming_matches_unshifted_document(tmp_path, run, delta):
+    apf = _arabic_pair(tmp_path / "adj", 0, (0, 0))
+    expected = ace.parse_apf(apf, offsets=True, merge_event_mentions=True)
+    code, output = run("audit")
+    assert code == 0 and json.loads(output)["findings"] == []
+
+    _arabic_pair(tmp_path / "adj", delta, (delta, delta))
+    code, output = run("diagnose")
+    before = json.loads(output)
+    assert code == 1 and before["corrected"] == 0
+    assert "بغداد" not in output and "هو" not in output
+    code, output = run("audit")
+    audit = json.loads(output)
+    assert code == 0 and audit["corrected"] == 4
+    assert audit["apf_plus_one"] == (4 if delta == 1 else 0)
+    assert audit["apf_minus_one"] == (4 if delta == -1 else 0)
+    issues = audit["findings"][0]["issues"]
+    assert all(i["apf_shift"] == delta and i["apf_votes"][str(delta)] == 2 for i in issues)
+    if delta == 1:
+        assert [i["projected"] for i in issues[:3]] == [[6, 7], [9, 11], None]
+    out = tmp_path / "corrected.jsonl"
+    code, output = run("correct", "--out", out, "--no-stratify")
+    assert code == 0 and json.loads(output)["findings"] == audit["findings"]
+    assert json.loads(out.read_text(encoding="utf-8")) == expected
+
+
+@pytest.mark.parametrize("anchors", [(1,), (1, 1, 0), (1, 1, -1)])
+def test_duplicate_or_conflicting_apf_evidence_fails_closed(tmp_path, run, anchors):
+    _arabic_pair(tmp_path / "adj", 1, anchors)
+    code, output = run("audit")
+    report = json.loads(output)
+    assert code == 1 and report["apf_plus_one"] == 0
+    first = report["findings"][0]["issues"][0]
+    assert first["apf_votes"]["1"] == anchors.count(1)
+    assert first["correction"] is None
+
+
+def test_apf_consensus_cannot_move_a_nonmatching_surface(tmp_path, run):
+    _arabic_pair(tmp_path / "adj", 2, (1, 1))
+    code, output = run("audit")
+    first = json.loads(output)["findings"][0]["issues"][0]
+    assert code == 1 and first["apf_votes"]["1"] == 2
+    assert first["correction"] is None
