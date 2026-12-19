@@ -51,6 +51,8 @@ With both ``--offsets`` and ``--merge-event-mentions``, the document also
 carries ``_entity_mentions`` and ``_relation_mentions``. These pin training
 to typed mentions and directed Arg-1/Arg-2 pairs, while ``output`` retains
 the surface lists used by existing consumers.
+Document conversion requires exact offsets. An ambiguous occurrence stops
+conversion before writing splits, with the APF file and mention ID.
 
 Entity surfaces use each mention's **head** span by default (dropping
 determiners and modifiers: "the vice president" -> "president"); pass
@@ -103,6 +105,7 @@ from _stratify import (  # noqa: E402
     stratified_split,
 )
 from gliner2.processing.word_splitter import WhitespaceTokenSplitter  # noqa: E402
+from gliner2.training.ace_document import require_ace_document  # noqa: E402
 
 
 SGM_TOKEN_RE = re.compile(r"<[^>]+>|&(?:#\d+|#x[0-9a-fA-F]+|\w+);|.", re.DOTALL)
@@ -127,11 +130,32 @@ def _normalize_surface(raw: str) -> str:
 # SGM / APF parsing and exact offset projection
 # ---------------------------------------------------------------------------
 
-def _extract_sgml_with_map(sgm_text: str) -> Tuple[str, Dict[int, Tuple[int, int]]]:
+def _counts_literal_escapes(sgm_text: str, root: ET.Element) -> bool:
+    """Choose one offset convention per document using exact APF matches before normalization."""
+    if "&" not in sgm_text:
+        return False
+    raw = re.sub(r"<[^>]+>", "", sgm_text)
+    decoded = html.unescape(raw)
+    if raw == decoded:
+        return False
+    literal_hits = decoded_hits = 0
+    for cs in root.iter("charseq"):
+        if not (cs.text and cs.get("START", "").isdigit() and cs.get("END", "").isdigit()):
+            continue
+        start, end = int(cs.get("START")), int(cs.get("END")) + 1
+        literal_hits += html.unescape(raw[start:end]) == html.unescape(cs.text)
+        decoded_hits += decoded[start:end] == cs.text
+    return literal_hits > decoded_hits
+
+
+def _extract_sgml_with_map(
+    sgm_text: str, *, literal_escapes: bool = False,
+) -> Tuple[str, Dict[int, Tuple[int, int]]]:
     """Extract normalized document text and map LDC tagless char indices into it.
 
     LDC ACE 2005 ``<charseq START="s" END="e">`` counts 0-indexed inclusive
-    characters across the tag-stripped, entity-unescaped ``.sgm`` document.
+    characters across the tag-stripped ``.sgm`` document. When offsets count
+    literal escapes, advance over the whole escape but emit its decoded text.
     ``<BODY>`` (preferring ``<HEADLINE>`` + ``<TEXT>`` when ``<BODY>`` is
     present, falling back to ``<TEXT>``) is extracted, HTML entities are
     unescaped, whitespace is collapsed, and ``clean_text`` normalization is
@@ -155,6 +179,8 @@ def _extract_sgml_with_map(sgm_text: str) -> Tuple[str, Dict[int, Tuple[int, int
             if in_body:
                 stream.append((ch, ldc_idx))
             ldc_idx += 1
+        if literal_escapes:
+            ldc_idx += len(tok) - len(decoded)
 
     # Group starter + combining marks before running clean_text so canonical
     # composition/reordering (e.g. Arabic Alef + hamza above -> 'أ') produces
@@ -219,11 +245,21 @@ def _strip_sgml(sgm_text: str) -> str:
     return text
 
 
+def _unique_span(text: str, surface: str, start: int, end: int) -> Optional[Tuple[int, int]]:
+    """Accept exactly one occurrence, counting overlapping matches too."""
+    pos = text.find(surface, start, end)
+    if pos >= 0 and text.find(surface, pos + 1, end) == -1:
+        return pos, pos + len(surface)
+    return None
+
+
 def _resolve_charseq(
     parent: ET.Element,
     sub_tag: str,
     text: str,
     ldc_map: Dict[int, Tuple[int, int]],
+    *,
+    document: bool = False,
 ) -> Tuple[Optional[str], Optional[Tuple[int, int]]]:
     """Return ``(surface, (start, end))`` in ``text`` for ``parent/<sub_tag>/charseq``."""
     sub = parent.find(sub_tag)
@@ -251,14 +287,22 @@ def _resolve_charseq(
                 ce_idx -= 1
             if text[cs_idx:ce_idx] == surface:
                 return surface, (cs_idx, ce_idx)
-            lo = max(0, cs_idx - 8)
-            hi = min(len(text), cs_idx + len(surface) + 8)
-            near = text.find(surface, lo, hi)
-            if near != -1:
-                return surface, (near, near + len(surface))
+            if not document:
+                lo = max(0, cs_idx - 8)
+                hi = min(len(text), cs_idx + len(surface) + 8)
+                near = text.find(surface, lo, hi)
+                if near != -1:
+                    return surface, (near, near + len(surface))
 
     if surface not in text:
         return None, None
+    if document:
+        if sub_tag in ("anchor", "head"):
+            for tag in ("extent", "ldc_scope"):
+                _, scope = _resolve_charseq(parent, tag, text, ldc_map, document=True)
+                if scope:
+                    return surface, _unique_span(text, surface, *scope)
+        return surface, _unique_span(text, surface, 0, len(text))
     if s_attr is None and text.count(surface) == 1:
         idx = text.index(surface)
         return surface, (idx, idx + len(surface))
@@ -270,13 +314,15 @@ def _mention_span(
     use_head: bool,
     text: str,
     ldc_map: Dict[int, Tuple[int, int]],
+    *,
+    document: bool = False,
 ) -> Tuple[Optional[str], Optional[Tuple[int, int]]]:
     """Surface text and ``(start, end)`` for an entity mention (head or extent)."""
     if use_head:
-        head_text, head_span = _resolve_charseq(emention, "head", text, ldc_map)
+        head_text, head_span = _resolve_charseq(emention, "head", text, ldc_map, document=document)
         if head_text:
             return head_text, head_span
-    return _resolve_charseq(emention, "extent", text, ldc_map)
+    return _resolve_charseq(emention, "extent", text, ldc_map, document=document)
 
 
 def _as_gold_item(
@@ -345,12 +391,17 @@ def parse_apf(
         sgm_text = sgm_path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
-    text, ldc_map = _extract_sgml_with_map(sgm_text)
+    document_offsets = offsets and merge_event_mentions
+    literal_escapes = document_offsets and _counts_literal_escapes(sgm_text, root)
+    if literal_escapes:
+        for cs in root.iter("charseq"):
+            if cs.text:
+                cs.text = html.unescape(cs.text)
+    text, ldc_map = _extract_sgml_with_map(sgm_text, literal_escapes=literal_escapes)
     if not text:
         return None
 
     # ----- entities & entity coreference clusters -----
-    document_offsets = offsets and merge_event_mentions
     entity_mention_text: Dict[str, str] = {}
     entity_mention_span: Dict[str, Optional[Tuple[int, int]]] = {}
     placed_mentions: Dict[str, Dict[str, Any]] = {}
@@ -376,13 +427,17 @@ def parse_apf(
                 continue
             m_type = (emention.get("TYPE") or "").strip()
             entity_mention_type[mid] = m_type
-            span_text, span_offs = _mention_span(emention, use_head, text, ldc_map)
+            span_text, span_offs = _mention_span(
+                emention, use_head, text, ldc_map, document=document_offsets,
+            )
             if not span_text:
                 continue
             if not mention_filter.allows(m_type):
                 filtered_mids.add(mid)
                 stats["filtered_mentions"] += 1
                 continue
+            if document_offsets and span_offs is None:
+                raise ValueError(f"{apf_path.name}: unresolved ACE entity mention {mid}")
             entity_mention_text[mid] = span_text
             entity_mention_span[mid] = span_offs
             mention_types_out.setdefault(span_text, m_type)
@@ -456,7 +511,7 @@ def parse_apf(
                 mid = m_elem.get("ID")
                 if not mid:
                     continue
-                s_txt, s_off = _resolve_charseq(m_elem, "extent", text, ldc_map)
+                s_txt, s_off = _resolve_charseq(m_elem, "extent", text, ldc_map, document=document_offsets)
                 if s_txt:
                     non_entity_spans[mid] = (s_txt, s_off)
 
@@ -474,7 +529,16 @@ def parse_apf(
         seen_merged_args: Set[Any] = set()
 
         for emention in evt.iter("event_mention"):
-            anchor_text, anchor_span = _resolve_charseq(emention, "anchor", text, ldc_map)
+            anchor_text, anchor_span = _resolve_charseq(
+                emention, "anchor", text, ldc_map, document=document_offsets,
+            )
+            if document_offsets and anchor_span is None:
+                cs = emention.find("anchor/charseq")
+                coords = f"START={cs.get('START')} END={cs.get('END')}" if cs is not None else "missing charseq"
+                raise ValueError(
+                    f"{apf_path.name}: unresolved ACE trigger {emention.get('ID')} "
+                    f"(event {evt.get('ID')}, {coords})"
+                )
             if not anchor_text:
                 continue
             trig_item = _as_gold_item(anchor_text, anchor_span, offsets, stats)
@@ -500,8 +564,15 @@ def parse_apf(
                     arg_span = entity_mention_span.get(refid)
                 elif refid in non_entity_spans:
                     arg_text, arg_span = non_entity_spans[refid]
-                if not arg_text:
-                    arg_text, arg_span = _resolve_charseq(arg, "extent", text, ldc_map)
+                if not arg_text or (document_offsets and arg_span is None):
+                    arg_text, arg_span = _resolve_charseq(
+                        arg, "extent", text, ldc_map, document=document_offsets,
+                    )
+                if document_offsets and arg_span is None:
+                    raise ValueError(
+                        f"{apf_path.name}: unresolved ACE argument {refid} "
+                        f"(mention {emention.get('ID')}, role {role})"
+                    )
                 if not arg_text:
                     continue
 
@@ -558,6 +629,8 @@ def parse_apf(
         record["_ace_document"] = True
     if clusters_out:
         record["coref_clusters"] = clusters_out
+    if document_offsets:
+        require_ace_document(record, apf_path.name)
     _verify_record_offsets(record)
     return record
 

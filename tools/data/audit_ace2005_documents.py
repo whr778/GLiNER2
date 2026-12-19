@@ -39,7 +39,11 @@ def source_documents(folder, errors, warnings):
     """Reconvert locally without writing splits; compare the complete normalized records."""
     docs = {}
     for path in iter_apf_files(folder):
-        row = parse_apf(path, offsets=True, merge_event_mentions=True)
+        try:
+            row = parse_apf(path, offsets=True, merge_event_mentions=True)
+        except ValueError as exc:
+            errors.append(f"{folder.name}: {exc}")
+            continue
         apf = ET.parse(path)
         if row is None:
             warnings.append(f"{path.name}: converter produced no document")
