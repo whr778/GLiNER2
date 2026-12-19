@@ -5,7 +5,8 @@
 # Train/val/test are data/nuner_full.{train,val,test}.jsonl
 # (784,182 / 98,076 / 98,275; 0 cross-split overlap, 0 empty entity records).
 # 209,017 exact open-vocab entity classes in train (99.99% carry entity_descriptions).
-# No labels_file: nuner_full is open-vocabulary and its labels stay raw.
+# nuner_full labels pass through. No labels_file: the v4 map is not loaded,
+# so open-vocabulary spellings stay as written.
 # Max combined text + description length is 2,220 chars, so max_len: 2048 and
 # sliding_window: false fit every record. eb24a has no word_splitter, so this file
 # leaves the checkpoint splitter.
@@ -63,4 +64,6 @@ eval:
 data:
   corpora:
     - data/nuner_full
+  labels_passthrough:
+    - nuner_full
   event_files: {}
