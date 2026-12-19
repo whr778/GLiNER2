@@ -71,6 +71,23 @@ def test_factrueval_keeps_a_space_gap_and_drops_a_letter_in_the_gap():
     assert rec["input"][kept[0]["start"]:kept[0]["end"]] == "Иван Иванов"
 
 
+def test_factrueval_uses_only_unique_unambiguous_placed_mentions():
+    stats = Counter()
+    rec = convert_fact(
+        "…Иван он Иван",
+        "1 name 1 4\n2 pronoun 6 2\n3 name 9 4",
+        "10 Person 1\n11 Person 2\n12 Person 3\n13 Person 1 3",
+        "20 10 11 12 12 13\n\n21 11",
+        "", stats,
+    )
+    assert rec["input"] == "...Иван он Иван"
+    assert rec["coref_clusters"] == [[{"text": "Иван", "start": 3, "end": 7},
+                                      {"text": "Иван", "start": 11, "end": 15}]]
+    assert stats["coref_unplaced"] == stats["coref_duplicate"] == 1
+    assert stats["coref_ambiguous"] == 2
+    assert len(rec["output"]["entities"]["Person"]) == 3
+
+
 def test_collection3_skips_docstart_and_joins_a_bio_run():
     lines = [
         "<DOCSTART>",

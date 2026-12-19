@@ -8,6 +8,8 @@ A mention is the outer slice of its spans when every character in that slice
 that no span covers is not a letter or digit (whitespace or punctuation,
 including a space-only gap, and a span that contains the others). A letter or
 digit in the gap drops the mention. Entity gold is ``{text, start, end}``.
+Coreference uses those same placed mentions, including singletons. Repeated
+spans count once; spans assigned to multiple clusters cannot train a link.
 
 Occupation uses the Position or Job span as the trigger and Who/Where as
 arguments. The argument mention is the cluster mention closest to the trigger.
@@ -39,6 +41,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _span_clean import assert_slices, assign_held_out, clean_with_index, place_span  # noqa: E402
 from _split import dumps_record, normalize_group_key  # noqa: E402
+from add_coref_clusters import unique_clusters  # noqa: E402
 
 TARBALL = (
     "https://codeload.github.com/dialogue-evaluation/factRuEval-2016/tar.gz/refs/heads/master"
@@ -390,7 +393,12 @@ def convert_document(
         output["relations"] = relations
     if events:
         output["events"] = events
-    return {"input": cleaned, "output": output}
+    record = {"input": cleaned, "output": output}
+    if clusters:
+        groups = [candidates(("obj", key)) for key in clusters]
+        stats["coref_unplaced"] += sum(map(len, clusters.values())) - sum(map(len, groups))
+        record["coref_clusters"] = unique_clusters(groups, stats)
+    return record
 
 
 def _write(out: Path, kept: dict, splits: Tuple[str, ...]) -> None:
@@ -472,6 +480,8 @@ def main() -> int:
         "relations {rel_kept} unlinked {rel_unlinked} duplicate {rel_duplicate}; "
         "events {event_kept} no trigger {event_no_trigger}; "
         "arguments {arg_kept} unlinked {arg_unlinked}; "
+        "coreference mentions unplaced {coref_unplaced} duplicate {coref_duplicate} "
+        "ambiguous {coref_ambiguous}; "
         "isPartOf via Company {ispartof_company}; alias extra ids {alias_extra_id}; "
         "cluster miss {cluster_miss}; unknown facts {fact_unknown}; "
         "facts Occupation {fact_Occupation} Ownership {fact_Ownership} "

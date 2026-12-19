@@ -407,7 +407,7 @@ datasets:
   factrueval:
     name: FactRuEval-2016
     provenance: human
-    tasks: NER + relations + events (Russian)
+    tasks: NER + relations + events + coreference (Russian)
     license: MIT (repository software); news text see source
     source_url: https://github.com/dialogue-evaluation/factRuEval-2016
     hf_jsonl: whr778/factrueval
@@ -493,7 +493,7 @@ datasets:
   scierc:
     name: SciERC
     provenance: human
-    tasks: NER + relations (scientific)
+    tasks: NER + relations + coreference (scientific)
     license: research use (AI2)
     source_url: http://nlp.cs.washington.edu/sciIE/
     hf_jsonl: whr778/scierc          # a box has no data/; without this the fetch no-ops

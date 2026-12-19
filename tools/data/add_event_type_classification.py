@@ -13,9 +13,11 @@ from __future__ import annotations
 
 import argparse
 import json
+from copy import deepcopy
 from pathlib import Path
 
 from _split import dumps_record
+from add_coref_clusters import normalize_existing_clusters
 
 TASK = "event_type"
 
@@ -61,7 +63,7 @@ def append_classification(records: list, task: str, values_of, labels=None) -> l
     out = []
     for record in records:
         present_set = set(values_of(record))
-        copied = json.loads(json.dumps(record))
+        copied = normalize_existing_clusters(deepcopy(record))
         output = copied.setdefault("output", {})
         output.setdefault("classifications", []).append({
             "task": task,

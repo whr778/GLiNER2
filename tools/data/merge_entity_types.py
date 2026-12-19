@@ -37,6 +37,7 @@ from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _split import dumps_record  # noqa: E402  normalized UTF-8 write path
+from add_coref_clusters import normalize_existing_clusters  # noqa: E402
 
 
 def surface_types(output: dict) -> dict:
@@ -134,7 +135,7 @@ def main() -> int:
                         args_total += 1
                         if surfaces and lookup(surface, surfaces, args.min_cover):
                             args_typed += 1
-                w.write(dumps_record(rec) + "\n")
+                w.write(dumps_record(normalize_existing_clusters(rec)) + "\n")
         rate = joined / max(n, 1)
         cover = args_typed / max(args_total, 1)
         print(f"[merge] {split:5s} records={n:6d} joined={joined:6d} ({rate:5.1%})  "

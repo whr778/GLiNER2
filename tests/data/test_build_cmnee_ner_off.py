@@ -9,8 +9,10 @@ from tools.train.check_roles4_pair import assert_train_files
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "data"))
 from _split import dumps_record  # noqa: E402
+from add_event_type_classification import add_event_type_classification  # noqa: E402
 from build_cmnee_ner_off import assemble, build  # noqa: E402
 from merge_role_entities import merge  # noqa: E402
+from restore_cmnee_coref import index_rows, restore  # noqa: E402
 
 
 def _write(path, rows):
@@ -47,6 +49,35 @@ def test_rebuild_keeps_annotated_occurrence_and_both_cluster_mentions(tmp_path, 
     build(tmp_path)
     expected = dict(old, coref_clusters=[[first, second]])
     assert json.loads(dest.read_text(encoding="utf-8")) == expected
+
+
+def test_restore_preserves_legacy_text_and_rebases_classification_offsets(tmp_path, corpus):
+    raw, ner = corpus
+    path = tmp_path / "legacy.jsonl"
+    legacy = dict(ner, input=raw["text"])
+    path.write_text(json.dumps(legacy, ensure_ascii=False) + "\n", encoding="utf-8")
+    restore(path, index_rows([raw]))
+    row = json.loads(path.read_text(encoding="utf-8"))
+    assert row["input"] == legacy["input"]
+    assert row["coref_clusters"][0][1]["start"] == 3
+    classified = json.loads(dumps_record(add_event_type_classification([row])[0]))
+    assert classified["input"] == ner["input"]
+    assert classified["coref_clusters"][0][1] == {"text": "甲", "start": 2, "end": 3}
+
+
+def test_restore_mixed_events_matches_offsets_and_leaves_non_events_alone(tmp_path, corpus):
+    raw, ner = corpus
+    path = tmp_path / "mix.jsonl"
+    anchored = next(assemble([raw], [ner]))
+    other = {"input": ner["input"], "output": {}, "coref_clusters": []}
+    _write(path, [other, ner, dict(anchored, coref_clusters=[])])
+    restore(path, index_rows([dict(raw, event_list=[]), raw]), mixed=True)
+    rows = list(map(json.loads, path.read_text(encoding="utf-8").splitlines()))
+    assert rows == [other, dict(ner, coref_clusters=anchored["coref_clusters"]), anchored]
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="conflicting"):
+        restore(path, index_rows([raw, dict(raw, coref_arguments=[])]), mixed=True)
+    assert path.read_bytes() == before
 
 
 def test_role_pair_rejects_a_stale_training_file(tmp_path, corpus):

@@ -6,7 +6,7 @@
 Each record gains a top-level ``coref_clusters``: a list of clusters, each a list of mentions
 ``{"text", "start", "end"}`` with code-point offsets into the record's ``input``. CMNEE ships
 ARGUMENT clusters (``coref_arguments``), WikiEvents ENTITY clusters (``coref/*.jsonlines``).
-Nothing in training reads the field yet.
+The trainer uses the field for mention linking.
 
 WHY OFFSETS, NOT SURFACES: 11% of WikiEvents surfaces sit in two clusters of one document
 (``he``, ``they``, ``his``), so a surface cannot say which cluster it belongs to.
@@ -28,6 +28,7 @@ import json
 import shutil
 import sys
 import unicodedata
+from collections import Counter
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -37,6 +38,24 @@ from _split import _LINE_SEPARATORS, clean_text  # noqa: E402
 KEY = "coref_clusters"
 SPLITS = {"cmnee": {"train": "train", "val": "valid", "test": "test"},
           "wikievents": {"train": "train", "dev": "dev", "test": "test"}}
+
+
+def unique_clusters(groups, stats: Counter) -> List[List[dict]]:
+    """Keep one mention per unambiguous character span for the pair loss."""
+    indexed = []
+    owners = Counter()
+    for group in groups:
+        spans = {(m["start"], m["end"]): m for m in group}
+        stats["coref_duplicate"] += len(group) - len(spans)
+        owners.update(spans.keys())
+        indexed.append(spans)
+    result = []
+    for spans in indexed:
+        kept = [spans[key] for key in sorted(spans) if owners[key] == 1]
+        stats["coref_ambiguous"] += len(spans) - len(kept)
+        if kept:
+            result.append(kept)
+    return result
 
 
 def _old_normalize(s: str) -> str:
@@ -101,6 +120,23 @@ def _match(text: str, docs: Dict[str, Doc]) -> Optional[Tuple[Doc, Callable[[str
         if doc is not None:
             return doc, norm
     return None
+
+
+def normalize_existing_clusters(record: dict) -> dict:
+    """Rebase a stored record's mentions before dumps_record cleans its original input."""
+    clusters = record.get(KEY)
+    if not clusters:
+        return record
+    text = record["input"]
+    cleaned = clean_text(text)
+    if cleaned == text:
+        return record
+    mentions = [[(m["text"], m["start"], m["end"]) for m in c] for c in clusters]
+    counts = {"kept": 0, "dropped": 0}
+    rebased = place(cleaned, mentions, clean_text, text, counts)
+    if counts["dropped"]:
+        raise ValueError("Coreference mention lost during normalization")
+    return dict(record, input=cleaned, coref_clusters=rebased)
 
 
 def augment(path: Path, docs: List[Doc]) -> Dict[str, int]:

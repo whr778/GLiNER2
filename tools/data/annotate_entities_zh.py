@@ -34,6 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from _split import dumps_record  # noqa: E402
+from add_coref_clusters import normalize_existing_clusters  # noqa: E402
 from annotation import rules  # noqa: E402
 from data.synthetic.providers import AnthropicProvider, ProviderConfig  # noqa: E402
 
@@ -213,7 +214,7 @@ def main() -> int:
         p.parent.mkdir(parents=True, exist_ok=True)
         with p.open("w", encoding="utf-8") as fh:
             for r in rs:
-                fh.write(dumps_record(r) + "\n")
+                fh.write(dumps_record(normalize_existing_clusters(r)) + "\n")
         total_rows += len(rs)
         print(f"[zh-ner] {p} -- {len(rs):,} records")
     tot = kept + dropped

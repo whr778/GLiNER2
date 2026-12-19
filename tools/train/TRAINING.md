@@ -186,6 +186,15 @@ invisible characters shift some mentions. Expect 55,465 mentions on 8,728 of
 `cmnee_cls_role` (`add_event_type_classification.py`, event_type then event_role)
 from the corrected train file before comparing variants.
 
+**Existing splits:** preserve membership and order when restoring missing clusters.
+For example, `uv run python tools/data/restore_cmnee_coref.py --source val data/scaling_joint/cmnee.val.jsonl`
+uses raw CMNEE validation. For event-bearing replay rows use `--source train --mixed`
+even when the replay file is named `val` or `test`: its source was CMNEE train.
+Do not combine those replay evaluation sets with CMNEE training.
+For SciERC, use `uv run python tools/data/convert_scierc.py --restore-coref --json processed_data/json/train.json --out data/scierc.jsonl`.
+Without `--restore-coref` the current splitter repartitions the historical 265/46/38 documents.
+FactRuEval's standard converter retains the official split and restores placed mentions.
+
 **What the Hub cannot give you, and what rebuilds it:**
 
 | corpus | rebuild with |
