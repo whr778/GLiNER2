@@ -24,6 +24,12 @@ For an unresolved mention, the converter tests −1, 0 and +1 against the origin
 
 `apf_votes` gives the independent counts per shift; `apf_shift` is added to both inclusive APF endpoints. `apf_minus_one` and `apf_plus_one` count applied source-coordinate corrections within `corrected`, not additional corrections. The separate `shift` field is for local corrections in normalized text.
 
+`Boundaries:` summarizes unresolved annotations with coordinates and a nonempty surface, excluding dependent relation errors. With `--report`, share just this line and the status line. The JSON report has the same `boundaries` summary and a `boundary` entry per measured issue. These measurements never authorize a correction.
+
+- `source_matches` and `projected_matches` test all nine `start,end` adjustments independently in tagless SGML and normalized input. `0,-1` means shorten the end by one; `0,0` is the unchanged control. `multiple` means more than one exact match, `none` means no match, and `unavailable` means no projection. Source offsets follow the document's escape convention, decoding literal escapes after slicing.
+- `source` and `projected` classify the unchanged slice by the first comparison that agrees: exact, NFKC, converter normalization, or ignoring Unicode marks. `split_start` and `split_end` count boundaries inside a shared normalization cluster. No marks are removed from the data.
+- `corroborated` counts source adjustments also supported by the nearest non-overlapping, globally unique annotations on both sides. All ties must agree on one pair. This is local evidence, not proof of placement.
+
 Reports contain document ordinals in sorted traversal order, no filenames, source IDs, paths or text. `apf` uses inclusive ends; `projected` and `correction` use exclusive ends. `nearest_shifts` lists up to five signed start differences in normalized characters. `unresolved` counts issues, not distinct mentions: one missing entity can also invalidate a relation or argument. `verified_spans` counts only passing documents. Omit `--report` for JSON on stdout, or supply a new `.json` file. Exit 1 means unresolved issues or no documents; a failing `diagnose` can still yield a passing `audit`.
 
 After `audit` passes, rebuild **one language per output base**. `correct` repeats the checks and refuses to write any splits for that invocation if a document fails. It never changes the source APF or SGM. `run_all_converters.sh` uses this mode for document splits.

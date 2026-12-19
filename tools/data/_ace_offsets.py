@@ -5,6 +5,7 @@ from collections import Counter
 from functools import cached_property
 
 from gliner2.training.ace_document import require_ace_document
+from tools.data._ace_boundaries import boundary_summary
 from tools.data._split import dumps_record
 
 
@@ -65,19 +66,26 @@ def scan_offsets(paths, parse, mode):
                   documents=scanned, failed_documents=failed, verified_spans=checked,
                   corrected=sum(i["applied"] for i in issues),
                   apf_minus_one=shifts[-1], apf_plus_one=shifts[1],
+                  boundaries=boundary_summary(issues),
                   unresolved=sum(not i["applied"] for i in issues), findings=findings)
     return report, records if report["status"] == "PASS" else []
 
 
+def _coordinates(cs):
+    if cs is None:
+        return None
+    try:
+        return int(cs.get("START", "")), int(cs.get("END", ""))
+    except ValueError:
+        return None
+
+
 def project(cs, text, ldc_map, *, apf_shift=0):
     """Shift inclusive source coordinates before mapping and trimming; retain the originals."""
-    if cs is None:
+    original = _coordinates(cs)
+    if original is None:
         return None, None
-    try:
-        start, end = int(cs.get("START", "")), int(cs.get("END", ""))
-    except ValueError:
-        return None, None
-    original = (start, end)
+    start, end = original
     if start < 0 or end < start:
         return original, None
     start += apf_shift
@@ -126,6 +134,13 @@ class OffsetEvidence:
             if first is not None and next(hits, None) is None:
                 unique.append((cs, (first, first + len(surface))))
         return unique
+
+    def source_anchors(self):
+        """Yield unnormalized targets with their original inclusive APF endpoints."""
+        for cs, _ in self.unique_annotations:
+            original = _coordinates(cs)
+            if original is not None:
+                yield original, cs.text
 
     @cached_property
     def anchors(self):

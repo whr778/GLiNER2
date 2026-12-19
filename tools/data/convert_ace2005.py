@@ -109,6 +109,7 @@ from _stratify import (  # noqa: E402
 )
 from gliner2.processing.word_splitter import WhitespaceTokenSplitter  # noqa: E402
 from gliner2.training.ace_document import require_ace_document  # noqa: E402
+from tools.data._ace_boundaries import BoundaryDiagnostics  # noqa: E402
 
 
 SGM_TOKEN_RE = re.compile(r"<[^>]+>|&(?:#\d+|#x[0-9a-fA-F]+|\w+);|.", re.DOTALL)
@@ -397,6 +398,7 @@ def parse_apf(
         return None
 
     evidence = OffsetEvidence(root, text, ldc_map, _normalize_surface)
+    diagnostics = None
     first_issue = len(offset_issues) if offset_issues is not None else 0
 
     def invalid(kind):
@@ -409,15 +411,25 @@ def parse_apf(
 
     def recover(parent, tag, kind, description):
         """Collect all failures during an audit, but never return a partial document."""
+        nonlocal diagnostics
         scope = None
         if tag in ("anchor", "head"):
             for context in ("extent", "ldc_scope"):
                 _, scope = _resolve_charseq(parent, context, text, ldc_map, document=True)
                 if scope:
                     break
-        issue = evidence.measure(parent.find(f"{tag}/charseq"), kind, scope)
+        cs = parent.find(f"{tag}/charseq")
+        issue = evidence.measure(cs, kind, scope)
         issue["applied"] = correct_offsets and issue["correction"] is not None
         if offset_issues is not None:
+            if not issue["applied"] and issue["apf"] and issue["length"]:
+                if diagnostics is None:
+                    source = "".join(
+                        tok if literal_escapes else html.unescape(tok)
+                        for tok in SGM_TOKEN_RE.findall(sgm_text) if not tok.startswith("<")
+                    )
+                    diagnostics = BoundaryDiagnostics(source, literal_escapes, evidence)
+                issue["boundary"] = diagnostics.measure(cs, issue)
             offset_issues.append(issue)
         if issue["applied"]:
             stats["offsets_corrected"] += 1
@@ -917,6 +929,8 @@ def main() -> int:
                   f"failed={report['failed_documents']} corrected={report['corrected']} "
                   f"unresolved={report['unresolved']} "
                   f"apf_minus_one={report['apf_minus_one']} apf_plus_one={report['apf_plus_one']}")
+            if report["boundaries"]["annotations"]:
+                print("Boundaries:", json.dumps(report["boundaries"], ensure_ascii=False))
         else:
             print(result)
         if report["status"] != "PASS":

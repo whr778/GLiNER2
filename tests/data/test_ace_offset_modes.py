@@ -155,6 +155,7 @@ def test_apf_shift_before_trimming_matches_unshifted_document(tmp_path, run, del
     code, output = run("audit")
     audit = json.loads(output)
     assert code == 0 and audit["corrected"] == 4
+    assert audit["boundaries"]["annotations"] == 0
     assert audit["apf_plus_one"] == (4 if delta == 1 else 0)
     assert audit["apf_minus_one"] == (4 if delta == -1 else 0)
     issues = audit["findings"][0]["issues"]
@@ -184,3 +185,54 @@ def test_apf_consensus_cannot_move_a_nonmatching_surface(tmp_path, run):
     first = json.loads(output)["findings"][0]["issues"][0]
     assert code == 1 and first["apf_votes"]["1"] == 2
     assert first["correction"] is None
+
+
+def test_local_boundary_agreement_is_diagnostic_only(tmp_path, run):
+    apf = _arabic_pair(tmp_path / "adj", 1, (1, 1, 0))
+    sgm = apf.with_name("doc.sgm")
+    original = apf.read_bytes(), sgm.read_bytes()
+    path = tmp_path / "audit.json"
+    code, output = run("audit", "--report", path)
+    report = json.loads(path.read_text(encoding="utf-8"))
+    assert code == 1 and report["corrected"] == 0 and report["unresolved"] == 6
+    counts = report["boundaries"]
+    assert json.loads(output.split("Boundaries: ")[1]) == counts
+    assert counts["annotations"] == 4
+    assert counts["source_matches"] == counts["corroborated"] == {"1,1": 4}
+    assert counts["projected_matches"] == {"0,1": 1, "1,1": 2, "unavailable": 1}
+    assert all("boundary" not in i for i in report["findings"][0]["issues"] if not i.get("apf"))
+    code, output = run("correct", "--out", tmp_path / "out.jsonl")
+    assert code == 1 and json.loads(output)["boundaries"] == counts
+    assert not list(tmp_path.glob("*.jsonl"))
+    assert original == (apf.read_bytes(), sgm.read_bytes())
+    for sensitive in ("هو", "بغداد", "M0", "doc.sgm", str(tmp_path)):
+        assert sensitive not in output + path.read_text(encoding="utf-8")
+
+
+def test_boundary_probe_distinguishes_combining_mark_from_offset_error(tmp_path, run):
+    apf = _arabic_pair(tmp_path / "adj", 0, (0, 0, 0))
+    sgm = apf.with_name("doc.sgm")
+    text = sgm.read_text(encoding="utf-8").replace("هو وهو", "هو\u064e وهو")
+    sgm.write_text(text, encoding="utf-8")
+    code, output = run("audit")
+    report = json.loads(output)
+    assert code == 1 and report["boundaries"]["split_end"] == 1
+    first = report["findings"][0]["issues"][0]["boundary"]
+    assert first["source"] == "exact" and first["source_matches"] == [[0, 0]]
+    assert first["projected"] == "marks_only" and first["projected_matches"] == [[0, -1]]
+    assert first["split_end"] and not first["split_start"]
+    assert first["left"] == [0, 0] and first["right"] == [1, 1]
+    assert not first["corroborated"]
+
+
+@pytest.mark.parametrize("endpoint,value,expected", [("START", "11", "1,0"), ("END", "12", "0,1")])
+def test_diagnose_independent_source_endpoints(tmp_path, run, endpoint, value, expected):
+    apf = _arabic_pair(tmp_path / "adj", 0, (0, 0, 0))
+    tree = ET.parse(apf)
+    for cs in tree.findall(".//entity_mention[@ID='M1']/*/charseq"):
+        cs.set(endpoint, value)
+    tree.write(apf, encoding="utf-8")
+    code, output = run("diagnose")
+    counts = json.loads(output)["boundaries"]
+    assert code == 1 and counts["source_matches"] == counts["projected_matches"] == {expected: 1}
+    assert counts["corroborated"] == {}
