@@ -44,6 +44,7 @@ def test_offset_f1_skips_partial_gold_but_charges_unanchored_predictions():
     pred = {"event_extraction": {"Meeting": [event, partial]}}
     skipped = score_predictions([mixed], [pred], report=False)
     assert "eval_event_argument_offset_micro_f1" not in skipped
+    assert "eval_event_argument_coref_micro_f1" not in skipped
     m = score_predictions([mixed, {"events": [event]}], [pred, pred], report=False)
     assert m["eval_event_argument_offset_documents"] == 1
     assert m["eval_event_argument_offset_skipped_documents"] == 1
@@ -51,6 +52,42 @@ def test_offset_f1_skips_partial_gold_but_charges_unanchored_predictions():
     assert m["eval_event_argument_offset_support"] == 1
     assert m["eval_event_argument_offset_micro_precision"] == 0.5
     assert m["eval_event_argument_offset_micro_recall"] == 1.0
+    assert m["eval_event_argument_coref_micro_precision"] == 0.5
+    assert m["eval_event_argument_coref_cluster_documents"] == 0
+
+
+def test_coref_credit_preserves_exact_matches_and_charges_surplus_mentions():
+    trigger = span("met", 0)
+    ann, she, her = span("Ann", 4), span("she", 12), span("her", 19)
+    gold = {"events": [_meeting(trigger, ann)], "_coref_clusters": [[ann, she, her]]}
+    pred = {"event_extraction": {"Meeting": [_meeting(trigger, x) for x in (she, her)]}}
+    m = score_predictions([gold], [pred], report=False)
+    assert m["eval_event_argument_coref_alternative_matches"] == 1
+    assert m["eval_event_argument_coref_micro_f1"] == pytest.approx(2 / 3)
+    assert m["eval_event_argument_offset_micro_f1"] == 0
+    assert m["eval_event_argument_strict_micro_f1"] == 0
+    assert m["eval_overall_strict_head_count"] == 3
+    gold["events"].append(_meeting(trigger, she))
+    m = score_predictions([gold], [pred], report=False)
+    assert m["eval_event_argument_coref_micro_f1"] == 1
+    assert m["eval_event_argument_coref_support"] == 2
+    assert m["eval_event_argument_coref_alternative_matches"] == 1
+
+
+def test_coref_credit_requires_unique_gold_membership_and_the_same_role_type_and_trigger():
+    ann, she, bob = span("Ann", 4), span("she", 12), span("Bob", 21)
+    trigger = span("met", 0)
+    gold = {"events": [_meeting(trigger, ann)], "_coref_clusters": [[ann, she]]}
+    for case in ("trigger", "role", "type", "ambiguous", "predicted_only"):
+        event = _meeting(span("met", 8) if case == "trigger" else trigger, she)
+        if case == "role":
+            event["arguments"][0]["role"] = "other"
+        name = "Other" if case == "type" else "Meeting"
+        pred = {"event_extraction": {name: [event]}, "coref_clusters": [[ann, she]]}
+        clusters = {"ambiguous": [[ann, she], [she, bob]], "predicted_only": []}
+        ref = dict(gold, _coref_clusters=clusters.get(case, gold["_coref_clusters"]))
+        m = score_predictions([ref], [pred], report=False)
+        assert m["eval_event_argument_coref_micro_f1"] == 0, case
 
 
 @pytest.mark.parametrize("chunk_size", [None, 512])

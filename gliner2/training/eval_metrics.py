@@ -44,6 +44,9 @@ so relaxed never scores below strict):
   The separate ``eval_event_argument_offset_micro_f1`` diagnostic uses exact
   character offsets for both entity and triggers. It excludes documents with
   incomplete gold offsets and never enters the aggregates or head selection.
+  ``eval_event_argument_coref_micro_f1`` uses the same documents and counts,
+  but accepts another mention of the same gold entity, one-to-one. Event type,
+  role and every trigger offset must still match. No cluster means exact only.
 * **Arg-C** (``eval_argc_external_*``) — OneIE's argument criterion, for comparing
   this line to the event-extraction literature and NOTHING ELSE:
   ``(event_type, role, entity)`` lowercased, with **no trigger requirement**, and
@@ -552,6 +555,8 @@ def score_predictions(golds: List[Dict], preds: List[Dict], stopwords: frozenset
     et_s, et_r = _counters(), _counters()
     ea_s, ea_r = _counters(), _counters()
     ea_offset = _counters()
+    coref_credit = Counter()
+    coref_docs = 0
     offset_docs = offset_skipped = offset_missing_pred = 0
     has_anchored_events = False
     # Arg-C: EXTERNAL comparability only, never an internal head. See _gold_event_argc_set.
@@ -645,6 +650,10 @@ def score_predictions(golds: List[Dict], preds: List[Dict], stopwords: frozenset
                 _, false_positives, _ = ea_offset
                 false_positives.update(missing)
                 offset_missing_pred += sum(missing.values())
+                clusters = gold.get("_coref_clusters") or gold.get("coref_clusters")
+                if clusters:
+                    coref_docs += 1
+                    coref_credit.update(_argument_coref_credit(bindings, predicted, clusters))
 
         # Arg-C, scored from its OWN builders rather than projected off g_arg/p_arg --
         # those already dropped every trigger-less event before forming a key.
@@ -704,6 +713,11 @@ def score_predictions(golds: List[Dict], preds: List[Dict], stopwords: frozenset
         metrics["eval_event_argument_offset_missing_predictions"] = offset_missing_pred
         if has_anchored_events:
             metrics.update(_finalize("event_argument", "offset", *ea_offset))
+            tp, fp, fn = ea_offset
+            metrics.update(_finalize("event_argument", "coref", tp + coref_credit,
+                                     fp - coref_credit, fn - coref_credit))
+            metrics["eval_event_argument_coref_cluster_documents"] = coref_docs
+            metrics["eval_event_argument_coref_alternative_matches"] = sum(coref_credit.values())
 
     # ---- Arg-C: emitted here, and DELIBERATELY NOT a head ----
     #
@@ -837,6 +851,10 @@ def _print_micro_report(metrics: Dict[str, Any], label: str | None = None) -> No
               f"skipped={metrics['eval_event_argument_offset_skipped_documents']}  "
               f"predictions missing offsets={metrics['eval_event_argument_offset_missing_predictions']}",
               flush=True)
+    if "eval_event_argument_coref_micro_f1" in metrics:
+        print(f"  event argument coref micro F1={metrics['eval_event_argument_coref_micro_f1']:.4f}  "
+              f"documents with gold clusters={metrics['eval_event_argument_coref_cluster_documents']}  "
+              f"alternative matches={metrics['eval_event_argument_coref_alternative_matches']}", flush=True)
     if "eval_argument_mention_cluster_graded_documents" in metrics:
         print(f"  argument mention clusters: graded={metrics['eval_argument_mention_cluster_graded_documents']}  "
               f"skipped={metrics['eval_argument_mention_cluster_skipped_documents']}", flush=True)
@@ -1301,6 +1319,27 @@ def _pred_offset_bindings(pred):
                 else:
                     bindings.add((name.strip(), role, entity, triggers))
     return bindings, missing
+
+
+def _argument_coref_credit(gold, pred, clusters) -> Counter:
+    """Match residual bindings by unambiguous gold cluster without collapsing extra predictions."""
+    owners = {}
+    for index, cluster in enumerate(clusters):
+        for mention in cluster:
+            span = _offset_span(mention)
+            if span is not None and owners.setdefault(span, index) != index:
+                owners[span] = None
+
+    def keys(bindings):
+        return Counter((etype, role, owners[entity], triggers)
+                       for etype, role, entity, triggers in bindings
+                       if owners.get(entity) is not None)
+
+    shared = keys(gold - pred) & keys(pred - gold)
+    credit = Counter()
+    for (_, role, _, _), count in shared.items():
+        credit[role] += count
+    return credit
 
 
 def _gold_event_argument_set(output: Dict) -> Set[Tuple[str, str, str, Tuple[str, ...]]]:
