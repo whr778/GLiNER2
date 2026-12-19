@@ -124,6 +124,8 @@ def assert_train_files(control_path: Path, treatment_path: Path, roles_path: Pat
         treat_out = treatment[text].get("output") or {}
         if (base_out.get("events") or []) != (treat_out.get("events") or []):
             raise SystemExit("[roles4] an event list changed")
+        if "coref_clusters" not in base or base["coref_clusters"] != treatment[text].get("coref_clusters"):
+            raise SystemExit("[roles4] coreference clusters missing or changed")
         base_ent = base_out.get("entities") or {}
         treat_ent = treat_out.get("entities") or {}
         extra = {k: v for k, v in treat_ent.items() if k not in base_ent}

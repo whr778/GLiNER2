@@ -177,6 +177,15 @@ It builds BASE corpora only — it does not build the derived corpora and never 
 `annotate_*` scripts, which cost money. Its exact invocations and build order are the
 reference for the per-corpus commands below.
 
+**CMNEE offset train:** run `uv run python tools/data/build_cmnee_ner_off.py`
+with raw `data/cmnee/CMNEE/train.json`, deduplicated `cmnee_ner.train.jsonl` and
+the `cmnee` validation/test files under `data/`. Older copies of `cmnee_ner_off`
+lack top-level `coref_clusters`. Rebuild from raw offsets, not `cmnee.train.jsonl`:
+invisible characters shift some mentions. Expect 55,465 mentions on 8,728 of
+9,281 documents. Rebuild `cmnee_roles4` (`merge_role_entities.py`) and
+`cmnee_cls_role` (`add_event_type_classification.py`, event_type then event_role)
+from the corrected train file before comparing variants.
+
 **What the Hub cannot give you, and what rebuilds it:**
 
 | corpus | rebuild with |

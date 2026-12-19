@@ -52,7 +52,7 @@ def merge(events_path: Path, roles_path: Path) -> list[dict]:
             raise SystemExit(f"[roles4] role label already on the event record: {overlap}")
         entities.update(extra)
         out["entities"] = entities
-        merged.append({"input": text, "output": out})
+        merged.append(dict(rec, output=out))
     if by_text:
         raise SystemExit(f"[roles4] {len(by_text)} roles records had no event record")
     return merged
