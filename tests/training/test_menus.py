@@ -101,6 +101,55 @@ def test_check_menus_accepts_calibration_model_schema_and_refuses_eval_menu_mode
         T.check_menus({"eval": {"menu": "model_schema"}}, "x.yaml")
 
 
+def test_selection_checks_the_checkpoint_menu_before_training():
+    from gliner2.configuration import ExtractorConfig
+
+    cfg = {"eval": {"calibration_menu": "model_schema", "threshold_sweep": True},
+           "training": {"metric_for_best": "eval_event_trigger_strict_micro_f1"}}
+    with pytest.raises(SystemExit, match="non-empty"):
+        T._selection_schema(cfg, ExtractorConfig(default_schema={"open_vocab": ["events"]}))
+    with pytest.raises(SystemExit, match="no event types"):
+        T._selection_schema(cfg, ExtractorConfig(default_schema={"entities": ["Person"]}))
+    cfg["eval"]["selection_menu"] = "gold"
+    with pytest.raises(SystemExit, match="non-empty"):
+        T._selection_schema(cfg, ExtractorConfig())
+    with pytest.raises(ValueError, match="selection_menu"):
+        T.check_menus({"eval": {"selection_menu": "typo"}}, "x.yaml")
+
+
+@pytest.mark.parametrize("sweep", [False, True])
+def test_selection_menu_controls_offered_types_and_false_positives(sweep):
+    from gliner2.configuration import ExtractorConfig
+
+    seen = []
+    menu = {"events": {"Conflict.Attack": ["Attacker", "Weapon"], "Life.Die": []}}
+    config = ExtractorConfig(default_schema=menu)
+    dataset = [("Ann shelled.", GOLD), ("No event.", {})]
+    metric = "eval_event_trigger_strict_micro_f1"
+
+    class Model:
+        def batch_extract(self, texts, schemas, **kw):
+            seen.append(schemas)
+            return [{"event_extraction": {
+                name: [{"triggers": ["shelled" if name == "Conflict.Attack" else "died"]}]
+                for name in schema["events"]
+            }} for schema in schemas]
+
+    def score(settings):
+        schema = T._selection_schema({"eval": settings}, config)
+        if sweep:
+            hook = E.make_sweeping_compute_metrics(metric, (0.3, 0.5), selection_schema=schema)
+        else:
+            hook = E.make_compute_metrics(selection_schema=schema)
+        return hook(Model(), dataset)[metric]
+
+    assert score({"calibration_menu": "model_schema"}) == pytest.approx(0.4)
+    assert seen == [[menu, menu]] * (2 if sweep else 1)
+    assert score({"calibration_menu": "model_schema", "selection_menu": "gold"}) == 1.0
+    assert seen[-1] == [E._schema_from_gold(GOLD)]
+    assert score({}) == 1.0
+
+
 def test_infer_reads_an_application_menu_file(tmp_path):
     f = tmp_path / "news.json"
     f.write_text(json.dumps(APP))

@@ -49,11 +49,14 @@ def test_schema_events_round_trip():
     assert ("Meet", "Entity") in s2._event_role_descriptions
 
 
-def test_schema_events_rejects_empty_inputs():
+def test_schema_events_rejects_missing_or_invalid_roles():
     with pytest.raises(ValueError):
         Schema().events({})
-    with pytest.raises(ValueError):
-        Schema().events({"Bad": []})
+    for spec in ({}, {"roles": None}, {"roles": ""}, [""]):
+        with pytest.raises(ValueError):
+            Schema().events({"Bad": spec})
+        with pytest.raises(ValueError):
+            Schema.from_dict({"events": {"Bad": spec}})
 
 
 # ---------------------------------------------------------------------------

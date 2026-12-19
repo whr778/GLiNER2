@@ -24,6 +24,8 @@ CMNEE train rows carry partial LLM entity labels. `partial_annotation` withholds
 
 ACE 2005 stays in `tools/train/config/ace2005/`. Not here: `events_biotech` (classification only), the `*_ner` reframes, and the synthetic news mixes.
 
+With `eval.calibration_menu: model_schema`, epoch selection also uses the checkpoint menu on every validation document. Set `eval.selection_menu: gold` only to reproduce historical gold-menu selection. During training, `shuffle_task_order: false` fixes task order but still mixes present and absent event types.
+
 Score the zero-shot checkpoint on the same config before comparing a fine-tune. Pick on validation. Score the blind test once. Floor ±0.02 strict micro-F1.
 
 ```bash

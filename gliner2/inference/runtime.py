@@ -2558,9 +2558,8 @@ class ExtractorRuntimeMixin:
                 elif isinstance(spec, dict) and isinstance(spec.get("roles"), list):
                     role_list = [r for r in spec["roles"] if isinstance(r, str)]
                 else:
-                    role_list = []
-                if role_list:
-                    roles[name] = role_list
+                    continue
+                roles[name] = role_list
         return roles
 
     def extract_entities(self, text: str, entity_types, threshold: float = 0.5,

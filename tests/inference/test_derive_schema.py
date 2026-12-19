@@ -12,7 +12,7 @@ def _record():
             "events": [
                 {"event_type": "Hire", "arguments": [
                     {"role": "Employee"}, {"role": "Employer"}]},
-                {"event_type": "Trigger-Only", "arguments": []},  # dropped (no roles)
+                {"event_type": "Trigger-Only", "arguments": []},
             ],
             "relations": [{"works_at": {"head": "person", "tail": "company"}}],
             "classifications": [
@@ -26,7 +26,7 @@ def _record():
 def test_union_shapes_are_schema_valid():
     s = derive_schema([_record()])
     assert s["entities"] == ["company", "location", "person"]
-    assert s["events"] == {"Hire": ["Employee", "Employer"]}  # trigger-only dropped
+    assert s["events"] == {"Hire": ["Employee", "Employer"], "Trigger-Only": []}
     assert s["relations"] == ["works_at"]  # list of names, not head/tail dicts
     assert s["classifications"] == [{"task": "topic", "labels": ["business", "sports"]}]
     Schema.from_dict(s)  # must not raise
@@ -36,6 +36,27 @@ def test_single_label_classification_dropped():
     s = derive_schema([_record()])
     tasks = {c["task"] for c in s["classifications"]}
     assert "flag" not in tasks
+
+
+def test_event_classifications_remain_multi_label_through_checkpoint_round_trip():
+    import json
+
+    from gliner2.configuration import ExtractorConfig
+    from gliner2.training.eval_metrics import prepare_model_schema
+
+    train = derive_schema([{"output": {"classifications": [
+        {"task": "event_role", "labels": ["Victim", "Place"], "multi_label": True},
+        {"task": "topic", "labels": ["news", "sports"]},
+    ]}}])
+    val = {"classifications": [{"task": "event_role", "labels": ["Time", "Place"]}]}
+    for left, right in ((train, val), (val, train)):
+        config = ExtractorConfig(default_schema=merge_schemas(left, right))
+        loaded = ExtractorConfig.from_dict(json.loads(config.to_json_string()))
+        schema = Schema.from_dict(prepare_model_schema(loaded)).build()
+        role, topic = schema["classifications"]
+        assert role["labels"] == ["Place", "Time", "Victim"]
+        assert role["multi_label"] is True
+        assert topic["multi_label"] is False
 
 
 def test_open_vocab_entities_marked_not_dropped():

@@ -64,3 +64,19 @@ def test_trigger_only_gold_is_scoreable_end_to_end():
     schema = _schema_from_gold(TRIGGER_ONLY_GOLD)
     _, types = _events_queries(schema)
     assert types, "trigger-only gold produced a schema that emits no queries"
+
+
+def test_trigger_only_checkpoint_offers_every_type_without_roles():
+    from gliner2.configuration import ExtractorConfig
+    from gliner2.inference.runtime import ExtractorRuntimeMixin
+    from gliner2.inference.schema import Schema, derive_schema, merge_schemas
+    from gliner2.training.eval_metrics import prepare_model_schema
+
+    train, val = [derive_schema([{"output": {"events": [e]}}]) for e in TRIGGER_ONLY_GOLD["events"]]
+    config = ExtractorConfig(default_schema=merge_schemas(train, val))
+    menu = prepare_model_schema(config)
+    expected = {"Killing": [], "Process_start": []}
+    assert ExtractorRuntimeMixin._schema_event_roles(menu) == expected
+    schema = Schema.from_dict(menu)
+    assert schema.to_dict()["events"] == expected
+    assert _events_queries(schema.build())[1] == ["events", "events"]

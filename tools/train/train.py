@@ -909,11 +909,44 @@ def score_under_menu(model, cfg: Dict, config_path: str, mode: str, split: str, 
     return metrics
 
 
+def _selection_menu(cfg: Dict) -> str:
+    """Match model-schema calibration unless selection explicitly requests gold."""
+    ev = cfg.get("eval") or {}
+    default = "model_schema" if ev.get("calibration_menu") == "model_schema" else "gold"
+    mode = ev.get("selection_menu", default)
+    if mode not in ("gold", "model_schema"):
+        raise ValueError(f"eval.selection_menu must be gold or model_schema, got {mode!r}")
+    return mode
+
+
+def _needs_model_schema(cfg: Dict) -> bool:
+    ev = cfg.get("eval") or {}
+    return _selection_menu(cfg) == "model_schema" or (
+        bool(ev.get("threshold_sweep")) and ev.get("calibration_menu") == "model_schema"
+    )
+
+
+def _selection_schema(cfg: Dict, model_config) -> Optional[Dict]:
+    """Check the checkpoint menu before training, including calibration-only use."""
+    from gliner2.training.eval_metrics import prepare_model_schema
+
+    if not _needs_model_schema(cfg):
+        return None
+    schema = prepare_model_schema(model_config)
+    if not schema:
+        raise SystemExit("[menu] model_schema requires a non-empty checkpoint default_schema")
+    metric = (cfg.get("training") or {}).get("metric_for_best", "")
+    if metric.startswith("eval_event_") and not schema.get("events"):
+        raise SystemExit(f"[menu] model_schema has no event types for {metric}")
+    return schema if _selection_menu(cfg) == "model_schema" else None
+
+
 def check_menus(cfg: Dict, config_path: str) -> None:
     """Refuse at STARTUP a menu setting that could only fail after training: an unknown mode, or an app
     menu whose file or exhaustive corpora are missing."""
     from gliner2.training.eval_metrics import parse_menu
     ev = cfg.get("eval") or {}
+    print(f"[menu] eval.selection_menu: {_selection_menu(cfg)}")
     for key in ("menu", "calibration_menu"):
         mode = ev.get(key)
         if not mode:
@@ -2688,7 +2721,8 @@ def main(config_path: str) -> None:
     # checkpoints + HF Hub) and every consumer -- the extractor, the viewer --
     # gets the intended ontology (`default_schema_mode`: dataset | train | union_base).
     # Skipped for streaming (no bounded record set to union over).
-    if is_main and not streaming and train_data:
+    # Every DDP rank runs epoch evaluation and needs the same selection schema.
+    if (is_main or _needs_model_schema(cfg)) and not streaming and train_data:
         recs = train_data if isinstance(train_data[0], dict) else _read_records(train_data)
         eval_recs = (
             (eval_data if isinstance(eval_data[0], dict) else _read_records(eval_data))
@@ -2739,6 +2773,7 @@ def main(config_path: str) -> None:
     # applied, and decode the way this model was evaluated.
     model.config.label_map, model.config.inference_defaults = checkpoint_fields(labels_cfg, ev)
     model.config.label_style = labels_cfg.get("style")
+    selection_schema = _selection_schema(cfg, model.config) if eval_data else None
     if is_main:
         print(f"[config] label_map for {sorted(model.config.label_map or {})} and "
               f"inference_defaults {model.config.inference_defaults} -> config.json")
@@ -2758,12 +2793,14 @@ def main(config_path: str) -> None:
             batch_size=eval_bs, stopwords=eval_stopwords,
             chunk_size=chunk_size, chunk_overlap=chunk_overlap,
             global_decode=global_decode, global_decode_config=global_decode_config,
+            selection_schema=selection_schema,
         )
     else:
         compute_metrics_hook = make_compute_metrics(
             batch_size=eval_bs, threshold=eval_thr, stopwords=eval_stopwords,
             chunk_size=chunk_size, chunk_overlap=chunk_overlap,
             global_decode=global_decode, global_decode_config=global_decode_config,
+            selection_schema=selection_schema,
         )
 
     trainer = GLiNER2Trainer(

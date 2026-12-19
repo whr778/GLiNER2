@@ -80,6 +80,7 @@ _QUIET = dict(
 
 _WIKI_CONFIGS = [
     "tools/train/config/events/wikievents-eb23a.yaml",
+    "tools/train/config/events/wikievents-multi.yaml",
     "tools/train/config/ab/wikievents-eb23a-eventcls.yaml",
     "tools/train/config/ab/wikievents-eb23a-rolecls.yaml",
     "tools/train/config/ab/wikievents-eb23a-eventrole.yaml",
@@ -128,6 +129,30 @@ def test_both_arms_on_the_real_processor(tiny_tokenizer):
 
     on.is_training = False
     assert _types(on, 0) == BUILD
+
+
+def test_fixed_task_order_still_mixes_absent_events_with_gold(tiny_tokenizer):
+    proc = SchemaTransformer(
+        tokenizer=tiny_tokenizer,
+        sampling_config=SamplingConfig(shuffle_task_order=False, **_QUIET),
+    )
+    proc.change_mode(True)
+    schema = dict(SCHEMA, absent_events={"Meet": [], "Hire": ["Employee"]})
+    positions = set()
+    for seed in range(12):
+        random.seed(seed)
+        result = proc._infer_from_json(copy.deepcopy(schema))
+        assert result["task_types"] == BUILD[:-1] + ["events", "events", "classifications"]
+        events = result["schemas"][3:6]
+        counts = [label[0] for label in result["structure_labels"][3:6]]
+        names = [tokens[2] for tokens in events]
+        assert dict(zip(names, counts)) == {"business.acquire": 1, "Meet": 0, "Hire": 0}
+        positions.add(names.index("business.acquire"))
+    assert positions == {0, 1, 2}
+
+    proc.change_mode(False)
+    result = proc._infer_from_json(copy.deepcopy(schema))
+    assert [tokens[2] for tokens in result["schemas"][3:6]] == ["business.acquire", "Meet", "Hire"]
 
 
 def test_trainer_copies_the_yaml_flag_onto_the_processor(tmp_path):

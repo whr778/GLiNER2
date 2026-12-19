@@ -99,12 +99,14 @@ def make_compute_metrics(
     chunk_overlap: int = 128,
     global_decode: bool = False,
     global_decode_config=None,
+    selection_schema: Optional[Dict] = None,
 ) -> Callable[[Any, Any], Dict[str, Any]]:
     """Return a ``compute_metrics`` callable bound to the given inference settings.
 
     The returned function has the signature ``(model, eval_dataset) -> dict``
     expected by :class:`GLiNER2Trainer`. ``chunk_size``/``chunk_overlap``/
     ``global_decode`` opt into windowed (long-doc) scoring; see ``compute_metrics``.
+    ``selection_schema`` replaces per-document gold menus with one fixed menu.
     """
     def _hook(model, eval_dataset) -> Dict[str, Any]:
         return compute_metrics(
@@ -112,6 +114,7 @@ def make_compute_metrics(
             batch_size=batch_size, threshold=threshold, stopwords=stopwords,
             chunk_size=chunk_size, chunk_overlap=chunk_overlap,
             global_decode=global_decode, global_decode_config=global_decode_config,
+            menus=[selection_schema] * len(eval_dataset) if selection_schema is not None else None,
         )
     return _hook
 
@@ -2134,6 +2137,7 @@ def make_sweeping_compute_metrics(
     chunk_overlap: int = 128,
     global_decode: bool = False,
     global_decode_config=None,
+    selection_schema: Optional[Dict] = None,
 ) -> Callable[[Any, Any], Dict[str, Any]]:
     """A ``compute_metrics`` hook that sweeps the decision threshold each eval.
 
@@ -2148,17 +2152,19 @@ def make_sweeping_compute_metrics(
     operating point we actually deploy (the end-of-run sweep). The chosen
     threshold is stamped into the returned dict as ``eval_chosen_threshold``.
 
+    ``selection_schema`` fixes the same menu for every document and grid point.
     Cost: one full eval pass per grid point, per epoch.
     """
     grid = tuple(thresholds)
 
     def _hook(model, eval_dataset) -> Dict[str, Any]:
+        menus = [selection_schema] * len(eval_dataset) if selection_schema is not None else None
         by_t = {
             t: compute_metrics(
                 model, eval_dataset, batch_size=batch_size, threshold=t,
                 stopwords=stopwords, chunk_size=chunk_size, chunk_overlap=chunk_overlap,
                 global_decode=global_decode, global_decode_config=global_decode_config,
-                report=False,
+                report=False, menus=menus,
             ) or {}
             for t in grid
         }

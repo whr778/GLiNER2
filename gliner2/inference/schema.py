@@ -163,12 +163,24 @@ def order_default_schema(schema: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     return ordered
 
 
+def _classification_entries(labels_by_task: Dict[str, set], multi_label_tasks: set) -> List[Dict[str, Any]]:
+    """A task stays multi-label if any source declares it multi-label."""
+    entries = []
+    for task, labels in sorted(labels_by_task.items()):
+        if 2 <= len(labels) <= _OPEN_VOCAB_LIMIT:
+            entry = {"task": task, "labels": sorted(labels)}
+            if task in multi_label_tasks:
+                entry["multi_label"] = True
+            entries.append(entry)
+    return entries
+
+
 def derive_schema(records: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     """Union a multi-task extraction schema from the gold ``output`` of records.
 
     Collects every entity label, every event type with its argument roles, every
     relation name, and every classification task + labels seen across the records.
-    Trigger-only event types (no roles) are dropped, matching eval. A dimension
+    Trigger-only event types have an empty role list, matching eval. A dimension
     with more than ``_OPEN_VOCAB_LIMIT`` distinct labels is open-vocabulary: its
     concrete labels are omitted and the task type is listed under an ``open_vocab``
     marker instead, so consumers still see the model does that task (and can
@@ -183,6 +195,7 @@ def derive_schema(records: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     events: Dict[str, set] = {}
     relations: set = set()
     classifications: Dict[str, set] = {}
+    multi_label_tasks = set()
     struct_fields: Dict[str, List[str]] = {}
     struct_meta: Dict[str, Counter] = {}
     for rec in records:
@@ -224,6 +237,8 @@ def derive_schema(records: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
         for c in out.get("classifications") or []:
             if isinstance(c, dict) and c.get("task") and c.get("labels"):
                 classifications.setdefault(c["task"], set()).update(c["labels"])
+                if c.get("multi_label"):
+                    multi_label_tasks.add(c["task"])
         rmeta = out.get("record_metadata") if isinstance(out.get("record_metadata"), dict) else {}
         for inst in out.get("json_structures") or []:
             if not isinstance(inst, dict):
@@ -246,23 +261,18 @@ def derive_schema(records: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
         open_vocab.append("entities")
     elif entities:
         schema["entities"] = sorted(entities)
-    typed = {t: sorted(r) for t, r in events.items() if r}
-    if len(typed) > _OPEN_VOCAB_LIMIT:
+    if len(events) > _OPEN_VOCAB_LIMIT:
         open_vocab.append("events")
-    elif typed:
-        schema["events"] = {t: typed[t] for t in sorted(typed)}
+    elif events:
+        schema["events"] = {t: sorted(events[t]) for t in sorted(events)}
     if len(relations) > _OPEN_VOCAB_LIMIT:
         open_vocab.append("relations")
     elif relations:
         # relations schema is a list of relation names (Schema.from_dict form).
         schema["relations"] = sorted(relations)
-    # A classification task needs >= 2 labels to be a valid entry; drop degenerate
-    # single-label tasks (as trigger-only events are dropped above). A task past the
-    # limit is open-vocabulary.
-    multi = {t: sorted(labels) for t, labels in classifications.items()
-             if 2 <= len(labels) <= _OPEN_VOCAB_LIMIT}
-    if multi:
-        schema["classifications"] = [{"task": t, "labels": multi[t]} for t in sorted(multi)]
+    entries = _classification_entries(classifications, multi_label_tasks)
+    if entries:
+        schema["classifications"] = entries
     if any(len(labels) > _OPEN_VOCAB_LIMIT for labels in classifications.values()):
         open_vocab.append("classifications")
     if len(struct_fields) > _OPEN_VOCAB_LIMIT:
@@ -341,14 +351,17 @@ def merge_schemas(
     _merge_list_dim("relations")
 
     cls_map: Dict[str, set] = {}
+    multi_label_tasks = set()
     for src in (base.get("classifications") or [], added.get("classifications") or []):
         for entry in src:
             if isinstance(entry, dict) and entry.get("task") and entry.get("labels"):
                 cls_map.setdefault(entry["task"], set()).update(entry["labels"])
+                if entry.get("multi_label"):
+                    multi_label_tasks.add(entry["task"])
     cls_ov = "classifications" in ov_in or any(len(v) > _OPEN_VOCAB_LIMIT for v in cls_map.values())
-    multi = {t: sorted(v) for t, v in cls_map.items() if 2 <= len(v) <= _OPEN_VOCAB_LIMIT}
-    if multi:
-        out["classifications"] = [{"task": t, "labels": multi[t]} for t in sorted(multi)]
+    entries = _classification_entries(cls_map, multi_label_tasks)
+    if entries:
+        out["classifications"] = entries
     if cls_ov:
         open_vocab.append("classifications")
 
@@ -936,7 +949,7 @@ class Schema:
                 "role_descriptions": {role: desc}, "trigger_threshold": float,
                 "argument_threshold": float, "exclusive_roles": [role, ...]}}``.
                 A list of ``{"name": ..., "roles": [...], ...}`` dicts is also
-                accepted.
+                accepted. Use an empty role list for trigger-only events.
             trigger_threshold: Default trigger-detection threshold (0-1).
             argument_threshold: Default argument-role threshold (0-1).
 
@@ -987,9 +1000,9 @@ class Schema:
                 raise ValueError(
                     f"Event '{name}' config must be a list of roles or a dict"
                 )
-            roles = config.get("roles") or []
-            if not isinstance(roles, list) or len(roles) == 0:
-                raise ValueError(f"Event '{name}' must have at least one role")
+            roles = config.get("roles")
+            if not isinstance(roles, list):
+                raise ValueError(f"Event '{name}' must include a roles list")
             if not all(isinstance(r, str) and r.strip() for r in roles):
                 raise ValueError(f"Event '{name}' role names cannot be empty strings")
             if len(set(roles)) != len(roles):

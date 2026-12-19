@@ -288,8 +288,8 @@ class SchemaInput(_StrictInput):
                 raise ValueError(
                     f"event '{name}' must map to a role list or config dict"
                 )
-            if not isinstance(roles, list) or len(roles) == 0:
-                raise ValueError(f"event '{name}' must have at least one role")
+            if not isinstance(roles, list):
+                raise ValueError(f"event '{name}' must include a roles list")
             if any(not isinstance(r, str) or not r.strip() for r in roles):
                 raise ValueError(f"event '{name}' role names cannot be empty strings")
             if len(set(roles)) != len(roles):

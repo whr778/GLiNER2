@@ -395,8 +395,8 @@ class SamplingConfig:
     include_true_label_prob: float = 0.5
     max_num_labels: int = 1000
     # Permute task groups together (structures, entities, relations, events,
-    # classifications). Within-group shuffles are the flags above. Read only
-    # while is_training is true, so eval and inference stay in build order.
+    # classifications). Event types still mix within their block when off.
+    # Eval and inference stay in build order.
     shuffle_task_order: bool = True
 
 
@@ -1204,16 +1204,22 @@ class SchemaTransformer:
         # Process relations
         self._process_relations(schema, schemas, labels, types, sampling)
 
-        # Process events
+        event_start = len(types)
         self._process_events(schema, schemas, labels, types, sampling)
+        event_end = len(types)
 
         # Process classifications
         self._process_classifications(schema, schemas, labels, types, sampling)
 
-        # Task-group order. sampling is set only while is_training is true.
-        if sampling and sampling.shuffle_task_order:
+        if sampling:
             order = list(range(len(types)))
-            random.shuffle(order)
+            if sampling.shuffle_task_order:
+                random.shuffle(order)
+            else:
+                # Gold events are appended before absents. Never expose that boundary.
+                events = order[event_start:event_end]
+                random.shuffle(events)
+                order[event_start:event_end] = events
             schemas = [schemas[i] for i in order]
             labels = [labels[i] for i in order]
             types = [types[i] for i in order]
