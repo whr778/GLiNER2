@@ -110,6 +110,7 @@ from _stratify import (  # noqa: E402
 from gliner2.processing.word_splitter import WhitespaceTokenSplitter  # noqa: E402
 from gliner2.training.ace_document import require_ace_document  # noqa: E402
 from tools.data._ace_boundaries import BoundaryDiagnostics  # noqa: E402
+from tools.data._ace_quarantine import Quarantine  # noqa: E402
 
 
 SGM_TOKEN_RE = re.compile(r"<[^>]+>|&(?:#\d+|#x[0-9a-fA-F]+|\w+);|.", re.DOTALL)
@@ -852,6 +853,9 @@ def main() -> int:
                              "repairs in memory, or write verified corrected document splits.")
     parser.add_argument("--report", type=Path,
                         help="New text-free offset report (.json); otherwise print JSON.")
+    parser.add_argument("--quarantine-invalid", action="store_true",
+                        help="Audit or correct only: exclude entire annotation-invalid documents. "
+                             "At the multilingual root, append _eng/_ara/_zho to the output base.")
     parser.add_argument("--out", type=Path,
                         help="Output JSONL base path. Stratified mode writes "
                              "<base>.train.jsonl / .test.jsonl / .val.jsonl; "
@@ -891,6 +895,10 @@ def main() -> int:
                              "tools/data/config/mention_filter*.yaml). Default: keep all.")
     args = parser.parse_args()
 
+    if args.quarantine_invalid and args.offset_mode not in ("audit", "correct"):
+        parser.error("--quarantine-invalid requires --offset-mode audit or correct")
+    if args.quarantine_invalid and args.out and args.out.suffix != ".jsonl":
+        parser.error("Quarantine output must use a .jsonl base")
     if args.offset_mode in ("diagnose", "audit"):
         if args.out:
             parser.error("Use --report instead of --out for read-only offset scans.")
@@ -922,7 +930,14 @@ def main() -> int:
                     merge_event_mentions=args.merge_event_mentions)
     paths = iter_apf_files(args.input)
     if args.offset_mode:
-        report, records = scan_offsets(paths, parse, args.offset_mode)
+        quarantine = None
+        if args.quarantine_invalid:
+            quarantine = Quarantine(args.input, dict(entity=entity_subtypes, relation=relation_subtypes,
+                                                     event=event_subtypes))
+        report, records = scan_offsets(paths, parse, args.offset_mode, quarantine=quarantine)
+        if quarantine:
+            partitions = {code: _partition(rows, args) for code, rows in quarantine.rows.items()}
+            quarantine.verify(report, partitions)
         result = json.dumps(report, indent=2, ensure_ascii=False)
         if args.report:
             with args.report.open("x", encoding="utf-8") as stream:
@@ -934,11 +949,18 @@ def main() -> int:
                   f"cluster_end={report['cluster_end']} local_plus_one={report['local_plus_one']}")
             if report["boundaries"]["annotations"]:
                 print("Boundaries:", json.dumps(report["boundaries"], ensure_ascii=False))
+            if quarantine:
+                print("Quarantine:", json.dumps(report["quarantine"], ensure_ascii=False))
         else:
             print(result)
-        if report["status"] != "PASS":
+        if report["status"] not in ("PASS", "QUARANTINED"):
             return 1
         if args.offset_mode != "correct":
+            return 0
+        if quarantine:
+            for code, splits in partitions.items():
+                base = args.out.with_name(f"{args.out.stem}_{code}.jsonl") if quarantine.folders else args.out
+                _write_splits(splits, base)
             return 0
         return _write_records(records, args)
 
@@ -976,29 +998,34 @@ def main() -> int:
     return _write_records(records, args)
 
 
-def _write_records(records, args):
+def _partition(records, args):
     if args.no_stratify:
-        args.out.parent.mkdir(parents=True, exist_ok=True)
-        with args.out.open("w", encoding="utf-8") as f:
-            for rec in records:
-                f.write(dumps_record(rec) + "\n")
-        if not args.offset_mode:
-            print(f"Wrote {len(records)} records -> {args.out}")
-        return 0
-
+        return {"all": records}
     train, test, val = stratified_split(
         records, ratios=args.split_ratios, seed=args.split_seed,
     )
-    paths = derive_split_paths(args.out)
-    paths["train"].parent.mkdir(parents=True, exist_ok=True)
+    return dict(train=train, test=test, val=val)
 
-    for split_name, slice_records in (("train", train), ("test", test), ("val", val)):
+
+def _write_splits(splits, base):
+    paths = {"all": base} if "all" in splits else derive_split_paths(base)
+    base.parent.mkdir(parents=True, exist_ok=True)
+    for split_name, slice_records in splits.items():
         with paths[split_name].open("w", encoding="utf-8") as f:
             for rec in slice_records:
                 f.write(dumps_record(rec) + "\n")
+    return paths
 
+
+def _write_records(records, args):
+    splits = _partition(records, args)
+    paths = _write_splits(splits, args.out)
     if args.offset_mode:
         return 0
+    if args.no_stratify:
+        print(f"Wrote {len(records)} records -> {args.out}")
+        return 0
+    train, test, val = splits["train"], splits["test"], splits["val"]
     print(
         f"Stratified split (ratios={args.split_ratios}): "
         f"train={len(train)} test={len(test)} val={len(val)}\n"

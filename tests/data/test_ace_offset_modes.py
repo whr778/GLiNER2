@@ -8,7 +8,7 @@ import pytest
 
 from tests.test_ace2005_mention_filter import _write_ldc_full_pair
 from tools.data import convert_ace2005 as ace
-from tools.data.audit_ace2005_documents import check_record
+from tools.data.audit_ace2005_documents import LANGUAGES, audit, check_record
 
 
 def _source(folder, *, disagree=False):
@@ -314,3 +314,85 @@ def test_diagnose_independent_source_endpoints(tmp_path, run, endpoint, value, e
     counts = json.loads(output)["boundaries"]
     assert code == 1 and counts["source_matches"] == counts["projected_matches"] == {expected: 1}
     assert counts["corroborated"] == {}
+
+
+def _document(folder, suffix):
+    folder.mkdir(parents=True)
+    apf = _write_ldc_full_pair(folder)
+    sgm = folder / "doc.sgm"
+    text = sgm.read_text(encoding="utf-8").replace("</TEXT>", f" {suffix}</TEXT>")
+    sgm.write_text(text, encoding="utf-8")
+    return apf
+
+
+def test_quarantine_preview_and_build_match_across_languages(tmp_path, run):
+    for code, language in LANGUAGES.items():
+        for i in range(3):
+            _document(tmp_path / language / "adj" / str(i), f"{code} {i}")
+    apf = _document(tmp_path / "Arabic/adj/bad", "invalid document")
+    tree = ET.parse(apf)
+    tree.find(".//relation_mention_argument").set("REFID", "missing")
+    tree.find(".//relation").set("TYPE", "PHYS")
+    tree.write(apf, encoding="utf-8")
+    original = apf.read_bytes()
+    out = tmp_path / "data/ace2005_doc.jsonl"
+    assert run("correct", "--out", out)[0] == 1
+    code, output = run("audit", "--quarantine-invalid")
+    preview = json.loads(output)
+    assert code == 0 and preview["status"] == "QUARANTINED"
+    assert not out.parent.exists()
+    q = preview["quarantine"]
+    assert q["excluded"] == preview["failed_documents"] == 1
+    assert q["unique_documents"] == q["retained"] == 9
+    assert q["within_split_duplicates"] == q["cross_split_duplicates"] == 0
+    assert q["splits"] == {"train": 3, "val": 3, "test": 3}
+    arabic = q["languages"]["ara"]
+    assert arabic["ordinals"] == [preview["findings"][0]["document"]]
+    assert arabic["lost_labels"] == q["lost_labels"] == ["relation:PHYS"]
+    assert arabic["excluded_annotations"] == dict(
+        entities=10, relations=1, coref_clusters=5, coref_pairs=6, events=2, triggers=3, arguments=7,
+    )
+    report = tmp_path / "quarantine.json"
+    code, output = run("correct", "--quarantine-invalid", "--out", out, "--report", report)
+    assert code == 0 and json.loads(output.split("Quarantine: ")[1]) == q
+    assert json.loads(report.read_text(encoding="utf-8"))["quarantine"] == q
+    assert apf.read_bytes() == original
+    assert len(list(out.parent.glob("*.jsonl"))) == 9
+    assert audit(out.parent, apf_root=tmp_path)["status"] == "FAIL"
+    checked = audit(out.parent, apf_root=tmp_path, quarantine_invalid=True)
+    assert checked["status"] == "PASS" and checked["unique_documents"] == 9
+    assert checked["quarantined_documents"] == {"Arabic": 1}
+    for code, info in q["languages"].items():
+        for split, count in info["splits"].items():
+            assert checked["files"][f"ace2005_doc_{code}.{split}.jsonl"]["documents"] == count == 1
+
+
+def test_quarantine_fails_on_unreadable_or_entirely_invalid_input(tmp_path, run):
+    out = tmp_path / "out.jsonl"
+    out.write_text("unchanged", encoding="utf-8")
+    args = ("--quarantine-invalid", "--no-stratify", "--out", out)
+    _source(tmp_path / "adj/bad", disagree=True)
+    code, output = run("correct", *args)
+    assert code == 1 and json.loads(output)["quarantine"]["empty_languages"] == ["single"]
+    _document(tmp_path / "adj/good", "valid")
+    apf = _document(tmp_path / "adj/broken", "unreadable")
+    apf.write_text("<broken>", encoding="utf-8")
+    code, output = run("correct", *args)
+    assert code == 1 and json.loads(output)["quarantine"]["unquarantinable"] == 1
+    assert out.read_text(encoding="utf-8") == "unchanged"
+
+
+@pytest.mark.parametrize("index,field", [(0, "within_split_duplicates"), (1, "cross_split_duplicates")])
+def test_quarantine_blocks_aggregate_duplicates_before_writing(tmp_path, run, index, field):
+    for language in ("English", "Chinese"):
+        for i in range(3):
+            suffix = f"{language} {i}"
+            if language == "Chinese" and i == 0:
+                suffix = f"ENGLISH  {index}"
+            _document(tmp_path / language / "adj" / str(i), suffix)
+    out = tmp_path / "data/ace2005_doc.jsonl"
+    code, output = run("correct", "--quarantine-invalid", "--out", out)
+    report = json.loads(output)
+    assert code == 1 and report["status"] == "FAIL"
+    assert report["quarantine"][field] == 1
+    assert not out.parent.exists()

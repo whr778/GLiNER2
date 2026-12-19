@@ -11,6 +11,7 @@
 #   - data/maven/train.jsonl       — manual MAVEN download (skipped if absent).
 #   - data/RAMS_1.0c/data/         — manual RAMS download (skipped if absent).
 #   - ACE2005_ROOT                 — licensed English/Arabic/Chinese folders (optional).
+#   - ACE2005_QUARANTINE_REPORT    — new .json path to opt into document quarantine.
 #
 # SCOPE: base corpora only. This does NOT build the derived corpora (scaling slices,
 # warmstart/replay mixes, the Turkish dose arms, loc_control, zh_multitask) and does NOT
@@ -308,9 +309,17 @@ for ace_pair in English:eng Arabic:ara Chinese:zho; do
   ace_code="${ace_pair##*:}"
   run_optional "ace2005_${ace_code}" "$ace_dir" \
       convert_ace2005 "$ace_dir" "data/ace2005_${ace_code}"
-  run_optional "ace2005_doc_${ace_code}" "$ace_dir" \
-      convert_ace2005 "$ace_dir" "data/ace2005_doc_${ace_code}" --offset-mode correct
+  if [[ -z "${ACE2005_QUARANTINE_REPORT:-}" ]]; then
+    run_optional "ace2005_doc_${ace_code}" "$ace_dir" \
+        convert_ace2005 "$ace_dir" "data/ace2005_doc_${ace_code}" --offset-mode correct
+  fi
 done
+if [[ -n "${ACE2005_QUARANTINE_REPORT:-}" ]]; then
+  run_optional ace2005_doc_quarantine "$ACE2005_ROOT" \
+      env PYTHONHASHSEED=0 uv run python tools/data/convert_ace2005.py \
+      --input "$ACE2005_ROOT" --offset-mode correct --quarantine-invalid \
+      --out data/ace2005_doc.jsonl --report "$ACE2005_QUARANTINE_REPORT"
+fi
 
 # Labels, not text. The Chinese converters emit the SOURCE's labels: convert_duee.py
 # passes DuEE's own `label` through, and convert_docfee.py emits Chinese entity keys and a

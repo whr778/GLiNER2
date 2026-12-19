@@ -37,7 +37,7 @@ If those checks fail, two boundary repairs are available. Both require a verbati
 
 Reports contain document ordinals in sorted traversal order, no filenames, source IDs, paths or text. `apf` uses inclusive ends; `projected` and `correction` use exclusive ends. `nearest_shifts` lists up to five signed start differences in normalized characters. `unresolved` counts issues, not distinct mentions: one missing entity can also invalidate a relation or argument. `verified_spans` counts only passing documents. Omit `--report` for JSON on stdout, or supply a new `.json` file. Exit 1 means unresolved issues or no documents; a failing `diagnose` can still yield a passing `audit`.
 
-After `audit` passes, rebuild **one language per output base**. `correct` repeats the checks and refuses to write any splits for that invocation if a document fails. It never changes the source APF or SGM. `run_all_converters.sh` uses this mode for document splits.
+After `audit` passes, rebuild **one language per output base**. By default `correct` repeats the checks and refuses to write any splits for that invocation if a document fails. It never changes the source APF or SGM. `run_all_converters.sh` uses this mode for document splits.
 
 ```bash
 (
@@ -50,6 +50,30 @@ After `audit` passes, rebuild **one language per output base**. `correct` repeat
   done
 )
 ```
+
+### Quarantine invalid documents (opt-in)
+
+Use the multilingual root to check all languages together. Preview the losses first. Use new report names on each run.
+
+```bash
+root="${ACE2005_ROOT:-data/ace_2005_td_v7/data}"
+PYTHONHASHSEED=0 uv run python tools/data/convert_ace2005.py \
+  --input "$root" --offset-mode audit --quarantine-invalid --report ace-preview.json
+```
+
+`QUARANTINED` (exit 0) means whole annotation-invalid documents were excluded **before** stratification. `failed_documents` and `unresolved` still describe the source. `quarantine.languages` records their sorted source ordinals, raw APF annotation counts (before event merging), actual split sizes and labels absent from the retained language. `quarantine.lost_labels` is the aggregate loss, including event-specific roles, before training label maps. Check both before accepting the exclusions. No source files are moved or edited.
+
+Unreadable sources, failed record validation, an empty retained language, or duplicate normalized documents within or across splits block publication. To write the reviewed splits and independently compare every retained document to its source:
+
+```bash
+PYTHONHASHSEED=0 uv run python tools/data/convert_ace2005.py \
+  --input "$root" --offset-mode correct --quarantine-invalid \
+  --out data/ace2005_doc.jsonl --report ace-quarantine.json &&
+uv run python tools/data/audit_ace2005_documents.py \
+  --apf-root "$root" --quarantine-invalid --out ace-retained.json
+```
+
+The root invocation appends `_eng`, `_ara`, `_zho` for the language folders present and writes separate train, validation and test files. A single language input uses `--out` directly and only checks that language. For `run_all_converters.sh`, set `ACE2005_QUARANTINE_REPORT` to a new `.json` path to opt in for document splits only. Freeze these splits across runs: rebuilding can change blind-test membership.
 
 ### Audit reconstructed documents before training
 

@@ -32,8 +32,8 @@ def check_record(row):
             raise ValueError("duplicate trigger in one event")
 
 
-def scan_offsets(paths, parse, mode):
-    """Audit every source pair. Only the correction mode retains validated rows."""
+def scan_offsets(paths, parse, mode, *, quarantine=None):
+    """Audit every source pair before publishing any records."""
     records, findings = [], []
     checked = Counter()
     scanned = failed = 0
@@ -49,6 +49,8 @@ def scan_offsets(paths, parse, mode):
         except (ValueError, OSError):
             issues.append(dict(kind="invalid_document", applied=False))
             row = None
+        if quarantine is not None:
+            quarantine.add(scanned, path, row, issues)
         if issues:
             findings.append(dict(document=scanned, issues=issues))
         if row is None:
@@ -59,7 +61,7 @@ def scan_offsets(paths, parse, mode):
                        coref=sum(map(len, row.get("coref_clusters", []))),
                        triggers=sum(len(e["triggers"]) for e in events),
                        arguments=sum(len(e["arguments"]) for e in events))
-        if mode == "correct":
+        if mode == "correct" and quarantine is None:
             records.append(row)
     issues = [issue for item in findings for issue in item["issues"]]
     shifts = Counter(i["apf_shift"] for i in issues if i["applied"] and "apf_shift" in i)

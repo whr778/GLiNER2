@@ -25,27 +25,33 @@ from gliner2.processing.word_splitter import resolve_word_splitter
 from gliner2.training.chunking import chunk_text_by_subwords
 from gliner2.training.split_hygiene import document_key
 from tools.data._ace_offsets import check_record
+from tools.data._ace_quarantine import LANGUAGES, can_quarantine
 from tools.data._split import dumps_record
 from tools.data.convert_ace2005 import iter_apf_files, parse_apf
 from tools.train import train
 
 DEFAULT_CONFIG = ROOT / "tools/train/config/ace2005/ace2005-eb25a-doc-coref-enable.yaml"
-LANGUAGES = {"eng": "English", "ara": "Arabic", "zho": "Chinese"}
 SPLITS = ("train", "val", "test")
 SENTENCE_END = re.compile(r"[。！？؟]|[.!?](?:\s|$)")
 
 
-def source_documents(folder, errors, warnings):
+def source_documents(folder, errors, warnings, quarantined=None):
     """Reconvert locally without writing splits; compare the complete normalized records."""
     docs = {}
     for path in iter_apf_files(folder):
+        issues = [] if quarantined is not None else None
         try:
-            row = parse_apf(path, offsets=True, merge_event_mentions=True)
+            row = parse_apf(path, offsets=True, merge_event_mentions=True, offset_issues=issues)
         except ValueError as exc:
             errors.append(f"{folder.name}: {exc}")
             continue
         if row is None:
-            warnings.append(f"{path.name}: converter produced no document")
+            if quarantined is None:
+                warnings.append(f"{path.name}: converter produced no document")
+            elif can_quarantine(issues):
+                quarantined[folder.name] += 1
+            else:
+                errors.append(f"{folder.name}: converter produced no document")
             continue
         apf = ET.parse(path)
         owners = {event.get("ID"): len(event.findall("event_mention"))
@@ -148,7 +154,9 @@ def read_split(path, seen, source, errors):
             yield row
 
 
-def audit(data_dir, config=DEFAULT_CONFIG, apf_root=None, tokenizer=None):
+def audit(data_dir, config=DEFAULT_CONFIG, apf_root=None, tokenizer=None, *, quarantine_invalid=False):
+    if quarantine_invalid and not apf_root:
+        raise ValueError("--quarantine-invalid requires --apf-root")
     cfg = yaml.safe_load(config.read_text(encoding="utf-8"))
     if not cfg["data"].get("ace_document") or cfg["data"].get("office_ace"):
         raise ValueError("Use an ACE document config, not a mention-level recipe")
@@ -157,8 +165,9 @@ def audit(data_dir, config=DEFAULT_CONFIG, apf_root=None, tokenizer=None):
     seen, files, errors, warnings = {}, {}, [], []
     menus = {split: set() for split in SPLITS}
     totals = Counter()
+    quarantined = Counter() if quarantine_invalid else None
     for code, language in LANGUAGES.items():
-        source = source_documents(apf_root / language, errors, warnings) if apf_root else None
+        source = source_documents(apf_root / language, errors, warnings, quarantined) if apf_root else None
         for split in SPLITS:
             path = data_dir / f"ace2005_doc_{code}.{split}.jsonl"
             counts = Counter(documents=0)
@@ -187,6 +196,7 @@ def audit(data_dir, config=DEFAULT_CONFIG, apf_root=None, tokenizer=None):
         "status": "FAIL" if errors else "REVIEW" if warnings else "PASS",
         "config": config.name,
         "apf_comparison": "requested" if apf_root else "not checked",
+        "quarantined_documents": quarantined,
         "training_windows": "requested" if tokenizer is not None else "not checked",
         "unique_documents": len(seen), "files": files, "totals": dict(totals),
         "validation_labels_not_in_train": sorted(menus["val"] - menus["train"]),
@@ -200,16 +210,21 @@ def main():
     parser.add_argument("--data-dir", type=Path, default=ROOT / "data")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--apf-root", type=Path)
+    parser.add_argument("--quarantine-invalid", action="store_true",
+                        help="Recheck APF sources and exclude only annotation-invalid documents.")
     parser.add_argument("--tokenizer", type=Path, help="Local fast tokenizer or checkpoint directory")
     parser.add_argument("--out", type=Path, help="New JSON report file; default: print JSON")
     args = parser.parse_args()
+    if args.quarantine_invalid and not args.apf_root:
+        parser.error("--quarantine-invalid requires --apf-root")
     tokenizer = None
     if args.tokenizer:
         from transformers import AutoTokenizer
         tokenizer = AutoTokenizer.from_pretrained(str(args.tokenizer.resolve()), local_files_only=True)
         if not tokenizer.is_fast:
             parser.error("Training-window coverage requires a fast tokenizer")
-    report = audit(args.data_dir, args.config, args.apf_root, tokenizer)
+    report = audit(args.data_dir, args.config, args.apf_root, tokenizer,
+                   quarantine_invalid=args.quarantine_invalid)
     result = json.dumps(report, indent=2, ensure_ascii=False)
     if args.out:
         with args.out.open("x", encoding="utf-8") as stream:
