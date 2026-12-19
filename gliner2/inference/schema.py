@@ -950,8 +950,9 @@ class Schema:
                 "argument_threshold": float, "exclusive_roles": [role, ...]}}``.
                 A list of ``{"name": ..., "roles": [...], ...}`` dicts is also
                 accepted. Use an empty role list for trigger-only events.
-            trigger_threshold: Default trigger-detection threshold (0-1).
-            argument_threshold: Default argument-role threshold (0-1).
+            trigger_threshold: Trigger cutoff (0-1), overriding the event head default.
+            argument_threshold: Argument cutoff (0-1), overriding the argument head default.
+                A per-type cutoff takes precedence over either schema-wide default.
 
         ``exclusive_roles`` marks roles where a candidate span bound to one event
         instance cannot ALSO be bound to another (e.g. a victim cannot belong to two
@@ -1349,28 +1350,22 @@ class Schema:
         if self.schema["events"]:
             event_order = self._event_order or list(self.schema["events"].keys())
             events_out = {}
-            any_descriptions = False
             for name in event_order:
                 roles = list(self.schema["events"].get(name, []))
                 meta = self._event_metadata.get(name, {})
-                desc = meta.get("description")
+                options = {k: v for k, v in meta.items() if v is not None}
+                fields = self._record_metadata.get(name, {}).get("fields", {})
+                exclusive = [role for role in roles if fields.get(role, {}).get("exclusive")]
+                if exclusive:
+                    options["exclusive_roles"] = exclusive
                 role_descs = {
                     role: self._event_role_descriptions[(name, role)]
                     for role in roles
                     if (name, role) in self._event_role_descriptions
                 }
-                if desc or role_descs:
-                    any_descriptions = True
-                    entry: Dict[str, Any] = {"roles": roles}
-                    if desc:
-                        entry["description"] = desc
-                    if role_descs:
-                        entry["role_descriptions"] = role_descs
-                    events_out[name] = entry
-                else:
-                    events_out[name] = roles
-            result["events"] = events_out if any_descriptions else {
-                name: list(self.schema["events"][name]) for name in event_order
-            }
+                if role_descs:
+                    options["role_descriptions"] = role_descs
+                events_out[name] = {"roles": roles, **options} if options else roles
+            result["events"] = events_out
 
         return result

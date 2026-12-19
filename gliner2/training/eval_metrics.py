@@ -41,6 +41,9 @@ so relaxed never scores below strict):
 * **Event arguments** — strict ``(event_type, role, entity, trigger_key)``, where
   ``trigger_key`` is the mention's ``triggers`` sorted into a tuple; relaxed =
   ``(event_type, role)`` exact + entity overlap, dropping the trigger link.
+  The separate ``eval_event_argument_offset_micro_f1`` diagnostic uses exact
+  character offsets for both entity and triggers. It excludes documents with
+  incomplete gold offsets and never enters the aggregates or head selection.
 * **Arg-C** (``eval_argc_external_*``) — OneIE's argument criterion, for comparing
   this line to the event-extraction literature and NOTHING ELSE:
   ``(event_type, role, entity)`` lowercased, with **no trigger requirement**, and
@@ -497,6 +500,8 @@ def _predict(model, eval_dataset, batch_size, threshold, full_menu, menu_negativ
         print(f"[menu] offered per document (min, median, max): {menu_sizes(schemas)} over {len(schemas)} documents")
 
     ph_kw = {"per_head_thresholds": dict(per_head_thresholds)} if per_head_thresholds else {}
+    if any(g.get("events") and _gold_offset_bindings(g) is not None for g in golds):
+        ph_kw["include_spans"] = True
     if chunk_size is not None:
         preds = model.batch_extract_long(
             texts, schemas, batch_size=batch_size, threshold=threshold,
@@ -536,6 +541,9 @@ def score_predictions(golds: List[Dict], preds: List[Dict], stopwords: frozenset
     has_event_clusters = False
     et_s, et_r = _counters(), _counters()
     ea_s, ea_r = _counters(), _counters()
+    ea_offset = _counters()
+    offset_docs = offset_skipped = offset_missing_pred = 0
+    has_anchored_events = False
     # Arg-C: EXTERNAL comparability only, never an internal head. See _gold_event_argc_set.
     argc_c = _counters()
     # Trig-I / Trig-C / Arg-I, OneIE's other event criteria. Same quarantine as Arg-C.
@@ -615,6 +623,19 @@ def score_predictions(golds: List[Dict], preds: List[Dict], stopwords: frozenset
             arg_err += e
             arg_conf += c
 
+        if "events" in gold or pred.get("event_extraction"):
+            bindings = _gold_offset_bindings(gold)
+            if bindings is None:
+                offset_skipped += 1
+            else:
+                offset_docs += 1
+                has_anchored_events |= bool(gold.get("events"))
+                predicted, missing = _pred_offset_bindings(pred)
+                _tally(bindings, predicted, *ea_offset, key=lambda x: x[1])
+                _, false_positives, _ = ea_offset
+                false_positives.update(missing)
+                offset_missing_pred += sum(missing.values())
+
         # Arg-C, scored from its OWN builders rather than projected off g_arg/p_arg --
         # those already dropped every trigger-less event before forming a key.
         g_sets, g_notrig = _gold_oneie_sets(gold)
@@ -667,6 +688,12 @@ def score_predictions(golds: List[Dict], preds: List[Dict], stopwords: frozenset
     if has_event_clusters:
         metrics.update(_finalize("event_cluster", "strict", *ecl_s))
         metrics.update(_finalize("event_cluster_argument", "strict", *ecla_s))
+    if offset_docs or offset_skipped:
+        metrics["eval_event_argument_offset_documents"] = offset_docs
+        metrics["eval_event_argument_offset_skipped_documents"] = offset_skipped
+        metrics["eval_event_argument_offset_missing_predictions"] = offset_missing_pred
+        if has_anchored_events:
+            metrics.update(_finalize("event_argument", "offset", *ea_offset))
 
     # ---- Arg-C: emitted here, and DELIBERATELY NOT a head ----
     #
@@ -790,6 +817,15 @@ def _print_micro_report(metrics: Dict[str, Any], label: str | None = None) -> No
               f"P={val(c, 'strict', 'precision'):.4f}->{val(c, 'relaxed', 'precision'):.4f}  "
               f"R={val(c, 'strict', 'recall'):.4f}->{val(c, 'relaxed', 'recall'):.4f}  "
               f"F1={val(c, 'strict', 'f1'):.4f}->{val(c, 'relaxed', 'f1'):.4f}",
+              flush=True)
+
+    if "eval_event_argument_offset_documents" in metrics:
+        f1 = metrics.get("eval_event_argument_offset_micro_f1")
+        score = "n/a" if f1 is None else f"{f1:.4f}"
+        print(f"  event argument offset micro F1={score}  "
+              f"documents={metrics['eval_event_argument_offset_documents']}  "
+              f"skipped={metrics['eval_event_argument_offset_skipped_documents']}  "
+              f"predictions missing offsets={metrics['eval_event_argument_offset_missing_predictions']}",
               flush=True)
 
     # Fair regime (Ortmann 2022) exists only for span categories; show it as a
@@ -1197,15 +1233,70 @@ def _pred_event_type_set(pred: Dict) -> Set[Tuple[str]]:
     return {(et,) for et, _trig in _pred_event_trigger_set(pred)}
 
 
+def _offset_span(value):
+    if isinstance(value, dict):
+        start, end = value.get("start"), value.get("end")
+        if type(start) is int and type(end) is int and 0 <= start < end:
+            return start, end
+    return None
+
+
+def _trigger_offsets(event):
+    spans = [_offset_span(t) for t in event.get("triggers") or []]
+    return tuple(sorted(spans)) if spans and None not in spans else None
+
+
+def _gold_offset_bindings(gold):
+    """All-or-nothing per document: partial gold cannot identify false positives."""
+    bindings = set()
+    for event in gold.get("events") or []:
+        if not isinstance(event, dict) or not isinstance(event.get("event_type"), str):
+            return None
+        triggers = _trigger_offsets(event)
+        if triggers is None:
+            return None
+        for arg in event.get("arguments") or []:
+            if not isinstance(arg, dict) or not isinstance(arg.get("role"), str):
+                return None
+            entity = _offset_span(arg.get("entity"))
+            if entity is None:
+                return None
+            bindings.add((event["event_type"].strip(), arg["role"].strip(), entity, triggers))
+    return bindings
+
+
+def _pred_offset_bindings(pred):
+    """An unanchored prediction is a false positive, never a surface match."""
+    bindings, missing = set(), Counter()
+    block = pred.get("event_extraction") or {}
+    if not isinstance(block, dict):
+        return bindings, missing
+    for name, events in block.items():
+        if not isinstance(name, str) or not isinstance(events, list):
+            continue
+        for event in events:
+            if not isinstance(event, dict):
+                continue
+            triggers = _trigger_offsets(event)
+            for arg in event.get("arguments") or []:
+                if not isinstance(arg, dict) or not isinstance(arg.get("role"), str):
+                    continue
+                role = arg["role"].strip()
+                entity = _offset_span(arg.get("entity"))
+                if entity is None or triggers is None:
+                    missing[role] += 1
+                else:
+                    bindings.add((name.strip(), role, entity, triggers))
+    return bindings, missing
+
+
 def _gold_event_argument_set(output: Dict) -> Set[Tuple[str, str, str, Tuple[str, ...]]]:
     """Set of ``(event_type, role, entity, trigger_key)`` over gold arguments.
 
     ``trigger_key`` is the mention's trigger set as a canonical
     (order-independent) sorted tuple, e.g. ``("bombed",)`` for a
-    single-trigger mention. Including it lets the metric distinguish
-    identical (type, role, entity) tuples that come from different event
-    mentions in the same text. Aggregation uses the role as the per-label
-    key.
+    single-trigger mention. Repeated occurrences of the same trigger text
+    collapse here; use the offset diagnostic to measure occurrence binding.
     """
     out: Set[Tuple[str, str, str, Tuple[str, ...]]] = set()
     events = output.get("events") or []

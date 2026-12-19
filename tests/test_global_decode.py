@@ -26,6 +26,37 @@ def chunk(event_extraction):
 
 
 class TestAssembly:
+    def test_dedup_and_beam_keep_the_winning_argument(self):
+        trig = span("bombed", 10, 16)
+        weak = mention([trig], [("Target", span("base", 30, 34, 0.6))])
+        strong = mention([trig], [("Target", span("base", 30, 34, 0.9))])
+        weak["arguments"][0]["coref_cluster"] = 0
+        strong["arguments"][0].update(coref_cluster=1, coref_match="strict",
+                                      canonical_mention=span("the base", 26, 34))
+        for beam in (False, True):
+            out = assemble_events_global([chunk({"Attack": [weak, strong]})], beam=beam)
+            assert out["Attack"][0]["arguments"] == strong["arguments"]
+
+    def test_window_cluster_indices_follow_document_deduplication(self):
+        text = "Ann saw Bob meet Sue"
+        windows = [TextChunk(text[:11], 0, 11, 0, 3), TextChunk(text[8:], 8, 20, 2, 5)]
+        ann, bob = span("Ann", 0, 3), span("Bob", 8, 11)
+        sue, local_bob = span("Sue", 9, 12), span("Bob", 0, 3)
+        event = mention([span("meet", 4, 8)], [("Who", sue), ("Who", local_bob)])
+        for i, arg in enumerate(event["arguments"]):
+            arg.update(coref_cluster=i, canonical_mention=arg["entity"])
+        results = [{"coref_clusters": [[ann], [bob]]},
+                   {"coref_clusters": [[sue], [local_bob]], "event_extraction": {"Meet": [event]}}]
+        for global_decode in (False, True):
+            out = merge_chunk_results(text, windows, results, include_spans=True,
+                                      include_confidence=True, global_decode=global_decode)
+            assert len(out["coref_clusters"]) == 3
+            args = out["event_extraction"]["Meet"][0]["arguments"]
+            assert {a["entity"]["text"]: a["coref_cluster"] for a in args} == {"Bob": 1, "Sue": 2}
+            for arg in args:
+                assert out["coref_clusters"][arg["coref_cluster"]] == [arg["canonical_mention"]]
+            assert event["arguments"][0]["coref_cluster"] == 0
+
     def test_unions_args_split_across_windows(self):
         trig = span("bombed", 10, 16)
         c1 = chunk({"Attack": [mention([trig], [("Target", span("base", 30, 34))])]})

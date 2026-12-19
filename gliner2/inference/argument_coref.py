@@ -425,7 +425,7 @@ def dedupe_cluster_arguments(
 def pool_cluster_logits(
     pred: Dict[str, Any],
     role_scores: RoleScoreMap,
-    field_threshold: float,
+    field_threshold: float | Dict[str, float],
     *,
     method: str = "noisy_or",
     include_confidence: bool = False,
@@ -465,7 +465,8 @@ def pool_cluster_logits(
     if not isinstance(block, dict):
         return 0
     for (etype, trig, role, index), members in groups.items():
-        if len(members) < 2 or any(p >= field_threshold for _, p in members):
+        cutoff = field_threshold[etype] if isinstance(field_threshold, dict) else field_threshold
+        if len(members) < 2 or any(p >= cutoff for _, p in members):
             continue
         ranked = sorted(members, key=lambda item: (-item[1], item[0][0]))
         top_probs = [ranked[0][1], ranked[1][1]]
@@ -473,7 +474,7 @@ def pool_cluster_logits(
             pooled = 1.0 - (1.0 - top_probs[0]) * (1.0 - top_probs[1])
         else:
             pooled = _logsumexp_prob(top_probs)
-        if pooled < field_threshold:
+        if pooled < cutoff:
             continue
         best_span, _best_prob = ranked[0]
         if best_span not in mention_text:

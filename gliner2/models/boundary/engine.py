@@ -244,6 +244,28 @@ def resolve_record_field_threshold(settings, record_threshold: float) -> float:
     return float(record_threshold)
 
 
+def _event_thresholds(metadata, name, default=None, settings=None):
+    """Apply schema cutoffs independently, after resolving head and record defaults."""
+    heads = metadata.get("_per_head_thresholds") or {}
+    trigger = heads.get("event", default)
+    if settings is not None:
+        trigger = resolve_record_threshold(settings, trigger)
+    argument = heads.get("event_argument", trigger)
+    if settings is not None:
+        argument = resolve_record_field_threshold(settings, argument)
+    config = metadata.get("event_metadata", {}).get(name, {})
+    if config.get("trigger_threshold") is not None:
+        trigger = config["trigger_threshold"]
+    if config.get("argument_threshold") is not None:
+        argument = config["argument_threshold"]
+    return trigger, argument
+
+
+def _event_query_cutoff(metadata, spec):
+    trigger, argument = _event_thresholds(metadata, spec.get("task_name"))
+    return argument if spec.get("field_index", 0) > 0 else trigger
+
+
 def record_field_decision_score(assignment_probability, candidate_probability) -> float:
     """The score the field threshold reads, and the confidence that is stored.
 
@@ -507,6 +529,9 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
                         overlap_policy=overlap_policy,
                         cluster_context=cluster_context,
                     )
+                    # An empty record decision also supersedes the beam.
+                    for name in owned:
+                        sample.pop(name, None)
                     for name, instances in record_results.items():
                         owner = owned.get(name)
                         if owner is None or not instances:
@@ -601,6 +626,15 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
             if not entities_done:
                 _decode_entity_block()
 
+            if self.boundary_settings.adaptive_threshold:
+                # Count-based top-ups must not undo an explicit event cutoff.
+                for qid, spec in enumerate(specs):
+                    if spec["task_type"] == "events" and spec["group_index"] not in event_owners:
+                        cutoff = _event_query_cutoff(metadata_list[i], spec)
+                        if cutoff is not None:
+                            grouped_candidates[i][qid] = [
+                                c for c in grouped_candidates[i][qid] if c[0] >= cutoff
+                            ]
             event_results = self._decode_events(
                 specs, i, grouped_candidates, null_probs, overlap_policy,
                 offset, start_map, end_map, text, text_len,
@@ -1009,6 +1043,12 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
                 override if override is not None else rel_default_thr
             )
 
+        owned = {entry.spec.task_index for entry in groups if entry.spec.task_type == "events"}
+        query_thresholds = {
+            q: cutoff for q, spec in enumerate(specs)
+            if spec["task_type"] == "events" and spec["group_index"] not in owned
+            and (cutoff := _event_query_cutoff(metadata, spec)) is not None
+        }
         constraints.extend(self._typed_role_constraints())
         solution = joint_decode(
             candidates,
@@ -1030,6 +1070,7 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
             # greedy arm moved 0.0461 -> 0.4134 over the same range).
             decision_threshold=rel_default_thr,
             relation_thresholds=relation_thresholds,
+            query_thresholds=query_thresholds,
         )
         _note_typed_role_refusals()
 
@@ -1100,11 +1141,6 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
         # must not emit it. `groups` here are the compiled record specs, so an events
         # group present there is record-owned and was just emitted above -- field-keyed,
         # so it also needs the shape rewrite.
-        owned = {
-            entry.spec.task_index
-            for entry in groups
-            if getattr(entry.spec, "task_type", None) == "events"
-        }
         for entry in groups:
             spec = entry.spec
             if getattr(spec, "task_type", None) != "events":
@@ -1313,10 +1349,12 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
                 return True
             ent_meta = metadata.get("entity_metadata")
             fld_meta = metadata.get("field_metadata")
-            if not ent_meta and not fld_meta:
+            if not ent_meta and not fld_meta and not metadata.get("event_metadata"):
                 continue
             for spec in specs:
                 task_type = spec["task_type"]
+                if task_type == "events" and _event_query_cutoff(metadata, spec) is not None:
+                    return True
                 if task_type == "entities" and ent_meta:
                     if ent_meta.get(spec["field_name"], {}).get("threshold") is not None:
                         return True
@@ -1348,13 +1386,12 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
             fld_meta = metadata.get("field_metadata", {})
             row = rows[sample_index]
             for query_id, spec in enumerate(specs):
-                if spec["task_type"] == "events" and spec.get("field_index", 0) > 0:
-                    base_thr = per_head.get("event_argument", per_head.get("event", default))
-                else:
-                    head_key = BoundaryExtractor._TASK_TO_HEAD.get(spec["task_type"])
-                    base_thr = per_head.get(head_key, default)
+                head_key = BoundaryExtractor._TASK_TO_HEAD.get(spec["task_type"])
+                base_thr = per_head.get(head_key, default)
                 configured = None
-                if spec["task_type"] == "entities":
+                if spec["task_type"] == "events":
+                    configured = _event_query_cutoff(metadata, spec)
+                elif spec["task_type"] == "entities":
                     configured = ent_meta.get(
                         spec["field_name"], {}
                     ).get("threshold")
@@ -2672,16 +2709,6 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
             return {}
 
         settings = self.boundary_settings
-        # THE RECORD GATE IS THE SPAN GATE UNLESS YOU SAY OTHERWISE. Both call sites
-        # fill `threshold` with the SPAN threshold and it is a required positional, so
-        # the `threshold is not None` branch below always won and
-        # `record_anchor_threshold` was unreachable on every eval path -- a sweep over
-        # it reads perfectly flat until something forces the setting through.
-        # `record_anchor_threshold_wins` is that switch, and it is OFF by default so
-        # existing checkpoints (which all carry an explicit 0.5) keep the exact decode
-        # they were measured with.
-        record_threshold = resolve_record_threshold(settings, threshold)
-        field_threshold = resolve_record_field_threshold(settings, record_threshold)
         metadata = metadata or {}
         per_head = metadata.get("_per_head_thresholds") or {}
         query_states_i = core["query_states"][sample_index]
@@ -2944,17 +2971,13 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
             )
 
         for task_index, spec in record_specs[sample_index].items():
-            spec_head = (
-                "event" if getattr(spec, "task_type", None) == "events" else "structure"
-            )
-            spec_thr = per_head.get(spec_head, threshold)
-            record_threshold = resolve_record_threshold(settings, spec_thr)
-            field_base = (
-                float(per_head["event_argument"])
-                if spec_head == "event" and "event_argument" in per_head
-                else record_threshold
-            )
-            field_threshold = resolve_record_field_threshold(settings, field_base)
+            if getattr(spec, "task_type", None) == "events":
+                record_threshold, field_threshold = _event_thresholds(
+                    metadata, spec.task_name, threshold, settings
+                )
+            else:
+                record_threshold = resolve_record_threshold(settings, per_head.get("structure", threshold))
+                field_threshold = resolve_record_field_threshold(settings, record_threshold)
             if cluster_context:
                 group = self.record_decoder.forward_group(
                     spec, query_states_i, candidates, sample_index,
@@ -3224,7 +3247,6 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
         )
 
         metadata = metadata or {}
-        per_head = metadata.get("_per_head_thresholds") or {}
         event_names = set(metadata.get("event_order", ()))
         event_block: Dict[str, List[Dict[str, Any]]] = {}
         for k, v in sample.items():
@@ -3295,7 +3317,7 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
         role_scores: Dict[Tuple[str, Tuple[int, int], str, Tuple[int, int]], float] = {}
         role_cands: Dict[Tuple[str, Tuple[int, int], str], Dict[Tuple[int, int], float]] = {}
         record_specs = getattr(batch, "record_specs", ())
-        fld_thr = threshold
+        field_thresholds = {}
         if (
             (copy_mode == "gated" or boost > 0.0 or emit_mode == "best" or pool_mode != "off")
             and candidates is not None
@@ -3303,17 +3325,12 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
             and record_specs[sample_index]
         ):
             query_states_i = core["query_states"][sample_index]
-            spec_thr = per_head.get("event", threshold)
-            rec_thr = resolve_record_threshold(settings, spec_thr)
-            fld_base = (
-                float(per_head["event_argument"])
-                if "event_argument" in per_head
-                else rec_thr
-            )
-            fld_thr = resolve_record_field_threshold(settings, fld_base)
             for _, spec in record_specs[sample_index].items():
                 if getattr(spec, "task_type", None) != "events":
                     continue
+                rec_thr, field_thresholds[spec.task_name] = _event_thresholds(
+                    metadata, spec.task_name, threshold, settings
+                )
                 if cluster_context:
                     group = self.record_decoder.forward_group(
                         spec, query_states_i, candidates, sample_index,
@@ -3382,8 +3399,11 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
             # Lever 2A: Cluster co-evidence rescue when >=2 coreferent mentions in the
             # candidate pool support the same (event, trigger, role) below field_threshold.
             if boost > 0.0:
-                support_floor = max(min_score, fld_thr * 0.5)
                 for etype, ev_list in event_block.items():
+                    if etype not in field_thresholds:
+                        continue
+                    fld_thr = field_thresholds[etype]
+                    support_floor = max(min_score, fld_thr * 0.5)
                     for ev in ev_list:
                         if not isinstance(ev, dict):
                             continue
@@ -3459,7 +3479,7 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
             pool_cluster_logits(
                 wrapper,
                 role_scores,
-                fld_thr,
+                field_thresholds,
                 method=pool_mode,
                 include_confidence=include_confidence,
             )

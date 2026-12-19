@@ -641,6 +641,17 @@ class ExtractorRuntimeMixin:
                     schema_dict = {**schema_dict, "relations": rel_dict.get("relations", [])}
                     relation_metadata = getattr(built_rel, "_relation_metadata", {})
                     relation_order = getattr(built_rel, "_relation_order", [])
+                event_metadata = {}
+                events = schema_dict.get("events") or {}
+                if isinstance(events, dict) and any(isinstance(v, dict) for v in events.values()):
+                    built_events = Schema().events(events)
+                    schema_dict = {**schema_dict, "events": built_events.build()["events"]}
+                    event_metadata = built_events._event_metadata
+                    if built_events._record_metadata:
+                        schema_dict["record_metadata"] = {
+                            **(schema_dict.get("record_metadata") or {}),
+                            **built_events._record_metadata,
+                        }
                 classification_tasks = [c["task"] for c in schema_dict.get("classifications", [])]
                 entity_order = (
                     list(schema_dict["entities"].keys())
@@ -659,7 +670,7 @@ class ExtractorRuntimeMixin:
                     "entity_attribute_groups": {},
                     "entity_attribute_prompt_labels": {},
                     "entity_attribute_labels": set(),
-                    "event_metadata": {},
+                    "event_metadata": event_metadata,
                     "event_role_orders": {
                         name: list(roles)
                         for name, roles in (schema_dict.get("events") or {}).items()

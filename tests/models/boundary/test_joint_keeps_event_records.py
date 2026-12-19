@@ -14,34 +14,46 @@ This pins the contract both ways: event groups come back, and the beam still own
 else.
 """
 
-import inspect
+import pytest
 
-from gliner2.models.boundary import engine
+from gliner2.inference.schema import Schema
+from gliner2.training.eval_metrics import apply_boundary_overrides
+from tests.models.boundary.test_record_head_pipeline import _build_tiny_records_model
 
-
-def test_joint_branch_decodes_event_owned_record_groups():
-    src = inspect.getsource(engine.BoundaryExtractor._extract_from_batch)
-    joint_branch = src.split("if joint:", 1)[1].split("return sample", 1)[0]
-
-    assert "_decode_records" in joint_branch, (
-        "the joint branch must run the record head for event-owned groups; without it, "
-        "event_records + joint silently loses triggers"
-    )
-    assert "event_owners" in joint_branch, (
-        "the reclaim must be scoped by event_owners -- reclaiming ALL record groups would "
-        "double-emit the structures the beam legitimately owns"
-    )
-    assert "_record_instances_to_events" in joint_branch, (
-        "record instances must be converted to event shape, as the non-joint path does"
-    )
+TEXT = "Alice met Bob in Paris ."
 
 
-def test_the_joint_branch_still_runs_the_beam():
-    """The fix must not turn joint into greedy: the beam still owns entities and relations."""
-    src = inspect.getsource(engine.BoundaryExtractor._extract_from_batch)
-    joint_branch = src.split("if joint:", 1)[1].split("return sample", 1)[0]
+@pytest.mark.parametrize("records", [True, False])
+@pytest.mark.parametrize("mode", ["greedy", "joint"])
+def test_schema_event_cutoffs_are_independent_and_per_type(mode, records):
+    model = _build_tiny_records_model()
+    apply_boundary_overrides(model, {"decode_mode": mode, "event_records": records})
+    schema = Schema().events({
+        "Meeting": {"roles": ["person"], "trigger_threshold": 0.0, "argument_threshold": 0.0},
+        "Visit": {"roles": ["place"], "trigger_threshold": 0.0},
+        "Move": {"roles": ["place"], "trigger_threshold": 1.0, "argument_threshold": 0.0},
+    })
+    for request in (schema, schema.to_dict()):
+        events = model.extract(
+            TEXT, request, threshold=0.9, per_head_thresholds={"event": 1.0, "event_argument": 1.0}
+        )["event_extraction"]
+        assert any(e["arguments"] for e in events["Meeting"])
+        assert events["Visit"] and not any(e["arguments"] for e in events["Visit"])
+        assert events["Move"] == []
 
-    assert "_decode_joint" in joint_branch
-    # and the beam runs FIRST, so the record head's event output overwrites it rather than
-    # being overwritten by it
-    assert joint_branch.index("_decode_joint") < joint_branch.index("_decode_records")
+
+def test_record_rejection_supersedes_beam_without_removing_other_outputs(monkeypatch):
+    model = _build_tiny_records_model()
+    apply_boundary_overrides(model, {"decode_mode": "joint", "event_records": True})
+    stale = {"triggers": ["met"], "arguments": [{"role": "person", "entity": "Bob"}]}
+    monkeypatch.setattr(model, "_decode_joint", lambda *args: {
+        "Meeting": [stale], "entities": [{"person": ["Alice"]}], "trip": [{"place": "Paris"}]
+    })
+    schema = Schema().events({"Meeting": ["person"]})
+    out = model.extract(TEXT, schema, threshold=1.0)
+    assert out["event_extraction"]["Meeting"] == []
+    assert out["entities"] == {"person": ["Alice"]}
+    assert out["trip"] == [{"place": "Paris"}]
+
+    accepted = model.extract(TEXT, schema, threshold=0.0)["event_extraction"]["Meeting"]
+    assert accepted and accepted != [stale]

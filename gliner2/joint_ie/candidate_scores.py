@@ -438,6 +438,7 @@ def joint_decode(
     extra_nodes: Sequence[NodeCandidate] = (),
     decision_threshold: float = 0.5,
     relation_thresholds: Optional[Mapping[str, Optional[float]]] = None,
+    query_thresholds: Optional[Mapping[int, float]] = None,
 ):
     """End-to-end boundary joint decode: candidates + relation pairs → mentions + edges →
     typed-constraint beam → the selected node/edge solution. Composes the two boundary
@@ -447,7 +448,8 @@ def joint_decode(
     from gliner2.joint_ie.optimizers import BeamOptimizer
 
     css = boundary_candidates_to_scores(
-        candidates, query_types, text, sample_index, pair_temperature=pair_temperature)
+        candidates, query_types, text, sample_index, pair_temperature=pair_temperature,
+        query_thresholds=query_thresholds)
     edges = boundary_relation_pairs_to_edges(
         pairs,
         relation_logits,
@@ -656,6 +658,7 @@ def boundary_candidates_to_scores(
     sample_index: int = 0,
     *,
     pair_temperature: float = 1.0,
+    query_thresholds: Optional[Mapping[int, float]] = None,
 ) -> CandidateScoreSet:
     """Map one sample's boundary ``CandidateTensorBatch`` to a sparse score set (mentions).
 
@@ -677,6 +680,7 @@ def boundary_candidates_to_scores(
         if not bool(qmask[q]):
             continue
         entity_type = query_types[q] if q < len(query_types) else str(q)
+        cutoff = query_thresholds.get(q) if query_thresholds else None
         for c in range(num_cands):
             if not bool(valid[q, c]):
                 continue
@@ -689,6 +693,8 @@ def boundary_candidates_to_scores(
                     end=int(idx[q, c, 1]),
                     logit=logit,
                     probability=sigmoid(logit),
+                    candidate_threshold=cutoff,
+                    threshold=cutoff,
                 )
             )
     return CandidateScoreSet(text=text, mentions=tuple(mentions))

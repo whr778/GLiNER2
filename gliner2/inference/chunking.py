@@ -150,6 +150,31 @@ def merge_chunk_results(
     return _strip_span_metadata(merged, include_confidence, include_spans)
 
 
+def _merge_coref_clusters(results: List[Dict[str, Any]]) -> List[Any]:
+    """Reindex event links on the remapped copies before either event merger runs."""
+    clusters = []
+    indices = {}
+    for result in results:
+        local = {}
+        for index, cluster in enumerate(result.get("coref_clusters") or []):
+            if not isinstance(cluster, list):
+                continue
+            key = _canonical_key(cluster)
+            if key not in indices:
+                indices[key] = len(clusters)
+                clusters.append(cluster)
+            local[index] = indices[key]
+        for mentions in (result.get("event_extraction") or {}).values():
+            for event in mentions or []:
+                for arg in event.get("arguments") or []:
+                    index = arg.get("coref_cluster")
+                    if index in local:
+                        arg["coref_cluster"] = local[index]
+                    elif index is not None:
+                        arg.pop("coref_cluster")
+    return clusters
+
+
 def _merge_result_dicts(
     results: List[Dict[str, Any]],
     scalar_entity_labels: Optional[set] = None,
@@ -164,6 +189,8 @@ def _merge_result_dicts(
                 seen.add(key)
                 keys.append(key)
 
+    if "coref_clusters" in seen:
+        clusters = _merge_coref_clusters(results)
     for key in keys:
         values = [result.get(key) for result in results if key in result]
         if key == "entities":
@@ -173,19 +200,7 @@ def _merge_result_dicts(
         elif key == "relation_extraction":
             merged[key] = _merge_relation_maps(values)
         elif key == "coref_clusters":
-            clusters_out: List[Any] = []
-            seen_clusters: set = set()
-            for v in values:
-                if not isinstance(v, list):
-                    continue
-                for cluster in v:
-                    if not isinstance(cluster, list):
-                        continue
-                    ck = _canonical_key(cluster)
-                    if ck not in seen_clusters:
-                        seen_clusters.add(ck)
-                        clusters_out.append(cluster)
-            merged[key] = clusters_out
+            merged[key] = clusters
         else:
             merged[key] = _merge_values(values, overlap_policy)
 

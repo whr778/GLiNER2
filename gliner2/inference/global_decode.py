@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 from gliner2.inference.chunking import _dedupe_items, _is_span_dict, _span_key
+from gliner2.inference.overlap import resolve_overlaps
 
 
 @dataclass(frozen=True)
@@ -90,7 +91,7 @@ def _merge_cluster(
 ) -> Dict[str, Any]:
     """Union the triggers and arguments of one event's mentions into a single
     mention dict. Duplicate trigger/argument spans (same event seen in several
-    overlapping windows) collapse via ``_dedupe_items``; the highest-confidence
+    overlapping windows) collapse by span; the highest-confidence
     copy is kept."""
     triggers: List[Any] = []
     for m in mentions:
@@ -103,17 +104,21 @@ def _merge_cluster(
             if not isinstance(arg, dict):
                 continue
             role, entity = arg.get("role"), arg.get("entity")
-            if not isinstance(role, str) or entity is None:
+            if not isinstance(role, str) or not _is_span_dict(entity):
                 continue
             if valid_roles is not None and role not in valid_roles:
                 continue
-            by_role.setdefault(role, []).append(entity)
+            by_role.setdefault(role, []).append(arg)
 
     arguments: List[Dict[str, Any]] = []
-    for role, entities in by_role.items():
-        spans = [e for e in entities if _is_span_dict(e)]
-        for entity in _dedupe_items(spans, overlap_policy="disallow"):
-            arguments.append({"role": role, "entity": entity})
+    for candidates in by_role.values():
+        selected = resolve_overlaps(
+            candidates, "disallow",
+            score=lambda a: a["entity"].get("confidence", 0.0),
+            start=lambda a: a["entity"]["start"],
+            end=lambda a: a["entity"]["end"],
+        )
+        arguments.extend(sorted(selected, key=lambda a: a["entity"]["start"]))
 
     return {"triggers": triggers, "arguments": arguments}
 
@@ -163,32 +168,29 @@ def beam_decode(
     pass through unchanged. With no conflicts, no single-filler roles, and a zero
     trigger floor, every edge is kept and the output equals the greedy input.
     """
-    events: List[Tuple[str, List[Any], List[Tuple[str, Any, float]]]] = []
+    events: List[Tuple[str, List[Any]]] = []
+    edges: List[Tuple[int, Dict[str, Any], float, Optional[Tuple]]] = []
     for etype, mentions in assembled.items():
         for m in mentions:
             if _trigger_conf(m) < cfg.min_trigger_conf:
                 continue
-            edges = [
-                (a["role"], a["entity"],
-                 a["entity"].get("confidence", 1.0) if _is_span_dict(a["entity"]) else 1.0)
-                for a in m.get("arguments") or []
-                if isinstance(a, dict) and a.get("entity") is not None
-            ]
-            events.append((etype, m.get("triggers") or [], edges))
-
-    # Flatten to global argument edges, highest confidence first.
-    edges: List[Tuple[int, str, Any, float, Optional[Tuple]]] = []
-    for ei, (_etype, _trigs, cand) in enumerate(events):
-        for role, entity, conf in cand:
-            sk = _span_key(entity) if _is_span_dict(entity) else None
-            edges.append((ei, role, entity, conf, sk))
-    edges.sort(key=lambda e: -e[3])
+            ei = len(events)
+            events.append((etype, m.get("triggers") or []))
+            for arg in m.get("arguments") or []:
+                if not isinstance(arg, dict) or arg.get("entity") is None:
+                    continue
+                entity = arg["entity"]
+                sk = _span_key(entity) if _is_span_dict(entity) else None
+                conf = entity.get("confidence", 1.0) if sk is not None else 1.0
+                edges.append((ei, arg, conf, sk))
+    edges.sort(key=lambda e: -e[2])
 
     # Beam state: (score, kept-edge-index tuple, span-use counts, filled single roles).
     beams: List[Tuple[float, Tuple[int, ...], Dict[Any, int], frozenset]] = [
         (0.0, (), {}, frozenset())
     ]
-    for idx, (ei, role, _entity, conf, sk) in enumerate(edges):
+    for idx, (ei, arg, conf, sk) in enumerate(edges):
+        role = arg["role"]
         nxt = []
         for score, kept, used, filled in beams:
             nxt.append((score, kept, used, filled))  # drop this edge
@@ -202,14 +204,13 @@ def beam_decode(
             nxt.append((score + conf - penalty, kept + (idx,), new_used, new_filled))
         beams = sorted(nxt, key=lambda s: -s[0])[: cfg.beam_width]
 
-    kept_idx = set(beams[0][1])
+    kept = defaultdict(list)
+    for i in beams[0][1]:
+        ei, arg, _, _ = edges[i]
+        kept[ei].append(arg)
     out: "OrderedDict[str, List[Dict[str, Any]]]" = OrderedDict()
-    for ei, (etype, trigs, _cand) in enumerate(events):
-        args = [
-            {"role": edges[i][1], "entity": edges[i][2]}
-            for i in kept_idx if edges[i][0] == ei
-        ]
-        out.setdefault(etype, []).append({"triggers": trigs, "arguments": args})
+    for ei, (etype, trigs) in enumerate(events):
+        out.setdefault(etype, []).append({"triggers": trigs, "arguments": kept[ei]})
     # Preserve requested-but-empty event types dropped by the trigger floor.
     for etype in assembled:
         out.setdefault(etype, [])

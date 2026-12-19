@@ -186,6 +186,27 @@ def test_events_exclusive_roles_emit_record_metadata():
     assert "Movement" not in built.get("record_metadata", {})
 
 
+def test_event_options_survive_serialization_and_raw_inference():
+    from gliner2.inference.runtime import ExtractorRuntimeMixin
+
+    events = {
+        "Attack": {"roles": ["victim"], "exclusive_roles": ["victim"],
+                   "trigger_threshold": 0.0, "argument_threshold": 0.91,
+                   "role_descriptions": {"victim": "Target of the attack"}},
+        "Movement": ["agent"],
+    }
+    schema = Schema().events(events)
+    assert schema.to_dict()["events"] == events
+    rebuilt = Schema.from_dict(schema.to_dict())
+    built, meta = ExtractorRuntimeMixin()._build_schema_dicts_and_metadata(
+        [schema, rebuilt, schema.to_dict()]
+    )
+    for item, info in zip(built, meta):
+        assert item["record_metadata"] == schema.build()["record_metadata"]
+        assert info["event_role_orders"]["Attack"] == ["victim"]
+        assert info["event_metadata"] == schema._event_metadata
+
+
 def test_events_exclusive_roles_rejects_unknown_role():
     with pytest.raises(ValueError, match="exclusive_roles"):
         Schema().events({

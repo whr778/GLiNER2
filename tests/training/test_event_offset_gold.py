@@ -1,7 +1,10 @@
 """Offset-anchored event gold (TODO #26): `{text, start, end}` marks ONE occurrence; windows keep and re-base it."""
 import random
 
+import pytest
+
 from gliner2.training.chunking import _filter_events
+from gliner2.training.eval_metrics import compute_metrics, score_predictions
 from gliner2.training.trainer import ExtractorCollator
 from tests.models.boundary.test_record_head_pipeline import _build_tiny_records_model
 
@@ -10,6 +13,60 @@ TEXT = "Police said the bomb killed Ahmed in Kabul . Kabul police were slow ."
 
 def span(text, start):
     return {"text": text, "start": start, "end": start + len(text)}
+
+
+def _meeting(trigger, person):
+    return {"event_type": "Meeting", "triggers": [trigger],
+            "arguments": [{"role": "person", "entity": person}]}
+
+
+def test_offset_f1_distinguishes_repeated_triggers_and_arguments():
+    first, second = span("met", 0), span("met", 8)
+    ann, bob = span("Ann", 4), span("Bob", 12)
+    gold = {"events": [_meeting(first, ann), _meeting(second, bob)]}
+    swapped = [_meeting(first, bob), _meeting(second, ann)]
+    for events, expected in [(gold["events"], 1.0), (swapped, 0.0)]:
+        pred = {"event_extraction": {"Meeting": events}}
+        m = score_predictions([gold], [pred], report=False)
+        assert m["eval_event_argument_strict_micro_f1"] == 1.0
+        assert m["eval_overall_strict_micro_f1"] == 1.0
+        assert m["eval_overall_strict_head_count"] == 3
+        assert m["eval_event_argument_offset_micro_f1"] == expected
+    pred = {"event_extraction": {"Meeting": [_meeting(first, span("Ann", 12))]}}
+    m = score_predictions([{"events": [gold["events"][0]]}], [pred], report=False)
+    assert m["eval_event_argument_offset_micro_f1"] == 0.0
+
+
+def test_offset_f1_skips_partial_gold_but_charges_unanchored_predictions():
+    event = _meeting(span("met", 0), span("Ann", 4))
+    partial = _meeting(span("met", 8), "Bob")
+    mixed = {"events": [event, partial]}
+    pred = {"event_extraction": {"Meeting": [event, partial]}}
+    skipped = score_predictions([mixed], [pred], report=False)
+    assert "eval_event_argument_offset_micro_f1" not in skipped
+    m = score_predictions([mixed, {"events": [event]}], [pred, pred], report=False)
+    assert m["eval_event_argument_offset_documents"] == 1
+    assert m["eval_event_argument_offset_skipped_documents"] == 1
+    assert m["eval_event_argument_offset_missing_predictions"] == 1
+    assert m["eval_event_argument_offset_support"] == 1
+    assert m["eval_event_argument_offset_micro_precision"] == 0.5
+    assert m["eval_event_argument_offset_micro_recall"] == 1.0
+
+
+@pytest.mark.parametrize("chunk_size", [None, 512])
+def test_offset_evaluation_requests_spans(chunk_size):
+    event = _meeting(span("met", 0), span("Ann", 4))
+
+    class Model:
+        def batch_extract(self, texts, schemas, *, include_spans, **kwargs):
+            assert include_spans
+            return [{"event_extraction": {"Meeting": [event]}}]
+
+        batch_extract_long = batch_extract
+
+    metrics = compute_metrics(Model(), [("met Ann", {"events": [event]})],
+                              chunk_size=chunk_size, report=False)
+    assert metrics["eval_event_argument_offset_micro_f1"] == 1.0
 
 
 def _place_values(gold):
