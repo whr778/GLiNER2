@@ -1,0 +1,98 @@
+# EV34 -- CASIE fine-tune recipe attribution (E3 + E4a/b). ARM=control (shared control).
+#
+# QUESTION. Three recipe changes landed together in the 2026-12-20 supervision-fix
+# commit; which of them moves event argument F1? One variable per arm against THIS
+# control:
+#   control  current casie-eb23a recipe as committed (negatives ON, injection 0.75, task_lr 2e-4)
+#   noneg    control minus record_negative_instances (E3: false-trigger existence under junction)
+#   inj1     gold_injection_start 0.75 -> 1.0 (E4a: base schedule; may be inert for anchors now)
+#   lr5e4    task_lr 2.0e-4 -> 5.0e-4 (E4b: the eb23a base value)
+# Everything else -- data, dose, schedule, seed 42, selection on document-level val
+# event_argument strict micro-F1 -- is identical. Single-run floor: +/-0.02 F1.
+# PROOF LINES. control/inj1/lr5e4 logs print `record negative instances: N trained`;
+# noneg must print none. The published config per arm is the diff.
+# Data hygiene: casie_off train/val/test = 798/95/107 documents, unique texts,
+# zero cross-split text overlap (measured 2026-12-20).
+model:
+  pretrained: whr778/gliner2-eb23a
+  architecture: boundary
+  boundary_head:
+    record_coref_link: true
+    record_coref_link_weight: 0.3
+    record_negative_instances: 8
+    record_negative_weight: 0.25
+    record_anchor_injection_prob: 1.0
+    record_argument_coref_copy: none
+    record_argument_coref_boost: 0.0
+    report_task_losses: true
+    loss_reduction: global
+
+negative_sampling:
+  k_sampling: loguniform
+
+training:
+  checkpoint_restart: null
+  output_dir: ./out/ev34-control
+  experiment_name: casie_ev34_control
+  data_parallel: false
+  num_epochs: 8
+  batch_size: 4
+  gradient_accumulation_steps: 4
+  encoder_lr: 2.0e-5
+  task_lr: 2.0e-4
+  encoder_lr_backbone_only: true
+  warmup_ratio: 0.10
+  scheduler_type: cosine
+  bf16: true
+  fp16: false
+  max_grad_norm: 1.0
+  gold_injection_start: 0.75
+  gold_injection_end: 0.25
+  eval_strategy: epoch
+  eval_full_documents: true
+  metric_for_best: eval_event_argument_strict_micro_f1
+  greater_is_better: true
+  save_best: true
+  save_total_limit: 2
+  save_epoch_checkpoint: true
+  logging_steps: 10
+  num_workers: 2
+  validate_data: false
+  allow_invalid_samples: true
+  ignore_missing_entities: true
+  suppress_orphaned_queries: true
+  error_policy: skip
+  on_capacity_exceeded: truncate_with_warning
+  negative_pools: auto
+  negative_labels_per_dim:
+    entities: 21
+    events: 5
+  negative_label_seed: 42
+  negative_gold_full_roles: true
+  expand_argument_coref: false
+  schema_dropout: false
+  sliding_window: true
+  max_len: 4096
+  window_stride: 3072
+  gradient_checkpointing: true
+  pin_memory: true
+  early_stopping: false
+  seed: 42
+  default_schema_mode: dataset
+
+eval:
+  batch_size: 2
+  threshold: 0.3
+  threshold_sweep: true
+  calibration_menu: model_schema
+  calibrate_min_field_pair_logit: [-10.0, -4.0, -2.0]
+  global_decode: true
+  eval_by_language: false
+  metric_sweep: true
+  model_schema: true
+
+labels_file: labels/unified-full-v4.yaml
+
+data:
+  corpora:
+    - data/casie_off
