@@ -179,6 +179,7 @@ base_models:
 jsonl_dirs:
   scaling_joint: whr778/scaling-joint
   scaling: whr778/scaling
+  balanced3k: whr778/gliner2-balanced3k
 
 # `provenance` says who wrote the GOLD: human | distant (aligned to a KB) | llm_real (LLM
 # labels over real text) | llm_synthetic (LLM wrote text and labels). A {head: value} map
