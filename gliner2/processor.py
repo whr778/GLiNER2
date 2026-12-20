@@ -1802,6 +1802,20 @@ class SchemaTransformer:
                 transformed = []
 
                 for span in spans:
+                    # Event arguments given as strings resolve to the occurrence
+                    # nearest this mention's trigger (field 0), not every occurrence.
+                    anchor = None
+                    if task_type == "events" and span and isinstance(span[0], list):
+                        trig_positions: List[Tuple[int, int]] = []
+                        for sub in span[0]:
+                            if isinstance(sub, list):
+                                for member in sub:
+                                    trig_positions.extend(self._resolve_gold(member, ctx))
+                            else:
+                                trig_positions.extend(self._resolve_gold(sub, ctx))
+                        valid_trig = [p for p in trig_positions if p[0] >= 0]
+                        if valid_trig:
+                            anchor = valid_trig[0][0]
                     positions = []
                     for field_idx, element in enumerate(span):
                         if isinstance(element, list):
@@ -1810,10 +1824,10 @@ class SchemaTransformer:
                                 if task_type == "events" and field_idx > 0 and isinstance(sub, list):
                                     grp = []
                                     for member in sub:
-                                        grp.extend(self._resolve_gold(member, ctx))
+                                        grp.extend(self._resolve_gold(member, ctx, anchor=anchor))
                                     nested.append(grp)
                                 elif task_type == "events" and field_idx > 0:
-                                    nested.append(self._resolve_gold(sub, ctx))
+                                    nested.append(self._resolve_gold(sub, ctx, anchor=anchor))
                                 else:
                                     nested.extend(self._resolve_gold(sub, ctx))
                             positions.append(nested)
@@ -1893,7 +1907,9 @@ class SchemaTransformer:
             out.append(spans)
         return tuple(out)
 
-    def _resolve_gold(self, value: Any, ctx: _GoldContext) -> List[Tuple[int, int]]:
+    def _resolve_gold(
+        self, value: Any, ctx: _GoldContext, *, anchor: Optional[int] = None
+    ) -> List[Tuple[int, int]]:
         if isinstance(value, SurfaceSpan):
             return [self._resolve_span(value, ctx)]
         text = str(value)
@@ -1902,7 +1918,16 @@ class SchemaTransformer:
             return self._find_sublist(
                 [text[11:]], ctx.text_tokens[: ctx.len_prefix], case_insensitive=True
             )
-        return self._find_sublist(self._tokenize_text(text), ctx.text_tokens)
+        matches = self._find_sublist(self._tokenize_text(text), ctx.text_tokens)
+        if anchor is not None and len(matches) > 1:
+            # String gold names a surface, not an occurrence: supervising EVERY
+            # occurrence teaches the same argument at places the annotator never
+            # meant. Keep the occurrence nearest the event's trigger, as the
+            # event-span builder documents. Offset gold never reaches here.
+            valid = [m for m in matches if m[0] >= 0]
+            if valid:
+                return [min(valid, key=lambda m: abs(m[0] - anchor))]
+        return matches
 
     def _resolve_span(self, value: SurfaceSpan, ctx: _GoldContext) -> Tuple[int, int]:
         if value.end > len(ctx.text):

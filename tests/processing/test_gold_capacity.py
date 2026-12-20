@@ -99,17 +99,19 @@ def test_raise_is_the_default_so_silent_loss_is_opt_in():
         )
 
 
-def test_RECORD_targets_survive_skip_sample_but_dense_boundary_targets_do_not():
+def test_RECORD_targets_drop_with_skip_sample_like_dense_boundary_targets():
     """Which heads a skipped sample actually damages -- the question behind "do we restart?".
 
-    `records` is built straight from the graphs, after and independent of the skip branch
-    (processing/targets.py:476), so a sample whose mentions are cleared still supervises the
-    RECORD head in full. Events routed through `event_records: true` therefore keep their
-    supervision.
+    REVERSED 2026-12-20 (event-training review, Finding 7). Records used to be built
+    straight from the graphs, independent of the skip branch, so a sample whose mentions
+    were cleared still supervised the RECORD head in full -- while its span, abstention
+    and count losses taught "nothing is here". That is contradictory supervision on one
+    document: argument binding trained for a trigger the span losses call absent. A
+    skipped sample now loses its records too, so every head agrees the row is withheld.
 
-    The dense start/end/inside targets are NOT spared: they are derived from the zeroed
-    mention_pairs/mention_mask, so the shared boundary representation is still taught that
-    nothing begins or ends in that document.
+    The dense start/end/inside targets follow the zeroed mention_pairs/mention_mask, so
+    the shared boundary representation is still taught that nothing begins or ends in
+    that document -- the abstention hazard the raised cap exists to avoid.
     """
     from gliner2.processing.targets import RecordFieldTarget, RecordTarget
 
@@ -127,9 +129,9 @@ def test_RECORD_targets_survive_skip_sample_but_dense_boundary_targets_do_not():
     )
 
     assert not out.mention_mask.any(), "mentions are cleared, as the other tests pin"
-    assert out.records and len(out.records[0]) == 1, (
-        "record supervision SURVIVES a skipped sample -- this is why an event_records run "
-        "is not invalidated by the cap, even though its entity head is damaged"
+    assert not out.records, (
+        "record supervision drops WITH a skipped sample: mentions, records and dense "
+        "targets now agree the row is withheld"
     )
     assert out.start_targets is not None and out.start_targets.sum().item() == 0, (
         "dense boundary targets follow the cleared mask, so the shared span representation "

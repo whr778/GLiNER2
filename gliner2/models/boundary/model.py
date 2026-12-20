@@ -696,11 +696,14 @@ class BoundaryHead(nn.Module):
         typed_span_table: Optional[torch.Tensor] = None,
         absent_task_ids: Optional[torch.Tensor] = None,
         event_queries: Optional[torch.BoolTensor] = None,
+        anchor_query_mask: Optional[torch.BoolTensor] = None,
         need_candidate_states: bool = True,
         intermediates_out: Optional[Dict[str, Any]] = None,
     ) -> ExtractorOutput:
         """`event_queries` [B, Q] (separate_event_scorer only): True where a query is an EVENT query; those
-        queries take their proposals and pair logits from the event proposer/scorer. Read by nothing else."""
+        queries take their proposals and pair logits from the event proposer/scorer. Read by nothing else.
+        `anchor_query_mask` [B, Q]: record anchor queries whose gold bypasses the annealed
+        injection schedule at `record_anchor_injection_prob` (training only)."""
         b, l, _ = token_states.shape
         text_lengths = text_mask.sum(dim=1).long()
 
@@ -738,6 +741,24 @@ class BoundaryHead(nn.Module):
             self._gold_injection_prob
             if gold_injection_prob is None else gold_injection_prob
         )
+        if (
+            self.training
+            and anchor_query_mask is not None
+            and float(getattr(self.settings, "record_anchor_injection_prob", 1.0))
+            > float(injection)
+        ):
+            # Anchor queries keep gold at the anchor rate; every other query follows
+            # the annealed schedule. Passed as a [B, Q] tensor the samplers broadcast.
+            anchor_prob = float(self.settings.record_anchor_injection_prob)
+            base = torch.full(
+                query_mask.shape, float(injection),
+                dtype=torch.float32, device=query_mask.device,
+            )
+            injection = torch.where(
+                anchor_query_mask.to(query_mask.device),
+                torch.full_like(base, anchor_prob),
+                base,
+            )
         inside_prefix = marginals.inside_prefix if self.use_inside_evidence else None
         pooled: Optional[PooledCandidates] = None
         pooled_candidate_states = None
@@ -1720,6 +1741,22 @@ def _note_proposal_gold(mode: str, injected: "torch.Tensor", identity: "torch.Te
                     int(_PROPOSAL_IDENTITY) - int(_PROPOSAL_INJECTED), n)
 
 
+_DROPPED_AUX_LOSS: Dict[str, int] = {}
+
+
+def dropped_aux_loss_counts() -> Dict[str, int]:
+    """Auxiliary loss terms dropped after an error, by kind, and how often.
+
+    A dropped record/relation loss used to be a lone warning in a long log; the
+    count makes the loss of supervision visible and testable.
+    """
+    return dict(_DROPPED_AUX_LOSS)
+
+
+def _note_dropped_aux_loss(kind: str) -> None:
+    _DROPPED_AUX_LOSS[kind] = _DROPPED_AUX_LOSS.get(kind, 0) + 1
+
+
 class BoundaryExtractorModel(BaseExtractorModel):
     """Boundary architecture: shared encoder + classification head + boundary head."""
 
@@ -1864,6 +1901,11 @@ class BoundaryExtractorModel(BaseExtractorModel):
                 max_field_tokens=settings.record_field_max_tokens,
                 cluster_context=settings.record_cluster_context,
             )
+            # NOTE: `field_min_pair_logit` is NOT set here. `config.boundary_head`
+            # is the VALIDATED dict (defaults filled), so "key present" cannot
+            # distinguish an explicit train-time value from the -10.0 default;
+            # train.py's overrides path holds the raw config dict and sets it
+            # only when the key was actually written there.
         # The entity-mention coreference link (entity_coref_link). Built only when on.
         self.mention_link = None
         if settings.entity_coref_link:
@@ -2489,6 +2531,27 @@ class BoundaryExtractorModel(BaseExtractorModel):
             return None
         return self._query_task_ids(batch, query_mask) == TASK_TYPES.index("events")
 
+    def _anchor_query_mask(self, batch, query_mask) -> Optional[torch.BoolTensor]:
+        """``[B, Q]`` True at natural-mode record anchor queries, else ``None``.
+
+        Built from the batch's own `record_specs`; drives `record_anchor_injection_prob`
+        so a gold trigger is in the training pool even late in the anneal.
+        """
+        specs = getattr(batch, "record_specs", None)
+        if not specs:
+            return None
+        rows, width = query_mask.shape
+        table = [[False] * width for _ in range(rows)]
+        any_anchor = False
+        for i, sample_specs in enumerate(specs[:rows]):
+            for spec in sample_specs.values():
+                if spec.mode == "natural" and 0 <= spec.anchor_query_id < width:
+                    table[i][spec.anchor_query_id] = True
+                    any_anchor = True
+        if not any_anchor:
+            return None
+        return torch.tensor(table, dtype=torch.bool, device=query_mask.device)
+
     def _query_task_ids(self, batch, query_mask) -> Optional[torch.Tensor]:
         """``[B, Q]`` task-type index per query, or ``None`` if unavailable."""
         layouts = getattr(batch, "query_layouts", None)
@@ -2746,6 +2809,10 @@ class BoundaryExtractorModel(BaseExtractorModel):
                     if self.boundary_settings.absent_negatives_in_denominator else None,
                 ),
                 event_queries=self._event_query_mask(batch, core["query_mask"]),
+                anchor_query_mask=(
+                    self._anchor_query_mask(batch, core["query_mask"])
+                    if self.training else None
+                ),
             )
             if output.candidates is not None:
                 validate_candidate_indices(
@@ -2779,6 +2846,7 @@ class BoundaryExtractorModel(BaseExtractorModel):
             except RuntimeError as exc:
                 if is_fatal_device_error(exc):
                     raise
+                _note_dropped_aux_loss("record_runtime_error")
                 logger.warning(
                     "Dropped record auxiliary loss after RuntimeError: %s", exc
                 )
@@ -2798,6 +2866,7 @@ class BoundaryExtractorModel(BaseExtractorModel):
             except RuntimeError as exc:
                 if is_fatal_device_error(exc):
                     raise
+                _note_dropped_aux_loss("relation_runtime_error")
                 logger.warning(
                     "Dropped relation auxiliary loss after RuntimeError: %s", exc
                 )
@@ -2908,6 +2977,7 @@ class BoundaryExtractorModel(BaseExtractorModel):
                     split_positive_negative=self.boundary_settings.pair_split_reduction,
                 )
             except TargetCapacityError:
+                _note_dropped_aux_loss("record_target_capacity")
                 return {
                     "total": obj_total,
                     "object": obj_total,
@@ -3005,6 +3075,7 @@ class BoundaryExtractorModel(BaseExtractorModel):
                             opts["empty_role_weight"] = self.boundary_settings.record_empty_role_weight
                         losses = compute_group_loss(group, recs, **opts)
                 except TargetCapacityError as err:
+                    _note_dropped_aux_loss("record_target_capacity")
                     logger.warning(
                         "record loss skipped task=%s index=%s: %s",
                         spec.task_name, task_index, err,
@@ -3012,11 +3083,25 @@ class BoundaryExtractorModel(BaseExtractorModel):
                     continue
                 group_object_count = int(losses.get("object_count", 1))
                 group_field_count = int(losses.get("field_count", 1))
+                # task_loss_weights with scope "all" reaches the record loss here:
+                # the group's means enter the pooled totals scaled by its task-type
+                # weight while the denominators stay unweighted, so `events: 2.0`
+                # is a real dose on the event record term against the span losses,
+                # not a re-normalized share that cancels when one task dominates.
+                # Scope "span" (default) leaves this accumulation bit-identical.
+                task_w = 1.0
+                if (
+                    getattr(self.boundary_settings, "task_loss_weight_scope", "span") == "all"
+                    and self.boundary_settings.task_loss_weights
+                ):
+                    task_w = float(
+                        self.boundary_settings.task_loss_weights.get(spec.task_type, 1.0)
+                    )
                 obj_total = (
-                    obj_total + losses["object_loss"] * group_object_count
+                    obj_total + losses["object_loss"] * group_object_count * task_w
                 )
                 field_total = (
-                    field_total + losses["field_loss"] * group_field_count
+                    field_total + losses["field_loss"] * group_field_count * task_w
                 )
                 object_count += group_object_count
                 field_count += group_field_count

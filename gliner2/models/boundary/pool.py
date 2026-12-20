@@ -264,7 +264,13 @@ class DocumentCandidatePool(nn.Module):
             gvalid = gvalid & ~oob
             if self.max_span_width is not None:
                 gvalid = gvalid & ((gold_pairs[..., 1] - gold_pairs[..., 0]) <= self.max_span_width)
-            if gold_injection_prob <= 0.0:
+            if isinstance(gold_injection_prob, torch.Tensor):
+                prob = gold_injection_prob.to(gvalid.device).unsqueeze(-1)
+                sampled = torch.rand(
+                    gvalid.shape, device=gvalid.device, generator=generator
+                )
+                gvalid = gvalid & (sampled < prob)
+            elif gold_injection_prob <= 0.0:
                 gvalid = torch.zeros_like(gvalid)
             elif gold_injection_prob < 1.0:
                 sampled = torch.rand(

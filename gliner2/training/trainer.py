@@ -801,6 +801,22 @@ class ExtractorTrainer:
             changed = apply_schema_dropout(self.processor.sampling_config, setting)
             logger.info("schema_dropout: %s -- set %d removal probabilities (%s)", setting, len(changed),
                         ", ".join(f"{k}={v}" for k, v in sorted(changed.items())) or "none changed")
+        if self.processor is not None:
+            # Always print the RESOLVED probabilities, including when the config
+            # omits `schema_dropout` entirely (default True leaves remove_events_prob
+            # at 0.2, silently dropping whole event types from training menus).
+            import dataclasses as _dc
+
+            _probs = {
+                f.name: getattr(self.processor.sampling_config, f.name)
+                for f in _dc.fields(self.processor.sampling_config)
+                if f.name.endswith("_prob")
+            }
+            logger.info(
+                "schema_dropout resolved: setting=%s probabilities=%s",
+                setting,
+                ", ".join(f"{k}={v}" for k, v in sorted(_probs.items())),
+            )
         enabled = bool(getattr(config, "shuffle_task_order", True))
         self.processor.sampling_config.shuffle_task_order = enabled
         logger.info("shuffle_task_order: %s", enabled)
@@ -2811,6 +2827,26 @@ class ExtractorTrainer:
                 float((epoch_loss / epoch_steps).item()) if epoch_steps else 0.0
             )
             logger.info(f"Epoch {epoch + 1}/{num_epochs} - Loss: {avg_epoch_loss:.4f}")
+            if self.is_main_process:
+                from gliner2.models.boundary.model import dropped_aux_loss_counts
+                from gliner2.models.boundary.records import anchor_gate_stats
+                from gliner2.processing.boundary_preprocessing import (
+                    unaligned_event_span_counts,
+                )
+
+                _unaligned = dict(unaligned_event_span_counts())
+                _dropped = dropped_aux_loss_counts()
+                _gate = anchor_gate_stats()
+                logger.info(
+                    "supervision after epoch %d: anchor_gate trained_share=%.4f "
+                    "not_proposed_share=%.4f (n=%d) unaligned_event_spans=%s "
+                    "dropped_aux_losses=%s",
+                    epoch + 1,
+                    _gate.get("trained_share", 0.0),
+                    _gate.get("anchor_not_proposed_share", 0.0),
+                    _gate.get("seen", 0),
+                    _unaligned, _dropped,
+                )
             _neg = getattr(getattr(train_loader, "dataset", None), "negatives", None)
             if _neg is not None and self.is_main_process:
                 logger.info("%s", _neg.composition_line())

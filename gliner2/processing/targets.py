@@ -433,6 +433,7 @@ def pad_target_graphs(
     mention_mask = torch.zeros(b, q, g, dtype=torch.bool, device=device)
     truncated_pairs = 0
     skipped_samples = 0
+    skipped_indices: set = set()
 
     for bi, per_query in enumerate(grouped_mentions):
         # skip_sample: if any query overflows, drop this sample's gold entirely.
@@ -445,6 +446,7 @@ def pad_target_graphs(
                 "overflowing queries=%s)", bi, g, overflow
             )
             skipped_samples += 1
+            skipped_indices.add(bi)
             continue
 
         for qi, pairs in per_query.items():
@@ -482,7 +484,13 @@ def pad_target_graphs(
             "(on_capacity_exceeded='skip_sample')", skipped_samples
         )
 
-    records = [list(graph.records) for graph in graphs]
+    # A capacity-skipped sample loses ALL its gold, records included: keeping the
+    # records while zeroing the mentions trained record arguments for a row whose
+    # trigger gold had been removed.
+    records = [
+        [] if bi in skipped_indices else list(graph.records)
+        for bi, graph in enumerate(graphs)
+    ]
     has_records = any(records)
     start_targets = end_targets = inside_targets = None
     if build_dense:

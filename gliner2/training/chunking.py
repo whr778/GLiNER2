@@ -43,9 +43,23 @@ spans.
 
 from __future__ import annotations
 
+import logging
+from collections import Counter
 from typing import Any, Dict, List, Optional, Tuple
 
 from tqdm.auto import tqdm
+
+logger = logging.getLogger(__name__)
+
+# Supervision lost to window cuts, counted as it happens: whole events with no
+# trigger in the chunk, individual trigger mentions cut away, and arguments
+# whose entity fell outside the chunk. Read via `chunking_drop_counts()`.
+_CHUNK_DROPS: "Counter[str]" = Counter()
+
+
+def chunking_drop_counts() -> "Counter[str]":
+    """Event supervision dropped by chunking, by kind, and how often."""
+    return _CHUNK_DROPS
 
 
 def chunk_text_by_subwords(
@@ -192,11 +206,17 @@ def _filter_events(
         triggers = ev.get("triggers")
         if not isinstance(triggers, list) or not triggers:
             continue
-        placed = [_in_chunk(t, chunk_text, c_start, c_end) for t in triggers]
-        if document_events:
-            placed = [t for t in placed if t is not None]
-        if not placed or any(t is None for t in placed):
+        placed_all = [_in_chunk(t, chunk_text, c_start, c_end) for t in triggers]
+        placed = [t for t in placed_all if t is not None]
+        # A multi-trigger event keeps the mentions that landed in this chunk:
+        # dropping the whole event because one coreferent trigger fell outside
+        # the window threw away the in-chunk trigger's argument supervision.
+        # `document_events` (ACE) already behaved this way; ordinary events now
+        # do too. Every loss is counted in `_CHUNK_DROPS`.
+        if not placed:
+            _CHUNK_DROPS["events_dropped_no_trigger_in_chunk"] += 1
             continue
+        _CHUNK_DROPS["trigger_mentions_cut"] += len(placed_all) - len(placed)
         kept_args: List[Dict[str, Any]] = []
         for arg in ev.get("arguments") or []:
             if not isinstance(arg, dict):
@@ -204,6 +224,8 @@ def _filter_events(
             entity = _in_chunk(arg.get("entity"), chunk_text, c_start, c_end)
             if entity is not None:
                 kept_args.append(dict(arg, entity=entity))
+            else:
+                _CHUNK_DROPS["arguments_cut"] += 1
         kept.append(dict(ev, triggers=placed, arguments=kept_args))
     return kept
 
@@ -404,4 +426,6 @@ def chunk_records(
                 passthrough=n_passthrough,
                 out=len(expanded),
             )
+    if _CHUNK_DROPS:
+        logger.info("chunking supervision drops: %s", dict(_CHUNK_DROPS))
     return expanded

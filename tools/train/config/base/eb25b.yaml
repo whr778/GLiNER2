@@ -73,6 +73,17 @@ model:
     pair_split_reduction: true
     record_field_max_tokens: 48
     record_field_min_pair_logit: -10.0
+    # Event-bearing records are ~3% of this mix (nuner_full alone is 54.51%),
+    # and `loss_reduction: global` pools the record loss into one mean beside
+    # the span losses. Scope "all" makes the events weight reach the record
+    # loss itself (per-group dose in _record_loss), not only the span
+    # terms. Dose 2.0 is a starting point, not a swept value.
+    task_loss_weights:
+      events: 2.0
+    task_loss_weight_scope: all
+    # Anchor gold always injected in training (default); stated so the recipe
+    # does not silently depend on the anneal for its argument supervision.
+    record_anchor_injection_prob: 1.0
     entity_coref_threshold: 0.5
     record_argument_coref_match: relaxed
     record_argument_coref_copy: none

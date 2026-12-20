@@ -511,6 +511,11 @@ class RecordHead(nn.Module):
         self.record_dim = record_dim
         self.instance_queries = instance_queries
         self.max_field_tokens = max_field_tokens
+        # Minimum span-pair logit for TRAINING field candidates in `forward_group`,
+        # mirroring the decode veto (`record_field_min_pair_logit` in decode_group).
+        # -inf (default) = no training-side filter, the historical pool; train.py sets
+        # it from the config so a train-time value and the decode value cannot drift.
+        self.field_min_pair_logit = float("-inf")
         self.link_geom_dim, self.link_geom_activation = link_geom_dim, link_geom_activation
         self.coref_distance, self.coref_distance_dim = coref_distance, coref_distance_dim
         # The trigger x argument junction (record_link_mode: junction). Built only when on, so
@@ -909,13 +914,24 @@ class RecordHead(nn.Module):
             else -1
         )
         max_toks = getattr(self, "max_field_tokens", 0) or 0
+        min_logit = getattr(self, "field_min_pair_logit", float("-inf"))
+        logits_rows = (
+            candidates.pair_logits[sample_index, safe_field_query_ids].cpu().tolist()
+            if min_logit > float("-inf") else None
+        )
         for f_idx, (qid, query_valid) in enumerate(zip(safe_field_query_ids, valid_query_ids)):
             row_spans = spans_rows[f_idx]
             cap_width = max_toks > 0 and f_idx != anchor_f_idx
             keep_list = (
                 [
                     c for c, ok in enumerate(valid_rows[f_idx])
-                    if ok and (not cap_width or (row_spans[c][1] - row_spans[c][0]) <= max_toks)
+                    if ok
+                    and (not cap_width or (row_spans[c][1] - row_spans[c][0]) <= max_toks)
+                    and (
+                        logits_rows is None
+                        or f_idx == anchor_f_idx
+                        or logits_rows[f_idx][c] >= min_logit
+                    )
                 ]
                 if query_valid else []
             )
@@ -2183,18 +2199,35 @@ def _note_link_columns(terms: int, wins: int, pairs: int, sib_wins: int = 0, sib
                     _COLUMN_SIB_WINS / max(_COLUMN_SIB_PAIRS, 1), _COLUMN_SIB_PAIRS, n)
 
 
+_COREF_UNSEEDED = 0
+_COREF_GOLD_MENTIONS = 0
+
+
+def coref_link_unseeded_counts() -> Dict[str, int]:
+    """Gold trigger mentions that got no coreference-link loss, and how often.
+
+    A TriggerLink positive exists only when BOTH mentions are seeded instances;
+    an unproposed coreferent trigger silently contributes no pair at all.
+    """
+    return {"unseeded": _COREF_UNSEEDED, "gold_mentions": _COREF_GOLD_MENTIONS}
+
+
 def _coref_link_loss(group: RecordGroupOutput, records, anchor_qid: int, span_indices, k: int):
     """(summed BCE, n pairs, wins, ranked pairs) over trigger-mention pairs: same gold record = 1,
     different gold records = 0 (the hard negatives), a gold mention vs the k hardest false triggers = 0.
     ``wins/ranked`` is the in-run AUC: positive pairs scoring above negative pairs that share a mention."""
+    global _COREF_UNSEEDED, _COREF_GOLD_MENTIONS
     af = group.field_query_ids.index(anchor_qid)
     seed = {s[1]: i for i, s in enumerate(group.instance_seed) if s is not None and s[0] == af}
     owner = {}
     for ri, rec in enumerate(records):
         a = rec.field_for_query(anchor_qid)
         for c in _resolve_value_cols(a.values[0], span_indices[af]) if a is not None and a.values else []:
+            _COREF_GOLD_MENTIONS += 1
             if (c - 1) in seed:
                 owner.setdefault(seed[c - 1], ri)
+            else:
+                _COREF_UNSEEDED += 1
     gold = sorted(owner)
     false = _negative_instances(group, records, anchor_qid, set(gold), k)
     logits = group.coref_logits

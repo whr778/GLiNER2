@@ -294,10 +294,11 @@ def _event_split(event_files: Dict[str, Dict[str, str]], suffix: str) -> List[st
         if not isinstance(by_split, dict) or not (
             {"train", "val", "test"} & set(by_split)
         ):
-            print(f"[data] event_files.{name} declares no train/val/test key "
-                  f"(got {sorted(by_split) if isinstance(by_split, dict) else type(by_split).__name__}); "
-                  f"check for a missing space after a colon. NOT scored")
-            continue
+            raise SystemExit(
+                f"[data] event_files.{name} declares no train/val/test key "
+                f"(got {sorted(by_split) if isinstance(by_split, dict) else type(by_split).__name__}); "
+                f"check for a missing space after a colon."
+            )
         p = by_split.get(suffix)
         if not p:
             continue
@@ -305,7 +306,12 @@ def _event_split(event_files: Dict[str, Dict[str, str]], suffix: str) -> List[st
         if Path(p).is_file():
             paths.append(p)
         else:
-            print(f"[data] {p} unavailable and not fetchable; NOT scored")
+            # A declared split file that cannot be read must stop the run: the
+            # old print-and-continue silently unscored a blind test split.
+            raise SystemExit(
+                f"[data] event_files path {p} unavailable and not fetchable; "
+                f"refusing to continue with a declared split missing."
+            )
     return paths
 
 
@@ -624,7 +630,14 @@ def load_labels_cfg(cfg: Dict, config_path: str = "") -> Dict:
         if doc.get("style"):
             shared["style"] = doc["style"]
     merged = dict(shared)
-    merged.update(cfg.get("labels") or {})
+    for cat, val in (cfg.get("labels") or {}).items():
+        if isinstance(val, dict) and not val and shared.get(cat):
+            # An EMPTY inline category (`events: {}`) used to replace the shared
+            # file's whole category, silently disabling its map for that category.
+            print(f"[labels] inline labels.{cat} is empty; keeping the labels_file "
+                  f"category instead of overriding it with nothing")
+            continue
+        merged[cat] = val
     return merged
 
 
@@ -1165,7 +1178,8 @@ _EVAL_TIME_BOUNDARY_KEYS = ("decode_mode", "joint_beam_width", "abstention_thres
                             "record_anchor_proposal_threshold",
                             # The ARGUMENT gate (TODO 22): sizes nothing. `record_field_max_tokens`
                             # caps non-anchor candidate token width in both `forward_group` and
-                            # `decode_group`; `record_field_min_pair_logit` filters in `decode_group`.
+                            # `decode_group`; `record_field_min_pair_logit` filters in `decode_group`
+                            # and, when set in the training config, in `forward_group` too.
                             "record_field_threshold", "record_field_threshold_wins",
                             "record_field_max_tokens", "record_field_min_pair_logit",
                             "record_merge_coreferent", "record_coref_link_threshold",
@@ -1253,6 +1267,12 @@ def _apply_boundary_head_overrides(model, overrides: Dict) -> None:
     decoder = getattr(model, "record_decoder", None)
     if decoder is not None:
         decoder.max_field_tokens = settings.record_field_max_tokens
+        # Train/decode symmetry for the argument veto: when the CONFIG sets
+        # `record_field_min_pair_logit`, the training field pool in forward_group
+        # applies the same floor decode_group does. Post-hoc swept values written
+        # back after training remain decode-only operating points.
+        if "record_field_min_pair_logit" in overrides:
+            decoder.field_min_pair_logit = settings.record_field_min_pair_logit
     if decoder is not None and settings.record_link_mode == "junction":
         decoder.enable_link()
     # Same for the coreference link (COREFERENT_LINK_SPEC.md): added on a warm start, initialised from
@@ -1395,9 +1415,16 @@ def _build_model(model_cfg: Dict):
             _apply_boundary_head_overrides(model, model_cfg["boundary_head"])
         return model
     encoder = model_cfg.pop("encoder")
-    return AutoExtractor.from_encoder(
+    model = AutoExtractor.from_encoder(
         encoder, architecture=architecture or "span", **model_cfg
     )
+    # Same train/decode symmetry as the pretrained path: only when the raw
+    # config actually wrote the key (the validated settings dict always has it).
+    _bh = model_cfg.get("boundary_head") or {}
+    _decoder = getattr(model, "record_decoder", None)
+    if _decoder is not None and "record_field_min_pair_logit" in _bh:
+        _decoder.field_min_pair_logit = float(_bh["record_field_min_pair_logit"])
+    return model
 
 
 def abstention_configs(config: TrainingConfig, phase: Dict) -> Tuple[TrainingConfig, TrainingConfig]:
@@ -2157,11 +2184,15 @@ def _eval_split_records(cfg: Dict, config_path: str, split: str) -> List[Dict]:
     policy = str((cfg.get("training") or {}).get("split_hygiene", "drop"))
     if policy != "off":
         from gliner2.training.split_hygiene import check_and_clean
+        # Load train as well: with train=None the standalone eval path never
+        # checked train<->test contamination, so a leaked test record scored
+        # here looked clean.
+        train_records = _load("train")
         if suffix == "val":
             test_records = _load("test")
-            _, split_data, _, report = check_and_clean(None, split_data, test_records or None, policy=policy)
+            _, split_data, _, report = check_and_clean(train_records or None, split_data, test_records or None, policy=policy)
         else:
-            _, _, split_data, report = check_and_clean(None, None, split_data, policy=policy)
+            _, _, split_data, report = check_and_clean(train_records or None, None, split_data, policy=policy)
         print(report.format())
     return split_data
 

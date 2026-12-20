@@ -123,11 +123,14 @@ def _place_values(gold):
     return {f.query_id: [" ".join(toks[s:e]) for v in f.values for (s, e) in v] for f in captured[0][0].fields}
 
 
-def test_offset_argument_marks_one_occurrence_string_marks_all():
+def test_offset_argument_marks_one_occurrence_string_marks_nearest():
+    """String gold used to mark EVERY occurrence (supervision inflation, TODO #26);
+    it now marks the occurrence nearest the trigger, as the event-span builder
+    documents. Offset gold always marked one."""
     strings = {"events": [{"event_type": "Attack", "triggers": ["killed"], "arguments": [{"role": "Place", "entity": "Kabul"}]}]}
     offsets = {"events": [{"event_type": "Attack", "triggers": [span("killed", TEXT.index("killed"))],
                            "arguments": [{"role": "Place", "entity": span("Kabul", TEXT.index("Kabul"))}]}]}
-    assert sorted(map(len, _place_values(strings).values())) == [1, 2]   # trigger x1, "Kabul" x2
+    assert sorted(map(len, _place_values(strings).values())) == [1, 1]   # trigger x1, nearest "Kabul" x1
     assert sorted(map(len, _place_values(offsets).values())) == [1, 1]
 
 

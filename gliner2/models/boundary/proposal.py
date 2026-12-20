@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import List, Optional, Tuple
+from typing import List, Optional, Tuple, Union
 
 import torch
 import torch.nn as nn
@@ -338,7 +338,7 @@ def assemble_candidates(
     n_boundaries: int,
     gold_pairs: Optional[torch.LongTensor] = None,
     gold_mask: Optional[torch.BoolTensor] = None,
-    gold_injection_prob: float = 1.0,
+    gold_injection_prob: Union[float, torch.Tensor] = 1.0,
     generator: Optional[torch.Generator] = None,
     max_span_width: Optional[int] = None,
 ) -> Tuple[
@@ -381,7 +381,15 @@ def assemble_candidates(
         gvalid = gvalid & ~oob
         if max_span_width is not None:
             gvalid = gvalid & ((gold_pairs[..., 1] - gold_pairs[..., 0]) <= max_span_width)
-        if gold_injection_prob <= 0.0:
+        if isinstance(gold_injection_prob, torch.Tensor):
+            # Per-query probability [B, Q]: record anchor queries keep their gold
+            # while the annealed schedule applies elsewhere (record_anchor_injection_prob).
+            prob = gold_injection_prob.to(gvalid.device).unsqueeze(-1)
+            sampled = torch.rand(
+                gvalid.shape, device=gvalid.device, generator=generator
+            )
+            gvalid = gvalid & (sampled < prob)
+        elif gold_injection_prob <= 0.0:
             gvalid = torch.zeros_like(gvalid)
         elif gold_injection_prob < 1.0:
             sampled = torch.rand(

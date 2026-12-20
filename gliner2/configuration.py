@@ -331,6 +331,14 @@ class BoundaryHeadSettings:
     # Eval-time, opt-in; False is bit-identical.
     record_merge_coreferent: str = "off"   # "off" | "args" (3b-i, traced NEGATIVE) | "link" (3b-ii)
     record_loss_weight: float = 1.0
+    # TRAINING ONLY: probability that a record ANCHOR query's gold spans are injected
+    # into the candidate pool, overriding the annealed `gold_injection_prob` for those
+    # queries. In natural mode a gold event trains nothing unless its trigger is in the
+    # pool (records.compute_group_loss `anchor_not_proposed`), so annealing injection
+    # starves exactly the loss that teaches arguments. 1.0 = anchor gold always present
+    # in training; the annealed schedule still applies to every other query. Inference
+    # never injects. Set below 1.0 to restore the historical coupled schedule.
+    record_anchor_injection_prob: float = 1.0
     # Per-task rebalancing of the span losses (start/end/pair), keyed by task
     # type: "entities" | "relations" | "events" | "json_structures". Absent keys
     # and an all-1.0 map are treated as unweighted and take the original code
@@ -807,6 +815,9 @@ def validate_boundary_head(values: Mapping[str, Any]) -> dict:
         "record_loss_weight": float(
             values.get("record_loss_weight", d.record_loss_weight)
         ),
+        "record_anchor_injection_prob": float(
+            values.get("record_anchor_injection_prob", d.record_anchor_injection_prob)
+        ),
         "report_task_losses": bool(
             values.get("report_task_losses", d.report_task_losses)
         ),
@@ -957,6 +968,8 @@ def validate_boundary_head(values: Mapping[str, Any]) -> dict:
         raise ValueError("boundary_head.record_role_hard_negatives is implemented for candidate_pool: per_query only")
     if result["record_negative_instances"] < 0 or result["record_negative_weight"] < 0:
         raise ValueError("boundary_head.record_negative_instances and record_negative_weight must be >= 0")
+    if not 0.0 <= result["record_anchor_injection_prob"] <= 1.0:
+        raise ValueError("boundary_head.record_anchor_injection_prob must be in [0, 1]")
     if result["record_negative_instances"] > 0 and result.get("candidate_pool") == "shared":
         raise ValueError("boundary_head.record_negative_instances is implemented for candidate_pool: per_query only")
     if result["proposal_gold"] not in ("injected", "identity"):

@@ -222,7 +222,10 @@ def test_expanded_counts_survive_the_collator_and_the_pronoun_is_gold():
     assert len(ft.values[0]) == 2
 
 
-def test_string_event_argument_groups_multiple_occurrences_as_one_value():
+def test_string_event_argument_resolves_to_occurrence_nearest_trigger():
+    """Was: both occurrences grouped as one value. Now: the occurrence nearest
+    the trigger only -- the second "bank" was never annotated as this event's
+    Target, and supervising it taught the argument at an unmeant place."""
     text = "hackers attacked the bank yesterday . later the mayor visited the bank ."
     schema = {"events": [{
         "event_type": "Attack",
@@ -234,7 +237,7 @@ def test_string_event_argument_groups_multiple_occurrences_as_one_value():
     spec = batch.record_specs[0][rec.task_index]
     target_qid = next(f.query_id for f in spec.fields if f.name == "Target")
     ft = rec.field_for_query(target_qid)
-    assert ft.values == (((3, 4), (11, 12)),)
+    assert ft.values == (((3, 4),),)
 
 
 def test_a_gold_span_inside_a_longer_word_is_not_widened():
