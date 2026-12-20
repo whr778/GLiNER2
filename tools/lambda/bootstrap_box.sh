@@ -35,7 +35,10 @@ echo "[bs] venv + sync $(date -u)"
 # --clear: a dropped ssh leaves a half-written .venv, and the retry then dies on
 # "a virtual environment already exists" (eb22d-epoch-read, 2026-10-27, box 9f717079).
 uv venv --python 3.12 --clear || fail "uv venv"
-uv sync || fail "uv sync"
+# --extra segment: plain `uv sync` leaves camel-tools, underthesea and the other
+# splitters uninstalled. eb25b-balanced died at the Arabic gate on 2026-12-20
+# because والشرطة stayed one token. The torch reinstall below still pins cu128.
+uv sync --extra segment || fail "uv sync --extra segment"
 
 echo "[bs] torch cu128 $(date -u)"
 uv pip install --reinstall-package torch "torch==2.11.0" \
@@ -57,6 +60,28 @@ print(f"[bs] torch {torch.__version__} | cuda {torch.cuda.is_available()} | buil
 if not torch.cuda.is_available():
     sys.exit(1)
 print("[bs] device:", torch.cuda.get_device_name(0))
+PY
+
+# CAMeL does not download its databases on import. A missing morphology.db
+# raises, and a missing camel-tools import leaves the word whole; both fail
+# the treatment gate. Install the two MSA packages, then prove the three
+# splits train.py itself refuses to train without.
+echo "[bs] segmenter data $(date -u)"
+./.venv/bin/camel_data -i morphology-db-msa-r13 || fail "camel morphology db"
+./.venv/bin/camel_data -i disambig-mle-calima-msa-r13 || fail "camel mle db"
+./.venv/bin/python - <<'PY' || fail "segmenter proof"
+from gliner2.processing.word_splitter import resolve_word_splitter
+split = resolve_word_splitter("segmented:*")
+probes = [
+    ("والشرطة", ["و", "الشرطة"]),
+    ("thành phố Hồ Chí Minh", ["thành phố", "Hồ Chí Minh"]),
+    ("मुंबई-पुणे", ["मुंबई", "-", "पुणे"]),
+]
+for text, want in probes:
+    got = [tok for tok, _, _ in split(text, lower=False)]
+    print(f"[bs] segmented:* {text} -> {got}", flush=True)
+    if got != want:
+        raise SystemExit(f"segmenter proof failed: {text} -> {got}, want {want}")
 PY
 
 export HF_TOKEN=$(cat ~/.hf_token)
