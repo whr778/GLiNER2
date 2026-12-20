@@ -7,7 +7,7 @@ preserved verbatim). Last rewritten 2026-09-21; sections 1-2, rows 16/21 and the
 
 ## Outstanding, at a glance
 
-**2026-12-20.** Event density filter: working paper [[EVENT_DENSITY_FILTER]], instrument `tools/train/probe_event_density_filter.py`. Pooled 24-doc CASIE probe done. Per-type train/val/test run not yet launched.
+**2026-12-20.** Event density filter: per-type CASIE train/val/test **NEGATIVE** ([[EVENT_DENSITY_FILTER]] §9). Test treatment precision `0.4168` vs control `0.5608` (delta `-0.1440`, floor ±0.02). GMM precision `0.4833` (delta `-0.0775`). Do not ship.
 
 | # | item | why it matters | state | next action |
 |---|---|---|---|---|

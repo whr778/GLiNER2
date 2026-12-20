@@ -1,6 +1,6 @@
 # Event density filter: Gaussian / GMM as a decode-time gate
 
-**Status:** measured 2026-12-20 on a 24-document CASIE probe. The per-type test is set up. A train-fit / val-pick smoke on 8 train + 4 val documents proved the harness and the gates; it is not a result. Full train/val extract and the blind test are unrun. Paper for the question: can Ng-style anomaly detection filter event extractions?
+**Status:** measured 2026-12-20. The per-type train-fit / val-pick / once-scored test is **NEGATIVE**. At the frozen val pick, test treatment precision is `0.4168` vs control `0.5608` (delta `-0.1440`, floor ±0.02). GMM k=2 precision is `0.4833` (delta `-0.0775`). Paper for the question: can Ng-style anomaly detection filter event extractions?
 
 Companion to [[EXISTENCE_HEAD_SPEC]] (arguments do not vouch for the trigger), [[EB22C_SCORE_LEVEL_AUTOPSY]] (the trigger score LEVEL drifts across a fixed gate), and [[MENU_SPEC]] (a full menu over-fires). Rows in [[EXPERIMENT_CATALOG]].
 
@@ -78,7 +78,7 @@ A Gaussian cut that kept the densest 90% of fit-gold events, scored on the held-
 
 The Gaussian dropped real gold events whose argument counts sit in the tail, including `Cyber.Ransom` / `demanding` (trigger confidence 0.997, 11 arguments), `Cyber.Ransom` / `a ransom is paid` (0.971, 14 arguments), and `Cyber.Phishing` / `lure` (1.000, 10 arguments). High-confidence false events stayed inside the gold cloud. On the first val document, gold `were hit` scored 0.992; false `a campaign` scored 0.987 with 3 arguments. That 743-character article is the same CASIE document [[MENU_SPEC]] used for the full-menu over-fire.
 
-This probe pooled every event type into one Gaussian, and it decoded with `extract_events` rather than the eval path. CASIE has five types, and their gold `n_args` means differ (`Cyber.Ransom` 2.07 vs `Cyber.DiscoverVulnerability` 3.10 on val). A pooled Gaussian can treat a normal Ransom event as unlike a normal Discover event. That is the remaining honest test.
+This probe pooled every event type into one Gaussian, and it decoded with `extract_events` rather than the eval path. CASIE has five types, and their gold `n_args` means differ (`Cyber.Ransom` 2.07 vs `Cyber.DiscoverVulnerability` 3.10 on val). A pooled Gaussian can treat a normal Ransom event as unlike a normal Discover event. The remaining honest test is section 9.
 
 A harness smoke on 2026-12-20 used the eval decode path (`batch_extract_long`, `chunk_size=4096`, `global_decode=True`). Val doc 0 gold mapped to `[('Cyber.Phishing', 'were hit'), ('Cyber.Phishing', 'spear-phishing'), ('Cyber.Phishing', 'come from')]`. Predicted `were hit` under `Cyber.Phishing` scored 0.992 and matched strict gold; predicted `hit` scored 0.377, missed strict, and matched relaxed. Across 4 val docs: 21 gold triggers, 70 predictions, 18 strict hits, 35 relaxed hits.
 
@@ -136,3 +136,36 @@ Test stays unread until `--score-test`.
 ## 8. What this test does not claim
 
 A density filter can only drop instances the floor already emitted. Gold triggers the floor never decoded stay missed. Argument F1 is not the readout: the filter acts on trigger instances. Relaxed trigger match is reported beside strict, because a boundary variant of a gold trigger is a different error from a false type.
+
+## 9. Full CASIE run, 2026-12-20
+
+Checkpoint `whr778/gliner2-casie-eb23a`. Eval decode: `batch_extract_long`, floor `0.3`, `chunk_size=4096`, `global_decode=True`, confidences on, CASIE `default_schema`. Gold types mapped through the checkpoint `label_map` and `label_style`. Scoring keys are unique `(split, doc, type, trigger.lower())`.
+
+| split | docs | gold rows | unique gold keys | pred rows | unique pred keys |
+|---|---:|---:|---:|---:|---:|
+| train | 798 | 6,708 | 6,092 | 19,225 | 17,484 |
+| val | 95 | 838 | 762 | 2,440 | 2,227 |
+| test | 107 | 938 | 854 | 2,728 | 2,471 |
+
+All five types fitted on train gold-matching predictions (`min_gold=20`). Per-type means differed 5 of 5. Train density AUC gold vs false was `0.793`; train trigger-confidence AUC was `0.870`. Val unsupervised density AUC was `0.518`.
+
+Val pick, frozen before test:
+
+| arm | kept | tp | fp | fn | precision | recall | F1 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| control t=`0.95` | 716 | 420 | 296 | 342 | 0.5866 | 0.5512 | 0.5683 |
+| treatment matched-recall eps=`-3.763` | 955 | 420 | 535 | 342 | 0.4398 | 0.5512 | 0.4892 |
+| treatment best-F1 eps=`-4.539` | 1,105 | 472 | 633 | 290 | 0.4271 | 0.6194 | 0.5056 |
+| GMM k=2 matched-recall eps=`-2.901` | 844 | 419 | 425 | 343 | 0.4964 | 0.5499 | 0.5218 |
+
+Gates: matched-recall gap `0.0000` (GMM `0.0013`); val arms differed (`control_only=149`, `treatment_only=388`). Treatment best-F1 on val (`0.5056`) still sits below control F1 (`0.5683`).
+
+Test, scored once at the frozen pick:
+
+| arm | kept | tp | fp | fn | precision | recall | F1 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| control t=`0.95` | 781 | 438 | 343 | 416 | 0.5608 | 0.5129 | 0.5358 |
+| treatment matched-recall | 1,070 | 446 | 624 | 408 | 0.4168 | 0.5222 | 0.4636 |
+| GMM k=2 matched-recall | 898 | 434 | 464 | 420 | 0.4833 | 0.5082 | 0.4954 |
+
+Win condition: test treatment precision exceeds control precision by more than ±0.02. Measured delta `-0.1440`. GMM delta `-0.0775`. Both outside the floor, in the wrong direction. The density filter kept more false instances than the trigger threshold at matched recall. Do not ship it.
