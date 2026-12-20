@@ -85,14 +85,22 @@ def _partial_annotation(cfg: dict) -> dict:
 
 
 def _corpus_train_paths(cfg: dict) -> dict:
-    """``{corpus_name: train_path}`` from a config's corpora and event_files."""
+    """``{corpus_name: train_path}`` from a config's corpora and event_files.
+
+    The corpus name is always the train file's stem (`data/cmnee_ner_off.train.jsonl`
+    -> `cmnee_ner_off`), because that is the provenance stamped onto records at load
+    (`train.py:_corpus_of`, `training/data.py`). The `event_files` key is only a
+    logical split label: keying pools by it (`cmnee`) left every record from
+    `cmnee_ner_off` with no matching pool and made a `partial_annotation` declared
+    under the record's real name look like a typo.
+    """
     data = cfg.get("data") or {}
     out: dict = {}
     for prefix in data.get("corpora") or []:
         out.setdefault(Path(prefix).name, f"{prefix}.train.jsonl")
-    for name, spec in (data.get("event_files") or {}).items():
+    for spec in (data.get("event_files") or {}).values():
         if isinstance(spec, dict) and spec.get("train"):
-            out.setdefault(name, spec["train"])
+            out.setdefault(Path(spec["train"]).name.split(".")[0], spec["train"])
     return out
 
 

@@ -24,6 +24,43 @@ def _builder():
 
 
 CFG = ROOT / "tools" / "train" / "config" / "ab" / "roles-treatment.yaml"
+CMNEE_CFG = ROOT / "tools" / "train" / "config" / "events" / "cmnee-eb23a.yaml"
+CMNEE_TRAIN = ROOT / "data" / "cmnee_ner_off.train.jsonl"
+
+
+def test_event_files_corpus_name_is_train_file_stem():
+    """Pools must use the provenance stamped on records, not the split label.
+
+    `event_files.cmnee.train` is `cmnee_ner_off.train.jsonl`, and every record
+    loaded from it is stamped `_corpus='cmnee_ner_off'`. Keying the pool by
+    `cmnee` made the pool unreachable and rejected the matching
+    `partial_annotation` declaration as if it were a typo.
+    """
+    mod = _builder()
+    cfg = {
+        "data": {
+            "event_files": {
+                "cmnee": {"train": "data/cmnee_ner_off.train.jsonl"}
+            },
+            "partial_annotation": {"cmnee_ner_off": ["entities"]},
+        }
+    }
+    assert mod._corpus_train_paths(cfg) == {
+        "cmnee_ner_off": "data/cmnee_ner_off.train.jsonl"
+    }
+
+
+@pytest.mark.skipif(
+    not (CMNEE_CFG.is_file() and CMNEE_TRAIN.is_file()),
+    reason="CMNEE config or train file not present",
+)
+def test_cmnee_partial_annotation_applies_to_event_file_corpus():
+    mod = _builder()
+    cfg = yaml.safe_load(CMNEE_CFG.read_text(encoding="utf-8"))
+    pools = mod.build_pools(cfg, CMNEE_CFG, limit=5)
+    assert set(pools) == {"cmnee_ner_off"}
+    assert pools["cmnee_ner_off"]["annotates"]["entities"] is False
+    assert pools["cmnee_ner_off"]["partial"] == ["entities"]
 
 
 @pytest.mark.skipif(not CFG.is_file(), reason="config not present")
