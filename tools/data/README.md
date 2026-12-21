@@ -555,6 +555,7 @@ build order live in `run_all_converters.sh`, and every dataset is cataloged in
 | DuEE / DocFEE / ChFinAnn (Chinese document/event corpora) | `convert_<name>.py --out data/<name>.jsonl` |
 | MAVEN (event detection, needs local download — see `../train/TRAINING.md` §2) | `convert_maven.py --input data/maven/train.jsonl --out data/maven.train.jsonl` |
 | RAMS (event arguments, needs local download) | `convert_rams.py --input data/RAMS_1.0c/data/<split>.jsonlines --out data/rams.<split>.jsonl` |
+| Wojood / WojoodFine / WojoodGaza (nested Arabic NER) | `convert_wojood.py --corpus wojood\|wojood_fine\|wojood_gaza --out data/<name>.jsonl` |
 
 `events_to_entities.py` reframes event corpora (e.g. MAVEN, mendeley_ed) as
 entity/trigger records; see `run_all_converters.sh` for how it is chained.

@@ -219,6 +219,9 @@ Push with [`push_corpus_hf.py`](push_corpus_hf.py) for split files and
 | `data/vietnamese_ecommerce_ner.*.jsonl` | test/train/val | [`whr778/vietnamese_ecommerce_ner`](https://huggingface.co/datasets/whr778/vietnamese_ecommerce_ner) | registry `hf_jsonl` | [census](docs/vietnamese_ecommerce_ner.md) |
 | `data/warmstart_mix.*.jsonl` | train/val | [`whr778/warmstart_mix`](https://huggingface.co/datasets/whr778/warmstart_mix) | registry `hf_jsonl` | [census](docs/warmstart_mix.md) |
 | `data/wikievents.*.jsonl` | dev/test/train | [`whr778/wikievents`](https://huggingface.co/datasets/whr778/wikievents) | registry `hf_jsonl` | [census](docs/wikievents.md) |
+| `data/wojood.*.jsonl` | test/train/val | [`whr778/wojood`](https://huggingface.co/datasets/whr778/wojood) | registry `hf_jsonl` | [census](docs/wojood.md) |
+| `data/wojood_fine.*.jsonl` | test/train/val | [`whr778/wojood_fine`](https://huggingface.co/datasets/whr778/wojood_fine) | registry `hf_jsonl` | [census](docs/wojood_fine.md) |
+| `data/wojood_gaza.*.jsonl` | test/val | [`whr778/wojood_gaza`](https://huggingface.co/datasets/whr778/wojood_gaza) | registry `hf_jsonl` | [census](docs/wojood_gaza.md) |
 | `data/wojood_hadath.*.jsonl` | test/train/val | [`whr778/wojood_hadath`](https://huggingface.co/datasets/whr778/wojood_hadath) | registry `hf_jsonl` | [census](docs/wojood_hadath.md) |
 
 ## Datasets by language
@@ -229,6 +232,9 @@ One language per record, from the census (`lumi`, ISO 639-2), the same detector 
 
 | dataset | records | share |
 |---|--:|--:|
+| [wojood](docs/wojood.md) | 25,392 | 98.87% |
+| [wojood_fine](docs/wojood_fine.md) | 22,720 | 98.74% |
+| [wojood_gaza](docs/wojood_gaza.md) | 789 | 99.50% |
 | [wojood_hadath](docs/wojood_hadath.md) | 1,766 | 100.00% |
 | [amwal](docs/amwal.md) | 26,094 | 99.98% |
 | [arafinnlp2024](docs/arafinnlp2024.md) | 38,754 | 99.24% |
@@ -802,6 +808,11 @@ professorbob_re's `no relation` (37% of its gold), dropped in `labels/unified-fu
 | ArBanking77 | Classification (ar, 77 banking intents) | 21,559 | 2,464 | 7,381 | cc-by-sa-4.0 | [GitHub](https://github.com/SinaLab/ArBanking77) | [census](docs/arbanking77.md) |
 | AraFinNLP 2024 | Classification (ar, 77 intents, five varieties) | 21,557 | 2,464 | 15,030 | cc-by-sa-4.0 | [GitHub](https://github.com/SinaLab/ArBanking77) | [census](docs/arafinnlp2024.md) |
 | Rows added 2026-12-11 (the three above, not in the total) | | 63,012 | 4,928 | 28,613 | | | |
+| **Arabic Wojood NER (added 2026-12-21; not in the total above)** | | | | | | | |
+| Wojood | NER (ar, nested, 21 types) | 17,868 | 2,595 | 5,219 | peaceful-use (CC-BY-4.0, non-military) | [SinaLab](https://sina.birzeit.edu/wojood/) | [census](docs/wojood.md) |
+| WojoodFine | NER (ar, nested, subtypes) | 16,031 | 2,325 | 4,654 | peaceful-use (CC-BY-4.0, non-military) | [SinaLab](https://sina.birzeit.edu/wojood/) | [census](docs/wojood_fine.md) |
+| WojoodGaza | NER (ar, nested, Gaza) | — | 241 | 552 | peaceful-use (CC-BY-4.0, non-military) | [SinaLab](https://sina.birzeit.edu/wojood/) | [census](docs/wojood_gaza.md) |
+| Rows added 2026-12-21 (the three above, not in the total) | | 33,899 | 5,161 | 10,425 | | | |
 
 † Val column includes the `dev` split for WikiEvents and RAMS. MAVEN ships only a
 labelled train split (dev/test labels are held out for the leaderboard).
@@ -1140,6 +1151,57 @@ documents with mentions and argument slots. It is LDC-licensed and was not
 downloaded. MCECR (Pouran Ben Veyseh et al., Findings of NAACL 2024) is
 Ukrainian event triggers and coreference only, and no public download was
 found. It was not converted.
+
+### Arabic Wojood NER — Wojood, WojoodFine, WojoodGaza
+
+Added 2026-12-21. These rows are **not** in the frozen generated total
+(1,933,577 / 249,880 / 276,572). The registry language is `ar`. The detector
+calls 25,392 Wojood records, 22,720 WojoodFine records, and 789 WojoodGaza
+records `ara` (98.87%, 98.74%, 99.50%). Record counts are lines in the
+written JSONL. Mention counts below are mention counts, not F1. Nested
+mentions stay separate spans. A sentence with no entity is dropped. Official
+splits leak; held-out copy wins. Every stored span is a slice of that
+record's input.
+
+**Wojood** ([SinaLab](https://sina.birzeit.edu/wojood/); Jarrar, Khalilia,
+and Ghanem, [LREC 2022](https://aclanthology.org/2022.lrec-1.387/)). Nested
+Arabic NER, 21 types. Source sentences: 23,125 / 3,304 / 6,606. Empty
+sentences dropped: 6,971 across the three splits. Written records: 17,868 /
+2,595 / 5,219. Entity mentions: 62,223 / 8,986 / 18,155. Train labels: GPE
+14,933, ORG 13,658, DATE 11,285, PERS 4,979, NORP 3,924, OCC 3,777, ORDINAL
+3,263, EVENT 1,910, CARDINAL 1,308, FAC 843, LOC 631, WEBSITE 412, TIME 311,
+LAW 261, CURR 173, MONEY 169, LANGUAGE 140, PERCENT 92, PRODUCT 62, QUANTITY
+46, UNIT 46. The license file says CC-BY-4.0 and also links CC-BY-ND-4.0,
+plus non-malicious, peaceful, and non-military use. Private mirror
+[`whr778/wojood`](https://huggingface.co/datasets/whr778/wojood). Do not
+train Wojood with `wojood_hadath` without checking shared sentences: 347
+Hadath test sentences sit in Wojood train, and 201 Wojood test sentences sit
+in Hadath train.
+
+**WojoodFine** (Liqreina, Jarrar, Khalilia, El-Shangiti, and Abdul-Mageed,
+[ArabicNLP 2023](https://aclanthology.org/2023.arabicnlp-1.25/)). Nested tags
+plus subtypes. The Fine annotation revised GPE, ORG, LOC, and FAC toward the
+ACE guidelines, so a shared sentence is not required to carry the Wojood tags.
+Source sentences: 19,484 / 2,828 / 5,748. Written records: 16,031 / 2,325 /
+4,654. Entity mentions: 96,528 / 13,922 / 28,112. Train stores both
+`CLUSTER` (204) and `Cluster` (18), and both `PATH` (51) and `Path` (1).
+15,661 written sentences are also in Wojood. Fine train overlaps only
+Wojood train (10,953), Fine val only Wojood val (1,565), Fine test only
+Wojood test (3,143). Private mirror
+[`whr778/wojood_fine`](https://huggingface.co/datasets/whr778/wojood_fine).
+
+**WojoodGaza.** Nested files `split2K-val` and `split10K-test`. There is no
+train split and none is invented. Written records: 241 val, 552 test.
+Entity mentions: 1,265 / 6,125. One val mention is tagged `GOV`. No shared
+sentence with Wojood or WojoodFine. Private mirror
+[`whr778/wojood_gaza`](https://huggingface.co/datasets/whr778/wojood_gaza).
+
+Konooz (Hamad, Khalilia, and Jarrar, Findings of ACL 2025) is on the same
+download page. The form sends the link to an official email and does not
+embed a Dropbox URL. It was not converted. WojoodRelations is the same.
+The Iraqi dialect NER corpus in Alrufaye, Rashed, and Sulaiman
+([doi:10.55810/2313-0083.1158](https://doi.org/10.55810/2313-0083.1158)) is
+available only by request to Faiez.Alrufaye@mtu.edu.iq.
 
 ### Russian CC-News, Grok 4.7
 

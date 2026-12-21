@@ -842,6 +842,33 @@ datasets:
     hf_jsonl: whr778/wojood_hadath
     language: [ar]
     description: "Arabic named-event mentions with hasAgent, hasLocation, and hasDate (Aljabari et al., ArabicNLP 2024). Official train/val/test, sentence-level, no source offsets. CC-BY-4.0 plus the authors' limit to non-malicious, peaceful, and non-military use. Cite that paper when the corpus is used."
+  wojood:
+    name: Wojood
+    provenance: human
+    tasks: NER (Arabic nested, 21 types)
+    license: peaceful-use (CC-BY-4.0, non-military)
+    source_url: https://sina.birzeit.edu/wojood/
+    hf_jsonl: whr778/wojood
+    language: [ar]
+    description: "Nested Arabic NER, 21 types (Jarrar, Khalilia, and Ghanem, LREC 2022). Official train/val/test. Nested spans stay separate mentions. The release files say CC-BY-4.0 and also link CC-BY-ND-4.0, plus the authors' limit to non-malicious, peaceful, and non-military use. Do not train with wojood_hadath without checking shared sentences: 347 Hadath test sentences are in Wojood train."
+  wojood_fine:
+    name: WojoodFine
+    provenance: human
+    tasks: NER (Arabic nested, 21 types + subtypes)
+    license: peaceful-use (CC-BY-4.0, non-military)
+    source_url: https://sina.birzeit.edu/wojood/
+    hf_jsonl: whr778/wojood_fine
+    language: [ar]
+    description: "Wojood extended with entity subtypes (Liqreina et al., ArabicNLP 2023, https://aclanthology.org/2023.arabicnlp-1.25/). Official train/val/test. CLUSTER and Cluster are both stored as the files spell them. 15,661 sentences are also in Wojood; Fine train overlaps only Wojood train. Same peaceful-use restriction as Wojood."
+  wojood_gaza:
+    name: WojoodGaza
+    provenance: human
+    tasks: NER (Arabic nested, Gaza war texts)
+    license: peaceful-use (CC-BY-4.0, non-military)
+    source_url: https://sina.birzeit.edu/wojood/
+    hf_jsonl: whr778/wojood_gaza
+    language: [ar]
+    description: "Nested Arabic NER on Gaza-war texts. The release has val and test only. One val mention is tagged GOV. Same peaceful-use restriction as Wojood."
   amwal:
     name: AMWAL
     provenance: human

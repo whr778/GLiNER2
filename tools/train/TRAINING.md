@@ -204,6 +204,7 @@ FactRuEval's standard converter retains the official split and restores placed m
 | `ace2005` | `convert_ace2005.py` — LDC licence, source not redistributable |
 | `klue_ner` / `scierc` / `paraloq_json` / `stockmark_jpn` | `convert_klue.py` / `convert_scierc.py` / `convert_paraloq_json.py` / `convert_stockmark_ner.py` |
 | `thainer_v2_2` | `convert_thainer.py` — public parquet, official splits |
+| `wojood`, `wojood_fine`, `wojood_gaza` | `convert_wojood.py --corpus <name>` — Dropbox from the SinaLab form; nested NER |
 | `maven_ner` | `events_to_entities.py`, derived from `maven` |
 | `wikiann` | never stored — streamed at train time |
 

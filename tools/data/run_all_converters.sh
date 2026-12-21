@@ -218,6 +218,18 @@ run_optional wojood_hadath "$WOJOOD_HADATH_ROOT/train/train.json" \
     uv run python tools/data/convert_wojood_hadath.py \
         --input "$WOJOOD_HADATH_ROOT" --out data/wojood_hadath.jsonl
 
+# Wojood / WojoodFine / WojoodGaza — nested Arabic NER. The Dropbox folders
+# are linked from the public download forms. Konooz and WojoodRelations email
+# the link to an official address and are not converted. Peaceful-use
+# restriction on top of CC-BY-4.0. Private mirrors: whr778/wojood,
+# whr778/wojood_fine, whr778/wojood_gaza.
+run_step wojood            uv run python tools/data/convert_wojood.py \
+                             --corpus wojood --out data/wojood.jsonl
+run_step wojood_fine       uv run python tools/data/convert_wojood.py \
+                             --corpus wojood_fine --out data/wojood_fine.jsonl
+run_step wojood_gaza       uv run python tools/data/convert_wojood.py \
+                             --corpus wojood_gaza --out data/wojood_gaza.jsonl
+
 # BKEE — Vietnamese event extraction. Auto-downloads the processed JSONL.
 # CC-BY-NC-4.0. The converted splits restore from whr778/bkee.
 run_step bkee             uv run python tools/data/convert_bkee.py --out data/bkee.jsonl
