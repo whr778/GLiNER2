@@ -13,6 +13,7 @@ model:
     record_argument_coref_boost: 0.0
     report_task_losses: true
     loss_reduction: global
+    record_field_min_pair_logit: -10.0
 
 negative_sampling:
   k_sampling: loguniform
@@ -36,6 +37,9 @@ training:
   gold_injection_start: 0.75
   gold_injection_end: 0.25
   eval_strategy: epoch
+  # Select checkpoints on document-level eval, the level published numbers use,
+  # not on window chunks.
+  eval_full_documents: true
   metric_for_best: eval_event_argument_strict_micro_f1
   greater_is_better: true
   save_best: true

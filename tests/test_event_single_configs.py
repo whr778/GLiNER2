@@ -54,14 +54,20 @@ def test_each_event_corpus_has_an_eb23a_arm_and_a_multi_control():
         mu_head.pop("record_coref_link_weight")
         assert eb_head == mu_head
         assert eb_head["loss_reduction"] == "global"
+        assert eb_head["record_field_min_pair_logit"] == -10.0
+        assert eb["training"]["eval_full_documents"] is True
+        assert mu["training"]["eval_full_documents"] is True
         assert eb["negative_sampling"] == mu["negative_sampling"] == {"k_sampling": "loguniform"}
         assert eb["eval"] == mu["eval"]
         assert eb["eval"]["calibrate_min_field_pair_logit"] == [-10.0, -4.0, -2.0]
-        # One trigger per event, so TriggerLink has no positives. Mendeley is the exception.
+        # Mendeley is multi-trigger, so only that eb23a arm keeps TriggerLink.
+        # CASIE, WikiEvents, and CMNEE restore the eb23a coref weight on both arms.
         eb_w = eb["model"]["boundary_head"]["record_coref_link_weight"]
         mu_w = mu["model"]["boundary_head"]["record_coref_link_weight"]
         if slug == "mendeley":
             assert (eb_w, mu_w) == (0.3, 0.0)
+        elif slug in {"casie", "wikievents", "cmnee"}:
+            assert (eb_w, mu_w) == (0.3, 0.3)
         else:
             assert (eb_w, mu_w) == (0.0, 0.0)
 
