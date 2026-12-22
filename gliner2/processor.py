@@ -31,6 +31,19 @@ logger = logging.getLogger(__name__)
 
 _TOKENIZE_CACHE_SIZE = 50_000
 
+# String trigger gold with no uniquely placed argument falls back to the first
+# token match. Counted so a training run can see how often that happened.
+_EVENT_TRIGGER_FIRST_MATCH = 0
+
+
+def event_trigger_first_match_count() -> int:
+    return _EVENT_TRIGGER_FIRST_MATCH
+
+
+def _note_event_trigger_first_match() -> None:
+    global _EVENT_TRIGGER_FIRST_MATCH
+    _EVENT_TRIGGER_FIRST_MATCH += 1
+
 _CARDINALITY_LOGGED = False
 
 
@@ -1578,7 +1591,8 @@ class SchemaTransformer:
             spans: List[List[Any]] = []
             for occ in occurrences:
                 # `{text, start, end}` gold (offset-anchored, TODO #26) becomes a SurfaceSpan and resolves to
-                # that ONE occurrence; a plain string resolves to the occurrence nearest the event's trigger.
+                # that ONE occurrence; a plain string trigger or argument resolves to one occurrence
+                # (trigger: nearest uniquely placed argument, else first match; argument: nearest trigger).
                 trigger_list = [_parse_gold(t) for t in occ.get("triggers") or []]
                 row: List[Any] = [trigger_list]
                 role_to_spans: Dict[str, List[Any]] = {r: [] for r in field_names[1:]}
@@ -1802,22 +1816,38 @@ class SchemaTransformer:
                 transformed = []
 
                 for span in spans:
-                    # Event arguments given as strings resolve to the occurrence
-                    # nearest this mention's trigger (field 0), not every occurrence.
+                    # Event string gold names a surface, not an occurrence. Each
+                    # listed trigger keeps one span: nearest a uniquely placed
+                    # argument, else the first match. Arguments then resolve
+                    # nearest that trigger, as before.
                     anchor = None
+                    resolved_triggers = None
                     if task_type == "events" and span and isinstance(span[0], list):
+                        arg_starts = self._unique_event_argument_starts(span, ctx)
+                        resolved_triggers = []
                         trig_positions: List[Tuple[int, int]] = []
                         for sub in span[0]:
                             if isinstance(sub, list):
                                 for member in sub:
-                                    trig_positions.extend(self._resolve_gold(member, ctx))
+                                    got = self._resolve_event_trigger_gold(
+                                        member, ctx, arg_starts
+                                    )
+                                    resolved_triggers.extend(got)
+                                    trig_positions.extend(got)
                             else:
-                                trig_positions.extend(self._resolve_gold(sub, ctx))
+                                got = self._resolve_event_trigger_gold(
+                                    sub, ctx, arg_starts
+                                )
+                                resolved_triggers.extend(got)
+                                trig_positions.extend(got)
                         valid_trig = [p for p in trig_positions if p[0] >= 0]
                         if valid_trig:
                             anchor = valid_trig[0][0]
                     positions = []
                     for field_idx, element in enumerate(span):
+                        if field_idx == 0 and resolved_triggers is not None:
+                            positions.append(resolved_triggers)
+                            continue
                         if isinstance(element, list):
                             nested = []
                             for sub in element:
@@ -1906,6 +1936,41 @@ class SchemaTransformer:
                             spans[(start, end_inclusive + 1)] = tuple(types)
             out.append(spans)
         return tuple(out)
+
+    def _unique_event_argument_starts(
+        self, span: List[Any], ctx: _GoldContext
+    ) -> List[int]:
+        """Token starts of event arguments that match exactly one occurrence."""
+        starts: List[int] = []
+        for element in span[1:]:
+            items = element if isinstance(element, list) else [element]
+            for sub in items:
+                members = sub if isinstance(sub, list) else [sub]
+                for member in members:
+                    matches = [
+                        m for m in self._resolve_gold(member, ctx) if m[0] >= 0
+                    ]
+                    if len(matches) == 1:
+                        starts.append(matches[0][0])
+        return starts
+
+    def _resolve_event_trigger_gold(
+        self, value: Any, ctx: _GoldContext, arg_starts: List[int]
+    ) -> List[Tuple[int, int]]:
+        """One span per listed trigger. Offset gold already names the occurrence."""
+        matches = self._resolve_gold(value, ctx)
+        valid = [m for m in matches if m[0] >= 0]
+        if isinstance(value, SurfaceSpan) or len(valid) <= 1:
+            return matches
+        if arg_starts:
+            chosen = min(
+                valid,
+                key=lambda m: min(abs(m[0] - start) for start in arg_starts),
+            )
+        else:
+            chosen = valid[0]
+            _note_event_trigger_first_match()
+        return [chosen]
 
     def _resolve_gold(
         self, value: Any, ctx: _GoldContext, *, anchor: Optional[int] = None

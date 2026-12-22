@@ -8,7 +8,15 @@ model:
   pretrained: fastino/gliner2.5-multi-v1
   architecture: boundary
   boundary_head:
-    record_coref_link_weight: 0.0
+    # Restored to the eb23a base value: at 0.0 the coref link trains nothing and
+    # `event_cluster_*` metrics describe a decode this recipe never performs.
+    record_coref_link: true
+    record_coref_link_weight: 0.3
+    # Anchor gold always in the training pool; the anneal below applies to all
+    # other queries. Without this a gold event whose trigger leaves the pool
+    # trains no argument loss at all.
+    record_anchor_injection_prob: 1.0
+    record_field_min_pair_logit: -10.0
     record_argument_coref_copy: none
     record_argument_coref_boost: 0.0
     report_task_losses: true
@@ -36,6 +44,9 @@ training:
   gold_injection_start: 0.75
   gold_injection_end: 0.25
   eval_strategy: epoch
+  # Select checkpoints on document-level eval, the level published numbers use,
+  # not on window chunks.
+  eval_full_documents: true
   metric_for_best: eval_event_argument_strict_micro_f1
   greater_is_better: true
   save_best: true

@@ -106,7 +106,7 @@ def test_offset_evaluation_requests_spans(chunk_size):
     assert metrics["eval_event_argument_offset_micro_f1"] == 1.0
 
 
-def _place_values(gold):
+def _place_fields(gold, text=TEXT):
     import gliner2.processing.boundary_preprocessing as BP
     captured = []
     original = BP._build_sample_records
@@ -116,11 +116,18 @@ def _place_values(gold):
         coll = ExtractorCollator(model.processor, is_training=True, architecture="boundary", max_gold_per_query=64,
                                  on_capacity_exceeded="raise", error_policy="raise", event_records=True)
         random.seed(0)
-        out = coll([(TEXT, gold)])
+        out = coll([(text, gold)])
     finally:
         BP._build_sample_records = original
     toks = out.text_tokens[0]
-    return {f.query_id: [" ".join(toks[s:e]) for v in f.values for (s, e) in v] for f in captured[0][0].fields}
+    return {
+        f.query_id: [((s, e), " ".join(toks[s:e])) for v in f.values for (s, e) in v]
+        for f in captured[0][0].fields
+    }
+
+
+def _place_values(gold, text=TEXT):
+    return {qid: [surface for _, surface in spans] for qid, spans in _place_fields(gold, text).items()}
 
 
 def test_offset_argument_marks_one_occurrence_string_marks_nearest():
@@ -132,6 +139,45 @@ def test_offset_argument_marks_one_occurrence_string_marks_nearest():
                            "arguments": [{"role": "Place", "entity": span("Kabul", TEXT.index("Kabul"))}]}]}
     assert sorted(map(len, _place_values(strings).values())) == [1, 1]   # trigger x1, nearest "Kabul" x1
     assert sorted(map(len, _place_values(offsets).values())) == [1, 1]
+
+
+def test_repeated_string_trigger_marks_the_occurrence_nearest_a_unique_argument():
+    text = "Ann killed Bob . later Carol killed Dave ."
+    gold = {"events": [{"event_type": "Attack", "triggers": ["killed"],
+                        "arguments": [{"role": "person", "entity": "Carol"}]}]}
+    fields = _place_fields(gold, text)
+    assert fields[0] == [((6, 7), "killed")], "Carol is unique, so the later killed is the gold trigger"
+    assert fields[1] == [((5, 6), "carol")]
+
+
+def test_repeated_string_trigger_without_a_unique_argument_keeps_the_first_match():
+    from gliner2.processor import event_trigger_first_match_count
+
+    text = "killed once . killed twice ."
+    gold = {"events": [{"event_type": "Attack", "triggers": ["killed"], "arguments": []}]}
+    before = event_trigger_first_match_count()
+    fields = _place_fields(gold, text)
+    assert fields[0] == [((0, 1), "killed")]
+    assert event_trigger_first_match_count() == before + 1
+
+
+def test_two_listed_string_triggers_each_keep_one_span():
+    text = "competition today . contest now . competition later . contest again ."
+    gold = {"events": [{"event_type": "Compete",
+                        "triggers": ["competition", "contest"],
+                        "arguments": [{"role": "Place", "entity": "today"}]}]}
+    fields = _place_fields(gold, text)
+    assert [surface for _, surface in fields[0]] == ["competition", "contest"]
+    assert [pos for pos, _ in fields[0]] == [(0, 1), (3, 4)]
+
+
+def test_offset_trigger_still_names_the_later_occurrence():
+    text = "Ann killed Bob . later Carol killed Dave ."
+    start = text.rindex("killed")
+    gold = {"events": [{"event_type": "Attack", "triggers": [span("killed", start)],
+                        "arguments": [{"role": "person", "entity": "Carol"}]}]}
+    fields = _place_fields(gold, text)
+    assert fields[0] == [((6, 7), "killed")]
 
 
 def test_windows_keep_and_rebase_offset_gold_inside_and_drop_it_outside():

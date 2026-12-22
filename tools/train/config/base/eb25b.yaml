@@ -115,6 +115,9 @@ training:
   fp16: false
   max_grad_norm: 1.0
   eval_strategy: epoch
+  # Select checkpoints on document-level eval, the level published numbers use,
+  # not on window chunks. head_min stays the selection metric.
+  eval_full_documents: true
   metric_for_best: eval_overall_strict_head_min_f1
   greater_is_better: true
   save_best: true

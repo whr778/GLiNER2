@@ -1178,8 +1178,8 @@ _EVAL_TIME_BOUNDARY_KEYS = ("decode_mode", "joint_beam_width", "abstention_thres
                             "record_anchor_proposal_threshold",
                             # The ARGUMENT gate (TODO 22): sizes nothing. `record_field_max_tokens`
                             # caps non-anchor candidate token width in both `forward_group` and
-                            # `decode_group`; `record_field_min_pair_logit` filters in `decode_group`
-                            # and, when set in the training config, in `forward_group` too.
+                            # `decode_group`; `record_field_min_pair_logit` filters in both
+                            # `decode_group` and the training field pool.
                             "record_field_threshold", "record_field_threshold_wins",
                             "record_field_max_tokens", "record_field_min_pair_logit",
                             "record_merge_coreferent", "record_coref_link_threshold",
@@ -1267,12 +1267,13 @@ def _apply_boundary_head_overrides(model, overrides: Dict) -> None:
     decoder = getattr(model, "record_decoder", None)
     if decoder is not None:
         decoder.max_field_tokens = settings.record_field_max_tokens
-        # Train/decode symmetry for the argument veto: when the CONFIG sets
-        # `record_field_min_pair_logit`, the training field pool in forward_group
-        # applies the same floor decode_group does. Post-hoc swept values written
-        # back after training remain decode-only operating points.
-        if "record_field_min_pair_logit" in overrides:
-            decoder.field_min_pair_logit = settings.record_field_min_pair_logit
+        # Train/decode symmetry for the argument veto: the resolved setting
+        # (default -10.0) floors the training field pool the same way decode_group
+        # floors decode. Post-hoc swept values written back after training remain
+        # decode-only operating points.
+        floor = float(settings.record_field_min_pair_logit)
+        if floor > float("-inf"):
+            decoder.field_min_pair_logit = floor
     if decoder is not None and settings.record_link_mode == "junction":
         decoder.enable_link()
     # Same for the coreference link (COREFERENT_LINK_SPEC.md): added on a warm start, initialised from
@@ -1418,12 +1419,14 @@ def _build_model(model_cfg: Dict):
     model = AutoExtractor.from_encoder(
         encoder, architecture=architecture or "span", **model_cfg
     )
-    # Same train/decode symmetry as the pretrained path: only when the raw
-    # config actually wrote the key (the validated settings dict always has it).
-    _bh = model_cfg.get("boundary_head") or {}
+    # Same train/decode symmetry as the pretrained path: the resolved setting
+    # (default -10.0) floors the training field pool.
     _decoder = getattr(model, "record_decoder", None)
-    if _decoder is not None and "record_field_min_pair_logit" in _bh:
-        _decoder.field_min_pair_logit = float(_bh["record_field_min_pair_logit"])
+    _settings = getattr(model, "boundary_settings", None)
+    if _decoder is not None and _settings is not None:
+        floor = float(_settings.record_field_min_pair_logit)
+        if floor > float("-inf"):
+            _decoder.field_min_pair_logit = floor
     return model
 
 

@@ -513,8 +513,8 @@ class RecordHead(nn.Module):
         self.max_field_tokens = max_field_tokens
         # Minimum span-pair logit for TRAINING field candidates in `forward_group`,
         # mirroring the decode veto (`record_field_min_pair_logit` in decode_group).
-        # -inf (default) = no training-side filter, the historical pool; train.py sets
-        # it from the config so a train-time value and the decode value cannot drift.
+        # -inf (default) = no training-side filter, the historical pool; train.py
+        # copies the resolved setting (default -10.0) so train and decode cannot drift.
         self.field_min_pair_logit = float("-inf")
         self.link_geom_dim, self.link_geom_activation = link_geom_dim, link_geom_activation
         self.coref_distance, self.coref_distance_dim = coref_distance, coref_distance_dim

@@ -1237,6 +1237,10 @@ class InputExample:
                         continue
                     key = (arg.role, _gold_key(arg.entity))
                     if key in seen:
+                        warnings.append(
+                            f"Event '{event.event_type}' has duplicate argument "
+                            f"({arg.role}, {arg.entity}) - dropping argument"
+                        )
                         continue
                     seen.add(key)
                     kept_args.append(arg)

@@ -183,6 +183,27 @@ def test_skip_sample_drops_records_with_mentions():
 
 # ------------------------------------------- F7a nearest string occurrence
 
+def test_string_trigger_resolves_to_one_occurrence_nearest_unique_argument():
+    from gliner2.processor import SchemaTransformer, _GoldContext
+    from tests.fixtures.tiny_tokenizer import build_tiny_tokenizer
+
+    proc = SchemaTransformer(tokenizer=build_tiny_tokenizer())
+    text = "Ann killed Bob . later Carol killed Dave ."
+    tokens = proc._tokenize_text(text)
+    ctx = _GoldContext(
+        text=text, text_tokens=tokens, start_idx_map=[], end_idx_map=[],
+        len_prefix=0, char_limit=None,
+    )
+    all_matches = proc._resolve_gold("killed", ctx)
+    assert all_matches == [(1, 1), (6, 6)], "fixture needs two occurrences of the trigger"
+    carol = proc._resolve_gold("Carol", ctx)
+    assert carol == [(5, 5)]
+    chosen = proc._resolve_event_trigger_gold("killed", ctx, [carol[0][0]])
+    assert chosen == [(6, 6)]
+    first = proc._resolve_event_trigger_gold("killed", ctx, [])
+    assert first == [(1, 1)]
+
+
 def test_string_argument_resolves_to_nearest_trigger_occurrence():
     from gliner2.processor import SchemaTransformer, _GoldContext
     from tests.fixtures.tiny_tokenizer import build_tiny_tokenizer
@@ -241,6 +262,24 @@ def test_forward_group_applies_field_min_pair_logit_only_when_set():
     assert group.field_spans[0].shape[0] == 2, "the anchor field is never floored"
 
 
+def test_warm_start_applies_resolved_pair_logit_floor_when_yaml_omits_key():
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "train"))
+    import train as T
+    from tests.models.boundary.test_record_head_pipeline import _build_tiny_records_model
+
+    model = _build_tiny_records_model()
+    assert model.record_decoder.field_min_pair_logit == float("-inf")
+    T._apply_boundary_head_overrides(model, {"record_coref_link_weight": 0.0})
+    assert model.boundary_settings.record_field_min_pair_logit == -10.0
+    assert model.record_decoder.field_min_pair_logit == -10.0, (
+        "a warm start must floor the training pool at the resolved -10.0 "
+        "even when the yaml omits record_field_min_pair_logit"
+    )
+
+
 # ------------------------------------------------------------- F8 counters
 
 def test_dropped_aux_loss_counter_counts_each_kind():
@@ -286,6 +325,47 @@ def test_empty_inline_labels_category_keeps_file_category(tmp_path):
         "an empty inline `events: {}` must not override the labels_file category"
     )
     assert merged["entities"] == {"map": {"LOC": "Location"}}
+
+
+def test_base_configs_select_on_document_eval_and_keep_head_min():
+    from pathlib import Path
+    import sys
+    import yaml
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "train"))
+    import train as T
+
+    root = Path(__file__).resolve().parents[2] / "tools" / "train" / "config" / "base"
+    for name in ("eb25b.yaml", "eb25b-balanced.yaml"):
+        cfg = yaml.safe_load((root / name).read_text(encoding="utf-8"))
+        built = T._build_training_config(cfg)
+        assert built.eval_full_documents is True, name
+        assert built.metric_for_best == "eval_overall_strict_head_min_f1", name
+
+
+def test_cmnee_pair_carries_the_casie_review_keys_and_stays_one_variable():
+    from pathlib import Path
+    import yaml
+
+    root = Path(__file__).resolve().parents[2] / "tools" / "train" / "config" / "events"
+    left = yaml.safe_load((root / "cmnee-eb23a.yaml").read_text(encoding="utf-8"))
+    right = yaml.safe_load((root / "cmnee-multi.yaml").read_text(encoding="utf-8"))
+    for cfg in (left, right):
+        bh = cfg["model"]["boundary_head"]
+        assert bh["record_coref_link"] is True
+        assert bh["record_coref_link_weight"] == 0.3
+        assert bh["record_anchor_injection_prob"] == 1.0
+        assert bh["record_field_min_pair_logit"] == -10.0
+        assert "record_negative_instances" not in bh
+        assert cfg["training"]["eval_full_documents"] is True
+    assert left["model"]["boundary_head"] == right["model"]["boundary_head"]
+    assert left["model"]["pretrained"] != right["model"]["pretrained"]
+    assert left["data"] == right["data"]
+    train_diffs = {
+        k for k in set(left["training"]) | set(right["training"])
+        if left["training"].get(k) != right["training"].get(k)
+    }
+    assert train_diffs == {"experiment_name", "output_dir"}
 
 
 def test_schema_dropout_default_true_resolves_nonzero_event_prob():

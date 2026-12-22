@@ -1901,11 +1901,10 @@ class BoundaryExtractorModel(BaseExtractorModel):
                 max_field_tokens=settings.record_field_max_tokens,
                 cluster_context=settings.record_cluster_context,
             )
-            # NOTE: `field_min_pair_logit` is NOT set here. `config.boundary_head`
-            # is the VALIDATED dict (defaults filled), so "key present" cannot
-            # distinguish an explicit train-time value from the -10.0 default;
-            # train.py's overrides path holds the raw config dict and sets it
-            # only when the key was actually written there.
+            # NOTE: `field_min_pair_logit` is NOT set here. Decode reads
+            # `boundary_settings.record_field_min_pair_logit`; train.py copies
+            # that resolved value onto the decoder so the training field pool
+            # uses the same floor.
         # The entity-mention coreference link (entity_coref_link). Built only when on.
         self.mention_link = None
         if settings.entity_coref_link:

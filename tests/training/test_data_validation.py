@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from gliner2.training.data import InputExample, Structure
+from gliner2.training.data import Event, EventArgument, InputExample, Structure
 
 
 TEXT = "Pushkin street runs past the Pushkin monument."
@@ -36,3 +36,22 @@ def test_validate_rejects_a_span_whose_offsets_miss_its_text():
     assert any("dropping entity type" in warning for warning in warnings)
     assert not is_valid
     assert example.entities == {}
+
+
+def test_sanitize_warns_when_dropping_a_duplicate_argument():
+    example = InputExample(
+        text="Ann met Bob. Ann left.",
+        events=[Event(event_type="Meet", triggers=["met"], arguments=[
+            EventArgument(role="person", entity="Ann"),
+            EventArgument(role="person", entity="Ann"),
+            EventArgument(role="person", entity="Bob"),
+        ])],
+    )
+    assert any("duplicate argument" in error for error in example.validate())
+    warnings, is_valid = example.sanitize()
+    assert is_valid
+    assert any("duplicate argument (person, Ann)" in warning for warning in warnings)
+    assert [(a.role, a.entity) for a in example.events[0].arguments] == [
+        ("person", "Ann"), ("person", "Bob"),
+    ]
+    assert len(example.events) == 1
