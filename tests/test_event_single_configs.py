@@ -50,24 +50,34 @@ def test_each_event_corpus_has_an_eb23a_arm_and_a_multi_control():
         assert eb_train == mu_train
         eb_head = dict(eb["model"]["boundary_head"])
         mu_head = dict(mu["model"]["boundary_head"])
-        eb_head.pop("record_coref_link_weight")
-        mu_head.pop("record_coref_link_weight")
+        # multi-v1 is shared-pool and has no TriggerLink. Those keys stay on the
+        # eb23a arm only; the rest of the head still has to match.
+        for key in (
+            "record_coref_link",
+            "record_coref_link_weight",
+            "record_negative_instances",
+            "record_negative_weight",
+            "record_anchor_injection_prob",
+        ):
+            eb_head.pop(key, None)
+            mu_head.pop(key, None)
         assert eb_head == mu_head
         assert eb_head["loss_reduction"] == "global"
         assert eb_head["record_field_min_pair_logit"] == -10.0
+        assert mu_head["record_field_min_pair_logit"] == -10.0
         assert eb["training"]["eval_full_documents"] is True
         assert mu["training"]["eval_full_documents"] is True
         assert eb["negative_sampling"] == mu["negative_sampling"] == {"k_sampling": "loguniform"}
         assert eb["eval"] == mu["eval"]
         assert eb["eval"]["calibrate_min_field_pair_logit"] == [-10.0, -4.0, -2.0]
-        # Mendeley is multi-trigger, so only that eb23a arm keeps TriggerLink.
-        # CASIE, WikiEvents, and CMNEE restore the eb23a coref weight on both arms.
+        assert "record_coref_link" not in mu["model"]["boundary_head"]
+        assert "record_negative_instances" not in mu["model"]["boundary_head"]
+        # multi-v1 cannot take TriggerLink. CASIE, WikiEvents, CMNEE, and
+        # Mendeley keep 0.3 on the eb23a arm only.
         eb_w = eb["model"]["boundary_head"]["record_coref_link_weight"]
         mu_w = mu["model"]["boundary_head"]["record_coref_link_weight"]
-        if slug == "mendeley":
+        if slug in {"casie", "wikievents", "cmnee", "mendeley"}:
             assert (eb_w, mu_w) == (0.3, 0.0)
-        elif slug in {"casie", "wikievents", "cmnee"}:
-            assert (eb_w, mu_w) == (0.3, 0.3)
         else:
             assert (eb_w, mu_w) == (0.0, 0.0)
 

@@ -8,17 +8,14 @@ model:
   pretrained: fastino/gliner2.5-multi-v1
   architecture: boundary
   boundary_head:
-    # Same head as wikievents-eb23a.yaml. The pretrained checkpoint is the pair axis.
-    record_coref_link: true
-    record_coref_link_weight: 0.3
-    record_negative_instances: 8
-    record_negative_weight: 0.25
-    record_anchor_injection_prob: 1.0
-    record_field_min_pair_logit: -10.0
+    # multi-v1 ships candidate_pool: shared. TriggerLink and record negatives
+    # are per_query only, so this arm keeps the checkpoint pool and weight 0.0.
+    record_coref_link_weight: 0.0
     record_argument_coref_copy: none
     record_argument_coref_boost: 0.0
     report_task_losses: true
     loss_reduction: global  # checkpoint ships sum; the task-loss report rejects it
+    record_field_min_pair_logit: -10.0
 
 negative_sampling:
   k_sampling: loguniform

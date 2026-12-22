@@ -350,15 +350,20 @@ def test_cmnee_pair_carries_the_casie_review_keys_and_stays_one_variable():
     root = Path(__file__).resolve().parents[2] / "tools" / "train" / "config" / "events"
     left = yaml.safe_load((root / "cmnee-eb23a.yaml").read_text(encoding="utf-8"))
     right = yaml.safe_load((root / "cmnee-multi.yaml").read_text(encoding="utf-8"))
-    for cfg in (left, right):
-        bh = cfg["model"]["boundary_head"]
-        assert bh["record_coref_link"] is True
-        assert bh["record_coref_link_weight"] == 0.3
-        assert bh["record_anchor_injection_prob"] == 1.0
-        assert bh["record_field_min_pair_logit"] == -10.0
-        assert "record_negative_instances" not in bh
-        assert cfg["training"]["eval_full_documents"] is True
-    assert left["model"]["boundary_head"] == right["model"]["boundary_head"]
+    left_bh = left["model"]["boundary_head"]
+    right_bh = right["model"]["boundary_head"]
+    assert left_bh["record_coref_link"] is True
+    assert left_bh["record_coref_link_weight"] == 0.3
+    assert left_bh["record_anchor_injection_prob"] == 1.0
+    assert left_bh["record_field_min_pair_logit"] == -10.0
+    assert "record_negative_instances" not in left_bh
+    # multi-v1 is shared-pool, so the control cannot take TriggerLink.
+    assert "record_coref_link" not in right_bh
+    assert right_bh["record_coref_link_weight"] == 0.0
+    assert right_bh["record_field_min_pair_logit"] == -10.0
+    assert "record_negative_instances" not in right_bh
+    assert left["training"]["eval_full_documents"] is True
+    assert right["training"]["eval_full_documents"] is True
     assert left["model"]["pretrained"] != right["model"]["pretrained"]
     assert left["data"] == right["data"]
     train_diffs = {
