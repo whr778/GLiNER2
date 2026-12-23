@@ -7,7 +7,9 @@ redistributed, not mirrored to the Hub, and not downloaded by
 This note covers the LDC sets named while importing the Arabic NER corpora
 from Alrufaye, Rashed, and Sulaiman
 ([doi:10.55810/2313-0083.1158](https://doi.org/10.55810/2313-0083.1158)),
-plus the 2024 Ukrainian and Russian AIDA releases.
+the 2024 Ukrainian and Russian AIDA releases, and the LDC sets named by
+AMPERE (Hsu et al., ACL 2023,
+[arXiv:2305.16734](https://arxiv.org/abs/2305.16734)).
 
 Tasks below are the annotation layers in the release, named the way this
 repo names them: NER, relations, events, coreference, entity linking.
@@ -20,6 +22,55 @@ repo names them: NER, relations, events, coreference, entity linking.
 
 ACE 2005 is the LDC corpus cited by the Iraqi NER paper. AMWAL, Wojood,
 WojoodFine, and Wojood Hadath from that paper's comparison set are not LDC.
+AMPERE also evaluates on ACE05-E, the English event split of this same
+catalog item. That split is not a separate LDC release.
+
+## AMPERE: ERE and AMR 3.0
+
+AMPERE is trigger-conditioned English event argument extraction. It trains
+and scores on ACE05-E and ERE-EN, and it parses each sentence with SPRING,
+a parser trained on AMR 3.0. AMRBART, one of the two AMR encoders, is also
+pretrained on AMR 3.0. None of these ERE or AMR packages is in this repo.
+
+The paper footnote for ERE-EN points at
+[LDC2020T19](https://catalog.ldc.upenn.edu/LDC2020T19). That catalog item
+is DEFT Chinese Light and Rich ERE Annotation: 157 Mandarin discussion-forum
+documents, not the English split. AMPERE's code
+([PlusLabNLP/AMPERE](https://github.com/PlusLabNLP/AMPERE)) reads three
+DEFT Rich ERE packages and keeps the English side:
+
+| package named by AMPERE code | name | languages | tasks | local status |
+| --- | --- | --- | --- | --- |
+| LDC2015E29 | DEFT Rich ERE English Training Annotation V2 | English | NER (entities and fillers); relations; events (Rich ERE triggers, arguments, hoppers); entity coreference | not downloaded; DEFT evaluation release, later folded into LDC2023T04 |
+| LDC2015E68 | DEFT Rich ERE English Training Annotation R2 V2 | English | same Rich ERE layers | not downloaded; later folded into LDC2023T04 |
+| LDC2015E78 | DEFT Rich ERE Chinese and English Parallel Annotation V2 | Mandarin Chinese, English | same Rich ERE layers, annotated independently on the Chinese source and the English translation | not downloaded; later folded into LDC2026T04. AMPERE uses the English files |
+
+`process_ere.py` also names LDC2015E107, DEFT Rich ERE Spanish Annotation
+V2. The English batch list does not load it. After OneIE / DEGREE
+preprocessing, AMPERE reports ERE-EN as 396 / 31 / 31 documents and 38
+event types with 21 argument roles.
+
+Current catalog items that republish those packages, plus the AMR release
+the parser was trained on:
+
+| catalog | name | languages | tasks | local status |
+| --- | --- | --- | --- | --- |
+| [LDC2023T04](https://catalog.ldc.upenn.edu/LDC2023T04) | DEFT English Light and Rich ERE Annotation | English | NER; relations; events; entity coreference; event coreference (Light) or event hoppers (Rich) | not downloaded. 902 Light ERE documents and 288 Rich ERE documents. README: previously distributed as LDC2014E31, LDC2015E29, and LDC2015E68 |
+| [LDC2026T04](https://catalog.ldc.upenn.edu/LDC2026T04) | DEFT Chinese and English Light and Rich ERE Parallel Annotation | Mandarin Chinese, English | NER; relations; events; entity coreference; event coreference or hoppers | not downloaded. 179 Light pairs, 171 also Rich. README: previously distributed as LDC2014E114 and LDC2015E78 |
+| [LDC2020T19](https://catalog.ldc.upenn.edu/LDC2020T19) | DEFT Chinese Light and Rich ERE Annotation | Mandarin Chinese | NER; relations; events; entity coreference; event coreference or hoppers | not downloaded. Cited by AMPERE for ERE-EN; the release is Chinese |
+| [LDC2020T02](https://catalog.ldc.upenn.edu/LDC2020T02) | Abstract Meaning Representation (AMR) Annotation Release 3.0 | English | AMR graphs: PropBank frames, named entities, within-sentence coreference | not downloaded. 59,255 sentences. AMPERE uses a released SPRING parser trained on this sembank; it does not train on the AMR gold |
+
+Related later ERE catalog items, not used by AMPERE and not downloaded:
+
+| catalog | name | languages | tasks | note |
+| --- | --- | --- | --- | --- |
+| LDC2014E31 | DEFT ERE English Discussion Forum Annotation | English | Light ERE | named by the LDC2023T04 README as a predecessor; AMPERE reads Rich ERE XML. No current public catalog page |
+| [LDC2025T04](https://catalog.ldc.upenn.edu/LDC2025T04) | DEFT Spanish Light and Rich ERE Annotation | Spanish | NER; relations; events; coreference | 158 documents. Current Spanish ERE catalog item. AMPERE's preprocessor names LDC2015E107 and does not load it |
+| [LDC2026T12](https://catalog.ldc.upenn.edu/LDC2026T12) | DEFT Multilingual Rich ERE Annotation | Mandarin Chinese, English, Spanish | NER; relations; events; hoppers | 153 discussion-forum threads from LDC2019T02 |
+
+A licensed copy of LDC2023T04 plus the English side of LDC2026T04 would
+cover the English Rich ERE documents AMPERE used. The annotation is XML
+(`.rich_ere.xml`), not ACE APF and not CoNLL.
 
 ## 2024 Ukrainian and Russian
 
@@ -60,12 +111,15 @@ recognition and transcription. It is not an extraction corpus.
 
 ## What was not done
 
-- No LDC archive was downloaded in this import.
+- No LDC archive was downloaded in this import, or in the AMPERE review.
 - No LDC JSONL was written under `data/`.
 - No LDC mirror was created on the Hub.
-- The LDC catalog was in maintenance on 2026-12-21; the table above uses the
-  catalog text cached in `/Volumes/Development/tmp/aida_docs/` and the public
-  catalog pages retrieved earlier.
+- The LDC catalog was in maintenance on 2026-12-21 and again on 2026-12-23.
+  The AIDA tables use the catalog text cached in
+  `/Volumes/Development/tmp/aida_docs/` and the public catalog pages
+  retrieved earlier. The AMPERE tables use the public catalog pages and
+  LDC README text retrieved before this maintenance window, the AMPERE
+  paper footnotes, and `preprocessing/process_ere.py`.
 
 A licensed copy of LDC2024T02 plus LDC2023T11 would be needed before a
 converter could be written. The annotation is tab-separated mentions and
