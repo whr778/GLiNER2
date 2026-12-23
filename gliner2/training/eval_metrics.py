@@ -93,7 +93,8 @@ _DEFAULT_STOPWORDS: frozenset = frozenset({
 _NON_STRUCTURE_KEYS: frozenset = frozenset({
     "entities", "relations", "events", "classifications",
     "event_extraction", "relation_extraction", "coref_clusters", "derived_entities",
-    "entity_descriptions", "text", "json_structures", "record_metadata",
+    "entity_descriptions", "event_descriptions", "event_role_descriptions",
+    "text", "json_structures", "record_metadata",
 })
 
 
@@ -941,6 +942,13 @@ def _schema_from_gold(output: Dict) -> Dict:
         # fell back to eval_loss for checkpoint selection.
         if events_schema:
             schema["events"] = events_schema
+            if output.get("event_descriptions"):
+                schema["event_descriptions"] = dict(output["event_descriptions"])
+            if output.get("event_role_descriptions"):
+                schema["event_role_descriptions"] = {
+                    k: dict(v) for k, v in output["event_role_descriptions"].items()
+                    if isinstance(v, dict)
+                }
 
     # Structures. Without this a structures-ONLY corpus builds an empty schema, every
     # record is skipped, compute_metrics returns {}, and the trainer silently falls back

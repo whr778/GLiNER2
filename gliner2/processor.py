@@ -400,6 +400,7 @@ class SamplingConfig:
     # Events
     remove_events_prob: float = 0.2
     shuffle_event_roles: bool = True
+    remove_event_descriptions_prob: float = 0.0
     # Classifications
     remove_classification_prob: float = 0.0
     shuffle_classification_labels: bool = True
@@ -1499,6 +1500,27 @@ class SchemaTransformer:
             ))
             types.append("relations")
 
+    @staticmethod
+    def _event_label_descriptions(
+        etype: str,
+        event_descriptions: Mapping[str, Any],
+        event_role_descriptions: Mapping[str, Any],
+    ) -> Optional[Dict[str, str]]:
+        """Build ``label_descriptions`` for an event group so ``[DESCRIPTION]`` carries both
+        the event's own description (under ``"trigger"``) and per-role descriptions while
+        preserving ``schema_tokens[2].split(" [DESCRIPTION] ")[0] == etype`` everywhere.
+        """
+        merged: Dict[str, str] = {}
+        ev_desc = event_descriptions.get(etype)
+        if isinstance(ev_desc, str) and ev_desc.strip():
+            merged["trigger"] = ev_desc.strip()
+        role_map = event_role_descriptions.get(etype)
+        if isinstance(role_map, Mapping):
+            for role, desc in role_map.items():
+                if isinstance(role, str) and isinstance(desc, str) and desc.strip():
+                    merged[role] = desc.strip()
+        return merged or None
+
     def _process_events(self, schema, schemas, labels, types, sampling):
         """Process event-extraction schemas.
 
@@ -1524,6 +1546,9 @@ class SchemaTransformer:
             self._process_absent_events(schema, schemas, labels, types, sampling, set())
             return
 
+        event_descriptions = schema.get("event_descriptions") or {}
+        event_role_descriptions = schema.get("event_role_descriptions") or {}
+
         # ---- inference path: dict[type, roles] ----
         if isinstance(events_data, dict):
             for etype, roles in events_data.items():
@@ -1540,8 +1565,19 @@ class SchemaTransformer:
                     role_list = list(role_list)
                     random.shuffle(role_list)
                 field_names = ["trigger"] + role_list
+                descs = self._event_label_descriptions(
+                    etype, event_descriptions, event_role_descriptions
+                )
                 labels.append([0, []])
-                schemas.append(self._transform_schema(etype, field_names, self.V_TOKEN))
+                schemas.append(
+                    self._transform_schema(
+                        etype,
+                        field_names,
+                        self.V_TOKEN,
+                        label_descriptions=descs,
+                        example_mode="descriptions" if descs else "none",
+                    )
+                )
                 types.append("events")
             return
 
@@ -1558,6 +1594,32 @@ class SchemaTransformer:
             if not isinstance(etype, str) or not isinstance(triggers, list) or not triggers:
                 continue
             groups.setdefault(etype, []).append(mention)
+
+        # Sample-level symmetric description dropout across BOTH gold and absent_events so
+        # the presence of `[DESCRIPTION]` can never leak positive event presence.
+        drop_prob = (
+            float(getattr(sampling, "remove_event_descriptions_prob", 0.0) or 0.0)
+            if (self.is_training and sampling)
+            else 0.0
+        )
+        use_event_descs = (random.random() >= drop_prob) if drop_prob > 0.0 else True
+        if use_event_descs and self.is_training and (event_descriptions or event_role_descriptions):
+            absent_map = schema.get("absent_events")
+            absent_types = [
+                et for et in (absent_map or {})
+                if isinstance(et, str) and et.strip() and et not in groups
+            ] if isinstance(absent_map, dict) else []
+            if absent_types:
+                gold_has_desc = any(
+                    bool(event_descriptions.get(et) or event_role_descriptions.get(et))
+                    for et in groups
+                )
+                absent_has_desc = any(
+                    bool(event_descriptions.get(et) or event_role_descriptions.get(et))
+                    for et in absent_types
+                )
+                if gold_has_desc and not absent_has_desc:
+                    use_event_descs = False
 
         for etype, occurrences in groups.items():
             if sampling and random.random() < getattr(sampling, "remove_events_prob", 0.0):
@@ -1633,13 +1695,38 @@ class SchemaTransformer:
             if not uniq:
                 continue
 
+            descs = (
+                self._event_label_descriptions(etype, event_descriptions, event_role_descriptions)
+                if use_event_descs
+                else None
+            )
             labels.append([len(uniq), uniq])
-            schemas.append(self._transform_schema(etype, field_names, self.V_TOKEN))
+            schemas.append(
+                self._transform_schema(
+                    etype,
+                    field_names,
+                    self.V_TOKEN,
+                    label_descriptions=descs,
+                    example_mode="descriptions" if descs else "none",
+                )
+            )
             types.append("events")
 
-        self._process_absent_events(schema, schemas, labels, types, sampling, set(groups))
+        self._process_absent_events(
+            schema, schemas, labels, types, sampling, set(groups), use_event_descs=use_event_descs
+        )
 
-    def _process_absent_events(self, schema, schemas, labels, types, sampling, gold_types) -> None:
+    def _process_absent_events(
+        self,
+        schema,
+        schemas,
+        labels,
+        types,
+        sampling,
+        gold_types,
+        *,
+        use_event_descs: Optional[bool] = None,
+    ) -> None:
         """ABSENT event types: menu entries with no gold.
 
         A training record's `events` list is both its menu and its answer key, so a type the
@@ -1651,6 +1738,15 @@ class SchemaTransformer:
         """
         absent = schema.get("absent_events")
         if isinstance(absent, dict):
+            event_descriptions = schema.get("event_descriptions") or {}
+            event_role_descriptions = schema.get("event_role_descriptions") or {}
+            if use_event_descs is None:
+                drop_prob = (
+                    float(getattr(sampling, "remove_event_descriptions_prob", 0.0) or 0.0)
+                    if (self.is_training and sampling)
+                    else 0.0
+                )
+                use_event_descs = (random.random() >= drop_prob) if drop_prob > 0.0 else True
             for etype, roles in absent.items():
                 if not isinstance(etype, str) or not etype.strip() or etype in gold_types:
                     continue
@@ -1658,9 +1754,21 @@ class SchemaTransformer:
                 if sampling and getattr(sampling, "shuffle_event_roles", False) and len(role_list) > 1:
                     role_list = list(role_list)
                     random.shuffle(role_list)
+                descs = (
+                    self._event_label_descriptions(etype, event_descriptions, event_role_descriptions)
+                    if use_event_descs
+                    else None
+                )
                 labels.append([0, []])
-                schemas.append(self._transform_schema(
-                    etype, ["trigger"] + role_list, self.V_TOKEN))
+                schemas.append(
+                    self._transform_schema(
+                        etype,
+                        ["trigger"] + role_list,
+                        self.V_TOKEN,
+                        label_descriptions=descs,
+                        example_mode="descriptions" if descs else "none",
+                    )
+                )
                 types.append("events")
 
     def _process_classifications(self, schema, schemas, labels, types, sampling):

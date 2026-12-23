@@ -658,7 +658,17 @@ class Schema:
     def _store_field_order(self, parent, order):
         self._field_orders[parent] = order
 
-    def _store_record_metadata(self, parent, *, mode, anchor, occurrence_policy, fields):
+    def _store_record_metadata(
+        self,
+        parent,
+        *,
+        mode,
+        anchor,
+        occurrence_policy,
+        fields,
+        within_instance_role_exclusive: Optional[bool] = None,
+        shared_role_pairs: Optional[List[List[str]]] = None,
+    ):
         from gliner2.processing.records import VALID_MODES, VALID_OCCURRENCE_POLICIES
 
         if mode not in VALID_MODES:
@@ -689,6 +699,10 @@ class Schema:
             entry["occurrence_policy"] = occurrence_policy
         if fields:
             entry["fields"] = fields
+        if within_instance_role_exclusive is not None:
+            entry["within_instance_role_exclusive"] = bool(within_instance_role_exclusive)
+        if shared_role_pairs:
+            entry["shared_role_pairs"] = shared_role_pairs
         self._record_metadata[parent] = entry
 
     def structure(
@@ -1018,6 +1032,49 @@ class Schema:
                 raise ValueError(
                     f"Event '{name}' exclusive_roles {sorted(unknown)} not in its roles"
                 )
+            within_inst_excl = config.get("within_instance_role_exclusive")
+            if within_inst_excl is not None and not isinstance(within_inst_excl, bool):
+                raise ValueError(
+                    f"Event '{name}' within_instance_role_exclusive must be a bool"
+                )
+            raw_shared_pairs = config.get("shared_role_pairs") or []
+            if not isinstance(raw_shared_pairs, (list, tuple)):
+                raise ValueError(
+                    f"Event '{name}' shared_role_pairs must be a list of [role_a, role_b] pairs"
+                )
+            norm_shared_pairs = set()
+            role_set = set(roles)
+            for pair in raw_shared_pairs:
+                if (
+                    not isinstance(pair, (list, tuple))
+                    or len(pair) != 2
+                    or not all(isinstance(r, str) and r in role_set for r in pair)
+                    or pair[0] == pair[1]
+                ):
+                    raise ValueError(
+                        f"Event '{name}' shared_role_pairs entry {pair!r} must name two distinct declared roles"
+                    )
+                norm_shared_pairs.add(tuple(sorted((pair[0], pair[1]))))
+            role_max_fillers = config.get("role_max_fillers") or {}
+            if not isinstance(role_max_fillers, dict):
+                raise ValueError(f"Event '{name}' role_max_fillers must be a dict")
+            for r, cap in role_max_fillers.items():
+                if r not in role_set:
+                    raise ValueError(f"Event '{name}' role_max_fillers role {r!r} not in its roles")
+                if isinstance(cap, bool) or not isinstance(cap, int) or cap < 1:
+                    raise ValueError(f"Event '{name}' role_max_fillers[{r!r}] must be int >= 1, got {cap!r}")
+            role_cardinalities = config.get("role_cardinalities") or {}
+            if not isinstance(role_cardinalities, dict):
+                raise ValueError(f"Event '{name}' role_cardinalities must be a dict")
+            from gliner2.processing.records import FieldCardinality
+            valid_cards = {c.value for c in FieldCardinality}
+            for r, card in role_cardinalities.items():
+                if r not in role_set:
+                    raise ValueError(f"Event '{name}' role_cardinalities role {r!r} not in its roles")
+                if card not in valid_cards:
+                    raise ValueError(
+                        f"Event '{name}' role_cardinalities[{r!r}] invalid: {card!r}"
+                    )
             normalised[name] = {
                 "roles": list(roles),
                 "description": config.get("description"),
@@ -1025,6 +1082,10 @@ class Schema:
                 "trigger_threshold": config.get("trigger_threshold", trigger_threshold),
                 "argument_threshold": config.get("argument_threshold", argument_threshold),
                 "exclusive_roles": list(exclusive_roles),
+                "within_instance_role_exclusive": within_inst_excl,
+                "shared_role_pairs": [list(p) for p in sorted(norm_shared_pairs)],
+                "role_max_fillers": {r: int(cap) for r, cap in role_max_fillers.items()},
+                "role_cardinalities": dict(role_cardinalities),
             }
 
         for name, cfg in normalised.items():
@@ -1046,15 +1107,34 @@ class Schema:
                 if isinstance(desc, str) and desc.strip():
                     self._event_role_descriptions[(name, role)] = desc
 
-            if cfg["exclusive_roles"]:
+            has_record_cfg = bool(
+                cfg["exclusive_roles"]
+                or cfg["role_max_fillers"]
+                or cfg["role_cardinalities"]
+                or cfg["within_instance_role_exclusive"] is not None
+                or cfg["shared_role_pairs"]
+            )
+            if has_record_cfg:
                 # `_store_record_metadata` validates the anchor against a per-name
                 # field-order registry that only `.structure()`/`.field()` populate.
                 # Register it here so an event name passes the same check a
                 # structure would, instead of duplicating that validation.
+                fields_meta: Dict[str, Dict[str, Any]] = {}
+                for role in cfg["exclusive_roles"]:
+                    fields_meta.setdefault(role, {})["exclusive"] = True
+                for role, cap in cfg["role_max_fillers"].items():
+                    fields_meta.setdefault(role, {})["max_fillers"] = cap
+                for role, card in cfg["role_cardinalities"].items():
+                    fields_meta.setdefault(role, {})["cardinality"] = card
                 self._store_field_order(name, ["trigger"] + cfg["roles"])
                 self._store_record_metadata(
-                    name, mode="natural", anchor="trigger", occurrence_policy=None,
-                    fields={role: {"exclusive": True} for role in cfg["exclusive_roles"]},
+                    name,
+                    mode="natural",
+                    anchor="trigger",
+                    occurrence_policy=None,
+                    fields=fields_meta,
+                    within_instance_role_exclusive=cfg["within_instance_role_exclusive"],
+                    shared_role_pairs=cfg["shared_role_pairs"] or None,
                 )
 
         return self
@@ -1080,6 +1160,19 @@ class Schema:
                 dtypes.setdefault(task, {})[field] = dtype
         if dtypes:
             self.schema["field_dtypes"] = dtypes
+        ev_descs = {
+            name: meta["description"]
+            for name, meta in (self._event_metadata or {}).items()
+            if isinstance((meta or {}).get("description"), str) and meta["description"].strip()
+        }
+        if ev_descs:
+            self.schema["event_descriptions"] = ev_descs
+        ev_role_descs: Dict[str, Dict[str, str]] = {}
+        for (etype, role), desc in (self._event_role_descriptions or {}).items():
+            if isinstance(desc, str) and desc.strip():
+                ev_role_descs.setdefault(etype, {})[role] = desc
+        if ev_role_descs:
+            self.schema["event_role_descriptions"] = ev_role_descs
         return self.schema
 
     @classmethod
@@ -1354,10 +1447,31 @@ class Schema:
                 roles = list(self.schema["events"].get(name, []))
                 meta = self._event_metadata.get(name, {})
                 options = {k: v for k, v in meta.items() if v is not None}
-                fields = self._record_metadata.get(name, {}).get("fields", {})
+                rec_meta = self._record_metadata.get(name, {})
+                fields = rec_meta.get("fields", {})
                 exclusive = [role for role in roles if fields.get(role, {}).get("exclusive")]
                 if exclusive:
                     options["exclusive_roles"] = exclusive
+                role_max = {
+                    role: fields[role]["max_fillers"]
+                    for role in roles
+                    if fields.get(role, {}).get("max_fillers") is not None
+                }
+                if role_max:
+                    options["role_max_fillers"] = role_max
+                role_cards = {
+                    role: fields[role]["cardinality"]
+                    for role in roles
+                    if fields.get(role, {}).get("cardinality") is not None
+                }
+                if role_cards:
+                    options["role_cardinalities"] = role_cards
+                if rec_meta.get("within_instance_role_exclusive") is not None:
+                    options["within_instance_role_exclusive"] = rec_meta[
+                        "within_instance_role_exclusive"
+                    ]
+                if rec_meta.get("shared_role_pairs"):
+                    options["shared_role_pairs"] = rec_meta["shared_role_pairs"]
                 role_descs = {
                     role: self._event_role_descriptions[(name, role)]
                     for role in roles

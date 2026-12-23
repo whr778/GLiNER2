@@ -1323,9 +1323,30 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
         if sample_index >= len(record_specs) or not record_specs[sample_index]:
             return []
         query_states_i = core["query_states"][sample_index]
+        fg_kwargs: Dict[str, Any] = {}
+        if (
+            getattr(self.record_decoder, "seed_roles_from_entities", False)
+            or getattr(self.record_decoder, "role_entity_compat", None) is not None
+        ):
+            from gliner2.models.boundary.records import extract_entity_query_ids
+            ent_qids = extract_entity_query_ids(batch, sample_index)
+            if ent_qids:
+                fg_kwargs["entity_query_ids"] = ent_qids
+                fg_kwargs["doc_offset"] = (
+                    core["word_offsets"][sample_index]
+                    if "word_offsets" in core and sample_index < len(core["word_offsets"])
+                    else 0
+                )
         return [
-            self.record_decoder.forward_group(
-                spec, query_states_i, candidates, sample_index)
+            (
+                self.record_decoder.forward_group(
+                    spec, query_states_i, candidates, sample_index, **fg_kwargs
+                )
+                if fg_kwargs
+                else self.record_decoder.forward_group(
+                    spec, query_states_i, candidates, sample_index
+                )
+            )
             for spec in record_specs[sample_index].values()
         ]
 
@@ -2970,6 +2991,28 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
                 formatted, is_scalar, include_confidence, include_spans
             )
 
+        sample_sentence_ids = None
+        if (
+            hasattr(self.record_decoder, "needs_sentence_ids")
+            and self.record_decoder.needs_sentence_ids()
+        ):
+            from gliner2.models.boundary.records import build_word_sentence_ids
+
+            sample_sentence_ids = build_word_sentence_ids(
+                batch, sample_index, offset, query_states_i.device
+            )
+        sample_token_states = None
+        if (
+            hasattr(self.record_decoder, "needs_token_states")
+            and self.record_decoder.needs_token_states()
+        ):
+            t_len_i = (
+                int(core["text_lengths"][sample_index].item())
+                if "text_lengths" in core
+                else core["text_states"].shape[1]
+            )
+            sample_token_states = core["text_states"][sample_index, :t_len_i]
+
         for task_index, spec in record_specs[sample_index].items():
             if getattr(spec, "task_type", None) == "events":
                 record_threshold, field_threshold = _event_thresholds(
@@ -2978,10 +3021,25 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
             else:
                 record_threshold = resolve_record_threshold(settings, per_head.get("structure", threshold))
                 field_threshold = resolve_record_field_threshold(settings, record_threshold)
+            fg_kwargs: Dict[str, Any] = {}
             if cluster_context:
+                fg_kwargs["cluster_context"] = cluster_context
+            if sample_sentence_ids is not None:
+                fg_kwargs["sentence_ids"] = sample_sentence_ids
+            if sample_token_states is not None:
+                fg_kwargs["token_states"] = sample_token_states
+            if (
+                getattr(self.record_decoder, "seed_roles_from_entities", False)
+                or getattr(self.record_decoder, "role_entity_compat", None) is not None
+            ):
+                from gliner2.models.boundary.records import extract_entity_query_ids
+                ent_qids = extract_entity_query_ids(batch, sample_index)
+                if ent_qids:
+                    fg_kwargs["entity_query_ids"] = ent_qids
+                    fg_kwargs["doc_offset"] = offset
+            if fg_kwargs:
                 group = self.record_decoder.forward_group(
-                    spec, query_states_i, candidates, sample_index,
-                    cluster_context=cluster_context,
+                    spec, query_states_i, candidates, sample_index, **fg_kwargs
                 )
             else:
                 group = self.record_decoder.forward_group(
@@ -2998,6 +3056,9 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
                 max_field_tokens=getattr(settings, "record_field_max_tokens", 48),
                 min_field_pair_logit=getattr(settings, "record_field_min_pair_logit", -10.0),
                 doc_offset=offset,
+                within_instance_role_exclusive=getattr(
+                    settings, "record_within_instance_role_exclusive", False
+                ),
             )
             decoded = self._drop_prefix_anchored(decoded, spec, metadata, offset)
             instances = []
@@ -3331,10 +3392,21 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
                 rec_thr, field_thresholds[spec.task_name] = _event_thresholds(
                     metadata, spec.task_name, threshold, settings
                 )
+                fg_kwargs: Dict[str, Any] = {}
                 if cluster_context:
+                    fg_kwargs["cluster_context"] = cluster_context
+                if (
+                    getattr(self.record_decoder, "seed_roles_from_entities", False)
+                    or getattr(self.record_decoder, "role_entity_compat", None) is not None
+                ):
+                    from gliner2.models.boundary.records import extract_entity_query_ids
+                    ent_qids = extract_entity_query_ids(batch, sample_index)
+                    if ent_qids:
+                        fg_kwargs["entity_query_ids"] = ent_qids
+                        fg_kwargs["doc_offset"] = offset
+                if fg_kwargs:
                     group = self.record_decoder.forward_group(
-                        spec, query_states_i, candidates, sample_index,
-                        cluster_context=cluster_context,
+                        spec, query_states_i, candidates, sample_index, **fg_kwargs
                     )
                 else:
                     group = self.record_decoder.forward_group(

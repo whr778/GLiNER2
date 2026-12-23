@@ -693,8 +693,15 @@ def _transform_container(container: Dict, fns: Dict) -> Dict:
     if rel and isinstance(container.get("relations"), list):
         out["relations"] = _transform_relations(container["relations"], rel)
     ev = fns.get("events")
-    if ev and isinstance(container.get("events"), list):
-        out["events"] = _transform_events(container["events"], ev)
+    if ev:
+        if isinstance(container.get("events"), list):
+            out["events"] = _transform_events(container["events"], ev)
+        if isinstance(container.get("event_descriptions"), dict):
+            out["event_descriptions"] = _transform_descriptions(container["event_descriptions"], ev)
+        if isinstance(container.get("event_role_descriptions"), dict):
+            out["event_role_descriptions"] = _transform_struct_nested_dict(
+                container["event_role_descriptions"], ev
+            )
     cls = fns.get("classifications")
     if cls and isinstance(container.get("classifications"), list):
         out["classifications"] = _transform_classifications(container["classifications"], cls)
@@ -1183,6 +1190,10 @@ _EVAL_TIME_BOUNDARY_KEYS = ("decode_mode", "joint_beam_width", "abstention_thres
                             "record_field_threshold", "record_field_threshold_wins",
                             "record_field_max_tokens", "record_field_min_pair_logit",
                             "record_merge_coreferent", "record_coref_link_threshold",
+                            "record_within_instance_role_exclusive",
+                            "record_role_seed_from_entities",
+                            "record_role_entity_seed_min_logit",
+                            "record_role_entity_seed_top_k",
                             "entity_coref_threshold",
                             "record_argument_coref_match", "record_argument_coref_copy",
                             "record_argument_coref_min_score", "record_argument_coref_boost",
@@ -1276,12 +1287,22 @@ def _apply_boundary_head_overrides(model, overrides: Dict) -> None:
             decoder.field_min_pair_logit = floor
     if decoder is not None and settings.record_link_mode == "junction":
         decoder.enable_link()
+    if decoder is not None and settings.record_link_structural_geom:
+        decoder.enable_link_structural_geom()
+    if decoder is not None and settings.record_link_between_context:
+        decoder.enable_link_between_context(settings.record_span_content_dim)
+    if decoder is not None and settings.record_candidate_span_content:
+        decoder.enable_candidate_span_content(settings.record_span_content_dim)
     # Same for the coreference link (COREFERENT_LINK_SPEC.md): added on a warm start, initialised from
     # inst_proj, before the optimizer exists. Nothing else reads it, so every other score is unchanged.
     if decoder is not None and settings.record_coref_link:
         decoder.enable_coref_link()
+    if decoder is not None and settings.coref_link_sentence_feature:
+        decoder.enable_coref_sentence_feature()
     if decoder is not None and settings.record_cluster_context:
         decoder.enable_cluster_context()
+    if decoder is not None and settings.record_role_entity_compat:
+        decoder.enable_role_entity_compat()
     if settings.entity_coref_link:
         model.enable_mention_link()
     rel_gen = getattr(model, "relation_pair_generator", None)

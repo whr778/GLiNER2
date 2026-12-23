@@ -645,13 +645,28 @@ class ExtractorRuntimeMixin:
                 events = schema_dict.get("events") or {}
                 if isinstance(events, dict) and any(isinstance(v, dict) for v in events.values()):
                     built_events = Schema().events(events)
-                    schema_dict = {**schema_dict, "events": built_events.build()["events"]}
+                    built_ev_dict = built_events.build()
+                    schema_dict = {**schema_dict, "events": built_ev_dict["events"]}
                     event_metadata = built_events._event_metadata
                     if built_events._record_metadata:
                         schema_dict["record_metadata"] = {
                             **(schema_dict.get("record_metadata") or {}),
                             **built_events._record_metadata,
                         }
+                    if built_ev_dict.get("event_descriptions"):
+                        schema_dict["event_descriptions"] = {
+                            **(schema_dict.get("event_descriptions") or {}),
+                            **built_ev_dict["event_descriptions"],
+                        }
+                    if built_ev_dict.get("event_role_descriptions"):
+                        merged_rd = {
+                            k: dict(v)
+                            for k, v in (schema_dict.get("event_role_descriptions") or {}).items()
+                            if isinstance(v, dict)
+                        }
+                        for et, rmap in built_ev_dict["event_role_descriptions"].items():
+                            merged_rd.setdefault(et, {}).update(rmap)
+                        schema_dict["event_role_descriptions"] = merged_rd
                 classification_tasks = [c["task"] for c in schema_dict.get("classifications", [])]
                 entity_order = (
                     list(schema_dict["entities"].keys())

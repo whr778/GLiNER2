@@ -92,6 +92,16 @@ class RecordFieldSpec:
     cardinality: FieldCardinality = FieldCardinality.OPTIONAL_ONE
     is_anchor: bool = False
     exclusive: bool = False   # a mention bound here cannot bind elsewhere
+    max_fillers: Optional[int] = None
+
+    def __post_init__(self) -> None:
+        if self.max_fillers is not None and (
+            isinstance(self.max_fillers, bool) or self.max_fillers < 1
+        ):
+            raise ValueError(
+                f"field {self.name!r} max_fillers must be None or int >= 1, "
+                f"got {self.max_fillers!r}"
+            )
 
     @property
     def is_scalar(self) -> bool:
@@ -113,6 +123,8 @@ class RecordSpec:
     fields: Tuple[RecordFieldSpec, ...]
     anchor_query_id: Optional[int] = None
     occurrence_policy: str = "latent_all"
+    within_instance_role_exclusive: Optional[bool] = None
+    shared_role_pairs: Tuple[Tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         if self.mode not in VALID_MODES:
@@ -254,12 +266,50 @@ def normalize_record_metadata(
                 "cardinality": card,
                 "exclusive": bool(fcfg.get("exclusive", False)),
             }
-        out[name] = {
+            max_fillers = fcfg.get("max_fillers")
+            if max_fillers is not None:
+                if isinstance(max_fillers, bool) or not isinstance(max_fillers, int) or max_fillers < 1:
+                    raise ValueError(
+                        f"record_metadata[{name!r}].fields[{fname!r}].max_fillers "
+                        f"must be int >= 1, got {max_fillers!r}"
+                    )
+                fields_cfg_out[fname]["max_fillers"] = int(max_fillers)
+        entry_out: Dict[str, Any] = {
             "mode": mode,
             "anchor": anchor,
             "occurrence_policy": policy,
             "fields": fields_cfg_out,
         }
+        role_excl = cfg.get("within_instance_role_exclusive")
+        if role_excl is not None:
+            if not isinstance(role_excl, bool):
+                raise ValueError(
+                    f"record_metadata[{name!r}].within_instance_role_exclusive "
+                    f"must be a bool, got {role_excl!r}"
+                )
+            entry_out["within_instance_role_exclusive"] = role_excl
+        raw_pairs = cfg.get("shared_role_pairs")
+        if raw_pairs:
+            if not isinstance(raw_pairs, (list, tuple)):
+                raise ValueError(
+                    f"record_metadata[{name!r}].shared_role_pairs must be a sequence of role pairs"
+                )
+            norm_pairs = set()
+            for pair in raw_pairs:
+                if (
+                    not isinstance(pair, (list, tuple))
+                    or len(pair) != 2
+                    or not all(isinstance(r, str) and r.strip() for r in pair)
+                    or pair[0] == pair[1]
+                ):
+                    raise ValueError(
+                        f"record_metadata[{name!r}].shared_role_pairs entries must be "
+                        f"pairs of distinct role names, got {pair!r}"
+                    )
+                a, b = sorted((pair[0], pair[1]))
+                norm_pairs.add((a, b))
+            entry_out["shared_role_pairs"] = [list(p) for p in sorted(norm_pairs)]
+        out[name] = entry_out
     return out
 
 
@@ -341,6 +391,7 @@ def compile_record_specs(
                     cardinality=card,
                     is_anchor=is_anchor,
                     exclusive=bool(fcfg.get("exclusive", False)),
+                    max_fillers=fcfg.get("max_fillers"),
                 )
             )
             if is_anchor:
@@ -359,6 +410,10 @@ def compile_record_specs(
             fields=tuple(fields),
             anchor_query_id=anchor_query_id,
             occurrence_policy=cfg.get("occurrence_policy", "latent_all"),
+            within_instance_role_exclusive=cfg.get("within_instance_role_exclusive"),
+            shared_role_pairs=tuple(
+                (str(a), str(b)) for a, b in cfg.get("shared_role_pairs", ())
+            ),
         )
     return specs
 

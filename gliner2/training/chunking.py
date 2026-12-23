@@ -263,6 +263,11 @@ def _filter_record_output(
                          document_events=document_events)
     if evs:
         new_out["events"] = evs
+    if evs or output.get("absent_events"):
+        if output.get("event_descriptions"):
+            new_out["event_descriptions"] = output["event_descriptions"]
+        if output.get("event_role_descriptions"):
+            new_out["event_role_descriptions"] = output["event_role_descriptions"]
 
     # JSON structures pass through; the processor verbatim-filters fields.
     if output.get("json_structures"):

@@ -251,6 +251,83 @@ class DenseRecordBatchOutput:
     group_mask: torch.BoolTensor         # [B,R]
 
 
+def _build_prefix_sum(proj_tokens: torch.Tensor) -> torch.Tensor:
+    """Build ``[L + 1, r]`` float32 cumulative sum for O(1) half-open interval means."""
+    r = proj_tokens.shape[-1]
+    acc = proj_tokens.float().cumsum(dim=0)
+    return torch.cat([acc.new_zeros((1, r)), acc], dim=0)
+
+
+def _interval_mean_from_prefix(
+    prefix: torch.Tensor,
+    starts: torch.Tensor,
+    ends: torch.Tensor,
+    out_dtype: torch.dtype,
+) -> torch.Tensor:
+    """Compute arithmetic mean over ``[starts, ends)`` in O(1) per interval (0 when empty)."""
+    total_len = max(prefix.shape[0] - 1, 0)
+    if total_len == 0:
+        return prefix.new_zeros((*starts.shape, prefix.shape[-1]), dtype=out_dtype)
+    s = starts.clamp(0, total_len)
+    e = ends.clamp(0, total_len)
+    valid = e > s
+    e_safe = torch.where(valid, e, s)
+    diff = prefix[e_safe] - prefix[s]
+    lengths = (e_safe - s).clamp_min(1).unsqueeze(-1).to(diff.dtype)
+    return (diff / lengths).to(dtype=out_dtype)
+
+
+class RecordSpanContentResidual(nn.Module):
+    """Zero-initialized O(1) prefix-sum interior span-content residual for RecordHead candidates.
+
+    ``proj_in`` (Kaiming-initialized) projects token states to ``content_dim``, pools any
+    half-open span ``[start, end)`` in O(1) via float32 cumulative prefix sums, applies GELU,
+    and projects back via zero-initialized ``proj_out`` so step-0 outputs are bit-identical
+    and step-0 ``proj_out`` gradients have full rank ``content_dim``.
+    """
+
+    def __init__(self, hidden_size: int, content_dim: int, device=None, dtype=None) -> None:
+        super().__init__()
+        self.hidden_size = hidden_size
+        self.content_dim = max(int(content_dim), 1)
+        fork = torch.Generator(device="cpu").manual_seed(
+            torch.initial_seed() % (2 ** 63) + 23 * self.content_dim
+        )
+        p_in = nn.Linear(hidden_size, self.content_dim, device="meta").to_empty(device="cpu")
+        nn.init.kaiming_uniform_(p_in.weight, a=math.sqrt(5), generator=fork)
+        bound = 1.0 / math.sqrt(max(hidden_size, 1))
+        nn.init.uniform_(p_in.bias, -bound, bound, generator=fork)
+        p_out = nn.Linear(self.content_dim, hidden_size, device="meta").to_empty(device="cpu")
+        nn.init.zeros_(p_out.weight)
+        nn.init.zeros_(p_out.bias)
+        if device is not None or dtype is not None:
+            p_in = p_in.to(device=device, dtype=dtype)
+            p_out = p_out.to(device=device, dtype=dtype)
+        self.proj_in = p_in
+        self.proj_out = p_out
+
+    def build_prefix(self, token_states: torch.Tensor) -> torch.Tensor:
+        proj = self.proj_in(token_states.to(dtype=self.proj_in.weight.dtype))
+        return _build_prefix_sum(proj)
+
+    def enrich_from_prefix(
+        self,
+        cand_states: torch.Tensor,
+        cand_spans: torch.Tensor,
+        prefix: torch.Tensor,
+    ) -> torch.Tensor:
+        if cand_states.shape[0] == 0:
+            return cand_states
+        pooled = _interval_mean_from_prefix(
+            prefix,
+            cand_spans[:, 0],
+            cand_spans[:, 1],
+            self.proj_out.weight.dtype,
+        )
+        delta = self.proj_out(F.gelu(pooled)).to(dtype=cand_states.dtype)
+        return cand_states + delta
+
+
 class TriggerLink(nn.Module):
     """Trigger x trigger COREFERENCE link: are instances i and j mentions of ONE event? (COREFERENT_LINK_SPEC.md)
 
@@ -258,11 +335,18 @@ class TriggerLink(nn.Module):
     only -- the argument-score rows separate coreferent pairs at AUC 0.468 (below chance), because the
     role term is identical for every trigger; the inst_proj states already sit at 0.709 untrained, so W
     is initialised FROM inst_proj (``init_from``). Nothing else reads it: with it off or on, every other
-    loss and score is unchanged. Text features (same sentence, lemma) are not available to the record
-    head and are not used.
+    loss and score is unchanged. Optional ``sent_dist`` adds a zero-initialized 2-feature sentence
+    MLP on ``(same_sentence, log1p_sentence_distance)`` via ``enable_sentence_feature()``.
     """
 
-    def __init__(self, hidden_size: int, dim: int, distance: str = "scalar", distance_dim: int = 16) -> None:
+    def __init__(
+        self,
+        hidden_size: int,
+        dim: int,
+        distance: str = "scalar",
+        distance_dim: int = 16,
+        sentence_feature: bool = False,
+    ) -> None:
         super().__init__()
         self.dim = dim
         self.w = nn.Linear(hidden_size, dim)
@@ -270,17 +354,65 @@ class TriggerLink(nn.Module):
         # historical name `dist`; "mlp" = a zero-at-init MLP on log1p(distance) (boundary_head.coref_link_distance).
         self.distance, self.distance_dim = distance, distance_dim
         self.dist = build_distance_bias(distance, distance_dim)
+        self.sent_dist: Optional[nn.Module] = None
+        if sentence_feature:
+            self.enable_sentence_feature()
+
+    def enable_sentence_feature(self) -> None:
+        """Add zero-initialized 2-feature sentence MLP without perturbing global RNG."""
+        if self.sent_dist is not None:
+            return
+        ref = self.w.weight
+        width = max(int(self.distance_dim), 1)
+        fork = torch.Generator(device="cpu").manual_seed(
+            torch.initial_seed() % (2 ** 63) + 19 * width
+        )
+        first = nn.Linear(2, width, device="meta").to_empty(device="cpu")
+        nn.init.kaiming_uniform_(first.weight, a=math.sqrt(5), generator=fork)
+        bound = 1.0 / math.sqrt(2.0)
+        nn.init.uniform_(first.bias, -bound, bound, generator=fork)
+        last = nn.Linear(width, 1, device="meta").to_empty(device="cpu")
+        nn.init.zeros_(last.weight)
+        nn.init.zeros_(last.bias)
+        self.sent_dist = nn.Sequential(first, nn.GELU(), last).to(
+            device=ref.device, dtype=ref.dtype
+        )
 
     def init_from(self, proj: nn.Linear) -> None:
         with torch.no_grad():
             self.w.weight.copy_(proj.weight)
             self.w.bias.copy_(proj.bias)
 
-    def forward(self, inst_states: torch.Tensor, inst_spans: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self,
+        inst_states: torch.Tensor,
+        inst_spans: torch.Tensor,
+        sentence_ids: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
         z = self.w(inst_states)                                                  # [Ni, D]
         mid = (inst_spans[:, 0] + inst_spans[:, 1]).float() / 2
         dist = torch.log1p((mid[:, None] - mid[None, :]).abs()).unsqueeze(-1)  # [Ni, Ni, 1]
-        return z @ z.t() / math.sqrt(self.dim) + self.dist(dist).squeeze(-1)
+        score = z @ z.t() / math.sqrt(self.dim) + self.dist(dist).squeeze(-1)
+        if self.sent_dist is not None:
+            if sentence_ids is not None and sentence_ids.numel() > 0:
+                max_t = sentence_ids.shape[0] - 1
+                s0 = sentence_ids[inst_spans[:, 0].clamp(0, max_t)].float()
+                s1 = sentence_ids[(inst_spans[:, 1] - 1).clamp(0, max_t)].float()
+                sent_mid = 0.5 * (s0 + s1)
+                sent_delta = (sent_mid[:, None] - sent_mid[None, :]).abs()
+                same_sent = ((s0[:, None] >= 0) & (s0[None, :] >= 0) & (sent_delta < 0.5)).float()
+                s_feats = torch.stack([same_sent, torch.log1p(sent_delta)], dim=-1).to(z.dtype)
+                if not getattr(self, "_sent_dist_logged", False):
+                    self._sent_dist_logged = True
+                    logger.info(
+                        "[treatment-gate] coref_link_sentence_feature active: instances=%d, last_weight_norm=%.6f",
+                        int(inst_states.shape[0]),
+                        float(self.sent_dist[-1].weight.detach().norm().cpu().item()),
+                    )
+            else:
+                s_feats = z.new_zeros((inst_states.shape[0], inst_states.shape[0], 2))
+            score = score + self.sent_dist(s_feats).squeeze(-1)
+        return score
 
 
 class LinkJunction(nn.Module):
@@ -299,15 +431,27 @@ class LinkJunction(nn.Module):
     With "gelu" the channel is a per-role MLP over (order, log distance) and the width is real capacity.
     """
 
-    def __init__(self, hidden_size: int, dim: int, geom_dim: int = 16, geom_activation: str = "none") -> None:
+    def __init__(
+        self,
+        hidden_size: int,
+        dim: int,
+        geom_dim: int = 16,
+        geom_activation: str = "none",
+        structural_geom: bool = False,
+        between_context: bool = False,
+        between_dim: int = 64,
+    ) -> None:
         super().__init__()
+        self.hidden_size = hidden_size
         self.dim = dim
+        self.geom_dim = geom_dim
         self.geom_activation = geom_activation
+        self.between_dim = max(int(between_dim), 1)
         self.u = nn.Linear(hidden_size, dim)
         self.v = nn.Linear(hidden_size, dim)
         self.gate = nn.Linear(hidden_size, dim)
         # CONTINUOUS geometry (order, log distance), as SparseRelationScorer does -- no lookup table,
-        # no bucket cap. The boundary architecture forbids embedding TABLES here (test_invariants.py).
+        # no bucket cap. The boundary architecture forbids lookup tables here (test_invariants.py).
         # The global RNG is consumed exactly as the historical 16-wide channel consumed it (two Linear builds at
         # width 16), so every module built after the junction gets the same init at ANY width -- traced: a 64-wide
         # channel built the usual way changed every later weight, which would make a width A/B a seed A/B. A
@@ -324,6 +468,52 @@ class LinkJunction(nn.Module):
         for layer in (self.v, self.geom_q):
             nn.init.zeros_(layer.weight)
             nn.init.zeros_(layer.bias)
+        self.struct_geom: Optional[nn.Linear] = None
+        self.struct_geom_q: Optional[nn.Linear] = None
+        if structural_geom:
+            self.enable_structural_geom()
+        self.between_in: Optional[nn.Linear] = None
+        self.between_q: Optional[nn.Linear] = None
+        if between_context:
+            self.enable_between_context(self.between_dim)
+
+    def enable_between_context(self, content_dim: Optional[int] = None) -> None:
+        """Add zero-initialized O(1) prefix-sum between-span context channel without perturbing global RNG."""
+        if self.between_in is not None:
+            return
+        if content_dim is not None:
+            self.between_dim = max(int(content_dim), 1)
+        ref = self.u.weight
+        fork = torch.Generator(device="cpu").manual_seed(
+            torch.initial_seed() % (2 ** 63) + 29 * self.between_dim
+        )
+        b_in = nn.Linear(self.hidden_size, self.between_dim, device="meta").to_empty(device="cpu")
+        nn.init.kaiming_uniform_(b_in.weight, a=math.sqrt(5), generator=fork)
+        bound = 1.0 / math.sqrt(max(self.hidden_size, 1))
+        nn.init.uniform_(b_in.bias, -bound, bound, generator=fork)
+        b_q = nn.Linear(self.hidden_size, 2 * self.between_dim, device="meta").to_empty(device="cpu")
+        nn.init.zeros_(b_q.weight)
+        nn.init.zeros_(b_q.bias)
+        self.between_in = b_in.to(device=ref.device, dtype=ref.dtype)
+        self.between_q = b_q.to(device=ref.device, dtype=ref.dtype)
+
+    def enable_structural_geom(self) -> None:
+        """Add zero-initialized 4-feature structural geometry channel without perturbing global RNG."""
+        if self.struct_geom is not None:
+            return
+        ref = self.u.weight
+        fork = torch.Generator(device="cpu").manual_seed(
+            torch.initial_seed() % (2 ** 63) + 13 * self.geom_dim
+        )
+        sg = nn.Linear(4, self.geom_dim, device="meta").to_empty(device="cpu")
+        nn.init.kaiming_uniform_(sg.weight, a=math.sqrt(5), generator=fork)
+        bound = 1.0 / math.sqrt(4.0)
+        nn.init.uniform_(sg.bias, -bound, bound, generator=fork)
+        sg_q = nn.Linear(self.hidden_size, self.geom_dim, device="meta").to_empty(device="cpu")
+        nn.init.zeros_(sg_q.weight)
+        nn.init.zeros_(sg_q.bias)
+        self.struct_geom = sg.to(device=ref.device, dtype=ref.dtype)
+        self.struct_geom_q = sg_q.to(device=ref.device, dtype=ref.dtype)
 
     def _geometry(self, inst_spans: torch.Tensor, cand_spans: torch.Tensor) -> torch.Tensor:
         """[Ni, Cf, 2]: (candidate after the trigger, log1p distance between span centres)."""
@@ -332,9 +522,64 @@ class LinkJunction(nn.Module):
         delta = cand_mid[None, :] - inst_mid[:, None]
         return torch.stack([(delta > 0).float(), torch.log1p(delta.abs())], dim=-1)
 
-    def forward(self, inst_states, field_query_states, field_cand_states, inst_spans, field_spans) -> List[torch.Tensor]:
+    def _structural_geometry(
+        self,
+        inst_spans: torch.Tensor,
+        cand_spans: torch.Tensor,
+        sentence_ids: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
+        """[Ni, Cf, 4]: (cand_inside_trig, trig_inside_cand, span_iou, log1p_sentence_distance)."""
+        ts = inst_spans[:, 0:1].float()
+        te = inst_spans[:, 1:2].float()
+        cs = cand_spans[None, :, 0].float()
+        ce = cand_spans[None, :, 1].float()
+        cand_inside_trig = ((cs >= ts) & (ce <= te)).float()
+        trig_inside_cand = ((ts >= cs) & (te <= ce)).float()
+        inter = (torch.minimum(te, ce) - torch.maximum(ts, cs)).clamp_min(0.0)
+        union = ((te - ts) + (ce - cs) - inter).clamp_min(1.0)
+        iou = inter / union
+        if sentence_ids is not None and sentence_ids.numel() > 0:
+            max_t = sentence_ids.shape[0] - 1
+            is0 = sentence_ids[inst_spans[:, 0].clamp(0, max_t)].float()
+            is1 = sentence_ids[(inst_spans[:, 1] - 1).clamp(0, max_t)].float()
+            cs0 = sentence_ids[cand_spans[:, 0].clamp(0, max_t)].float()
+            cs1 = sentence_ids[(cand_spans[:, 1] - 1).clamp(0, max_t)].float()
+            inst_sent = 0.5 * (is0 + is1)
+            cand_sent = 0.5 * (cs0 + cs1)
+            both_doc = (is0[:, None] >= 0) & (cs0[None, :] >= 0)
+            sent_dist = torch.where(
+                both_doc,
+                torch.log1p((cand_sent[None, :] - inst_sent[:, None]).abs()),
+                torch.zeros_like(iou),
+            )
+        else:
+            sent_dist = torch.zeros_like(iou)
+        return torch.stack([cand_inside_trig, trig_inside_cand, iou, sent_dist], dim=-1)
+
+    def forward(
+        self,
+        inst_states,
+        field_query_states,
+        field_cand_states,
+        inst_spans,
+        field_spans,
+        sentence_ids: Optional[torch.Tensor] = None,
+        token_states: Optional[torch.Tensor] = None,
+    ) -> List[torch.Tensor]:
         u = self.u(inst_states)                                    # [Ni, D]
+        between_prefix = None
+        if (
+            self.between_in is not None
+            and self.between_q is not None
+            and token_states is not None
+            and token_states.shape[0] > 0
+        ):
+            between_prefix = _build_prefix_sum(
+                self.between_in(token_states.to(dtype=self.between_in.weight.dtype))
+            )
         out = []
+        logged_struct = False
+        logged_between = False
         for f, cand in enumerate(field_cand_states):
             if cand.shape[0] == 0:
                 out.append(None)
@@ -346,7 +591,67 @@ class LinkJunction(nn.Module):
             if self.geom_activation == "gelu":
                 hidden = F.gelu(hidden)
             geo = hidden @ self.geom_q(field_query_states[f])
+            if self.struct_geom is not None and self.struct_geom_q is not None:
+                s_feats = self._structural_geometry(
+                    inst_spans, field_spans[f], sentence_ids
+                ).to(cand.dtype)
+                s_hidden = self.struct_geom(s_feats)
+                if self.geom_activation == "gelu":
+                    s_hidden = F.gelu(s_hidden)
+                geo = geo + (
+                    s_hidden @ self.struct_geom_q(field_query_states[f])
+                ) / math.sqrt(self.geom_dim)
+                logged_struct = True
+            if between_prefix is not None and self.between_q is not None:
+                ts = inst_spans[:, 0:1]
+                te = inst_spans[:, 1:2]
+                cs = field_spans[f][None, :, 0]
+                ce = field_spans[f][None, :, 1]
+                bs = torch.minimum(te, ce)
+                be = torch.maximum(ts, cs)
+                pooled = F.gelu(
+                    _interval_mean_from_prefix(
+                        between_prefix, bs, be, self.between_q.weight.dtype
+                    )
+                )
+                q_after, q_before = self.between_q(
+                    field_query_states[f].to(dtype=self.between_q.weight.dtype)
+                ).chunk(2, dim=-1)
+                btw_score = (
+                    torch.where(
+                        te <= cs,
+                        pooled @ q_after,
+                        pooled @ q_before,
+                    )
+                    / math.sqrt(self.between_dim)
+                ).to(dtype=geo.dtype)
+                geo = geo + btw_score
+                logged_between = True
             out.append(bilinear + geo)
+        if (
+            logged_struct
+            and self.struct_geom_q is not None
+            and not getattr(self, "_struct_geom_logged", False)
+        ):
+            self._struct_geom_logged = True
+            logger.info(
+                "[treatment-gate] record_link_structural_geom active: geom_dim=%d, has_sentence_ids=%s, struct_geom_q_norm=%.6f",
+                int(self.geom_dim),
+                bool(sentence_ids is not None),
+                float(self.struct_geom_q.weight.detach().norm().cpu().item()),
+            )
+        if (
+            logged_between
+            and self.between_q is not None
+            and not getattr(self, "_between_ctx_logged", False)
+        ):
+            self._between_ctx_logged = True
+            logger.info(
+                "[treatment-gate] record_link_between_context active: between_dim=%d, token_len=%d, between_q_norm=%.6f",
+                int(self.between_dim),
+                int(token_states.shape[0]),
+                float(self.between_q.weight.detach().norm().cpu().item()),
+            )
         return out
 
 
@@ -494,6 +799,131 @@ def build_cluster_context(
     return out
 
 
+class RoleEntityCompat(nn.Module):
+    """Zero-initialized role x entity-type compatibility residual for non-anchor event roles.
+
+    ``ent_k`` projects ``entities`` query states into ``record_dim`` (Kaiming-initialized so
+    step-0 gradients into ``role_q`` are non-zero), while ``role_q`` is zero-initialized so
+    step-0 outputs are bit-identical on both from-scratch and warm-start runs.
+    """
+
+    def __init__(self, hidden_size: int, record_dim: int) -> None:
+        super().__init__()
+        self.ent_k = nn.Linear(hidden_size, record_dim)
+        self.role_q = nn.Linear(hidden_size, record_dim)
+        nn.init.zeros_(self.role_q.weight)
+        nn.init.zeros_(self.role_q.bias)
+
+    def build_span_context(
+        self,
+        ent_query_states: torch.Tensor,
+        span_hits: Dict[Tuple[int, int], List[Tuple[int, torch.Tensor]]],
+    ) -> Dict[Tuple[int, int], torch.Tensor]:
+        if ent_query_states.shape[0] == 0 or not span_hits:
+            return {}
+        ent_keys = self.ent_k(ent_query_states.to(dtype=self.ent_k.weight.dtype))
+        out: Dict[Tuple[int, int], torch.Tensor] = {}
+        for sp, hits in span_hits.items():
+            if len(hits) == 1:
+                e_idx, lg_t = hits[0]
+                out[sp] = torch.sigmoid(lg_t).to(ent_keys.dtype) * ent_keys[e_idx]
+            else:
+                e_idx_t = torch.tensor([h[0] for h in hits], dtype=torch.long, device=ent_keys.device)
+                lg_stack = torch.stack([h[1] for h in hits], dim=0)
+                weights = torch.sigmoid(lg_stack)
+                weights = (weights / weights.sum().clamp_min(1.0)).to(ent_keys.dtype)
+                out[sp] = (weights.unsqueeze(-1) * ent_keys[e_idx_t]).sum(dim=0)
+        return out
+
+    def score_field(
+        self,
+        role_query_state: torch.Tensor,
+        span_pairs: Sequence[Sequence[int]],
+        span_ctx: Dict[Tuple[int, int], torch.Tensor],
+    ) -> Optional[torch.Tensor]:
+        if not span_pairs or not span_ctx:
+            return None
+        matched = [
+            (c_i, span_ctx[(int(s), int(e))])
+            for c_i, (s, e) in enumerate(span_pairs)
+            if (int(s), int(e)) in span_ctx
+        ]
+        if not matched:
+            return None
+        rq = self.role_q(role_query_state.to(dtype=self.role_q.weight.dtype))
+        ctx_mat = torch.stack([m[1] for m in matched], dim=0).to(dtype=rq.dtype)
+        scores = (ctx_mat @ rq) / math.sqrt(max(rq.shape[-1], 1))
+        delta = role_query_state.new_zeros((len(span_pairs),), dtype=role_query_state.dtype)
+        idx_t = torch.tensor([m[0] for m in matched], dtype=torch.long, device=delta.device)
+        return delta.index_copy(0, idx_t, scores.to(dtype=delta.dtype))
+
+
+_SENTENCE_END_PUNCT = frozenset({".", "!", "?", "。", "！", "？", "；", "؟"})
+_SENTENCE_ABBREVS = frozenset({
+    "mr.", "mrs.", "ms.", "dr.", "st.", "prof.", "sr.", "jr.",
+    "inc.", "corp.", "ltd.", "co.", "vs.", "u.s.", "u.k.", "e.g.", "i.e.",
+    "col.", "gen.", "lt.", "sgt.", "rep.", "sen.", "gov.", "no.", "fig.",
+})
+
+
+def build_word_sentence_ids(
+    batch,
+    sample_index: int,
+    doc_offset: int,
+    device: torch.device,
+) -> Optional[torch.Tensor]:
+    """Build ``[T_all]`` sentence indices per token (-1 on schema prefix, 0..S-1 on document)."""
+    text_tokens_all = getattr(batch, "text_tokens", None)
+    if not text_tokens_all or sample_index >= len(text_tokens_all):
+        return None
+    toks = text_tokens_all[sample_index]
+    n_total = len(toks)
+    if n_total == 0:
+        return None
+    offset = max(0, min(int(doc_offset), n_total))
+    orig_texts = getattr(batch, "original_texts", None) or ()
+    s_maps = getattr(batch, "start_mappings", None) or ()
+    e_maps = getattr(batch, "end_mappings", None) or ()
+    orig = orig_texts[sample_index] if sample_index < len(orig_texts) else None
+    smap = s_maps[sample_index] if sample_index < len(s_maps) else None
+    emap = e_maps[sample_index] if sample_index < len(e_maps) else None
+    has_char_map = (
+        isinstance(orig, str)
+        and smap is not None
+        and emap is not None
+        and len(smap) >= (n_total - offset)
+        and len(emap) >= (n_total - offset)
+    )
+    ids = [-1] * n_total
+    cur_sent = 0
+    for w in range(offset, n_total):
+        doc_w = w - offset
+        if has_char_map and doc_w > 0 and "\n" in orig[emap[doc_w - 1] : smap[doc_w]]:
+            cur_sent += 1
+        ids[w] = cur_sent
+        tok = toks[w]
+        if tok in _SENTENCE_END_PUNCT or (
+            len(tok) > 1
+            and tok[-1] in _SENTENCE_END_PUNCT
+            and tok.lower() not in _SENTENCE_ABBREVS
+        ):
+            cur_sent += 1
+    host = torch.tensor(ids, dtype=torch.long)
+    if device.type == "cuda":
+        return host.pin_memory().to(device, non_blocking=True)
+    return host.to(device)
+
+
+def extract_entity_query_ids(batch, sample_index: int) -> Tuple[int, ...]:
+    """Return ``entities`` query IDs for ``sample_index`` from ``batch.query_layouts``."""
+    layouts = getattr(batch, "query_layouts", ())
+    if sample_index >= len(layouts) or layouts[sample_index] is None:
+        return ()
+    return tuple(
+        q.query_id for q in layouts[sample_index].queries if q.task_type == "entities"
+    )
+
+
 class RecordHead(nn.Module):
     """Unified natural / latent / anchorless instance formation head.
 
@@ -505,12 +935,25 @@ class RecordHead(nn.Module):
     def __init__(self, hidden_size: int, record_dim: int, instance_queries: int, link: bool = False,
                  coref: bool = False, link_geom_dim: int = 16, link_geom_activation: str = "none",
                  coref_distance: str = "scalar", coref_distance_dim: int = 16,
-                 max_field_tokens: int = 48, cluster_context: bool = False) -> None:
+                 max_field_tokens: int = 48, cluster_context: bool = False,
+                 seed_roles_from_entities: bool = False,
+                 role_entity_seed_min_logit: float = -2.0,
+                 role_entity_seed_top_k: int = 256,
+                 role_entity_compat: bool = False,
+                 link_structural_geom: bool = False,
+                 coref_sentence_feature: bool = False,
+                 candidate_span_content: bool = False,
+                 span_content_dim: int = 64,
+                 link_between_context: bool = False) -> None:
         super().__init__()
         self.hidden_size = hidden_size
         self.record_dim = record_dim
         self.instance_queries = instance_queries
         self.max_field_tokens = max_field_tokens
+        self.span_content_dim = max(int(span_content_dim), 1)
+        self.seed_roles_from_entities = bool(seed_roles_from_entities)
+        self.role_entity_seed_min_logit = float(role_entity_seed_min_logit)
+        self.role_entity_seed_top_k = int(role_entity_seed_top_k)
         # Minimum span-pair logit for TRAINING field candidates in `forward_group`,
         # mirroring the decode veto (`record_field_min_pair_logit` in decode_group).
         # -inf (default) = no training-side filter, the historical pool; train.py
@@ -520,7 +963,19 @@ class RecordHead(nn.Module):
         self.coref_distance, self.coref_distance_dim = coref_distance, coref_distance_dim
         # The trigger x argument junction (record_link_mode: junction). Built only when on, so
         # every existing checkpoint still loads strictly; `enable_link` adds it to a loaded model.
-        self.link = LinkJunction(hidden_size, record_dim, link_geom_dim, link_geom_activation) if link else None
+        self.link = (
+            LinkJunction(
+                hidden_size,
+                record_dim,
+                link_geom_dim,
+                link_geom_activation,
+                structural_geom=link_structural_geom,
+                between_context=link_between_context,
+                between_dim=self.span_content_dim,
+            )
+            if link
+            else None
+        )
         self.cluster_ctx = ClusterContextResidual(hidden_size) if cluster_context else None
 
         self.inst_proj = nn.Linear(hidden_size, record_dim)
@@ -530,7 +985,13 @@ class RecordHead(nn.Module):
         # The trigger x trigger coreference link (record_coref_link). Built only when on, like the junction.
         self.coref = None
         if coref:
-            self.coref = TriggerLink(hidden_size, record_dim, coref_distance, coref_distance_dim)
+            self.coref = TriggerLink(
+                hidden_size,
+                record_dim,
+                coref_distance,
+                coref_distance_dim,
+                sentence_feature=coref_sentence_feature,
+            )
             self.coref.init_from(self.inst_proj)
 
         self.object_head = nn.Linear(hidden_size, 1)
@@ -540,6 +1001,14 @@ class RecordHead(nn.Module):
         self.q_proj = nn.Linear(hidden_size, record_dim)
         self.k_proj = nn.Linear(hidden_size, record_dim)
         self.v_proj = nn.Linear(hidden_size, hidden_size)
+        self.role_entity_compat = (
+            RoleEntityCompat(hidden_size, record_dim) if role_entity_compat else None
+        )
+        self.span_content = (
+            RecordSpanContentResidual(hidden_size, self.span_content_dim)
+            if candidate_span_content
+            else None
+        )
 
     def enable_link(self) -> None:
         """Add the junction to an already-built head (a warm start from a checkpoint without it).
@@ -569,6 +1038,69 @@ class RecordHead(nn.Module):
             self.cluster_ctx = ClusterContextResidual(self.hidden_size).to(
                 device=ref.device, dtype=ref.dtype
             )
+
+    def enable_role_entity_compat(self) -> None:
+        """Add the zero-initialized role x entity compatibility residual on a warm start.
+        Call before the optimizer is built, or its parameters are never updated."""
+        if self.role_entity_compat is None:
+            ref = next(self.parameters())
+            self.role_entity_compat = RoleEntityCompat(
+                self.hidden_size, self.record_dim
+            ).to(device=ref.device, dtype=ref.dtype)
+
+    def enable_link_structural_geom(self) -> None:
+        """Add zero-initialized 4-feature structural geometry to LinkJunction on a warm start."""
+        self.enable_link()
+        self.link.enable_structural_geom()
+
+    def enable_coref_sentence_feature(self) -> None:
+        """Add zero-initialized sentence-boundary MLP to TriggerLink on a warm start."""
+        self.enable_coref_link()
+        self.coref.enable_sentence_feature()
+
+    def enable_candidate_span_content(self, content_dim: Optional[int] = None) -> None:
+        """Add zero-initialized O(1) prefix-sum interior span-content residual on a warm start."""
+        if content_dim is not None:
+            self.span_content_dim = max(int(content_dim), 1)
+        if self.span_content is None:
+            ref = next(self.parameters())
+            self.span_content = RecordSpanContentResidual(
+                self.hidden_size,
+                self.span_content_dim,
+                device=ref.device,
+                dtype=ref.dtype,
+            )
+        elif self.span_content.content_dim != self.span_content_dim:
+            raise ValueError(
+                f"record_span_content_dim ({self.span_content_dim}) conflicts with loaded "
+                f"RecordSpanContentResidual width ({self.span_content.content_dim})"
+            )
+
+    def enable_link_between_context(self, content_dim: Optional[int] = None) -> None:
+        """Add zero-initialized O(1) prefix-sum between-span context channel to LinkJunction on a warm start."""
+        if content_dim is not None:
+            self.span_content_dim = max(int(content_dim), 1)
+        self.enable_link()
+        if self.link.between_in is not None and self.link.between_dim != self.span_content_dim:
+            raise ValueError(
+                f"record_span_content_dim ({self.span_content_dim}) conflicts with loaded "
+                f"LinkJunction between_dim ({self.link.between_dim})"
+            )
+        self.link.enable_between_context(self.span_content_dim)
+
+    def needs_sentence_ids(self) -> bool:
+        """Return True when an active sub-module consumes per-token sentence indices."""
+        return bool(
+            (self.link is not None and getattr(self.link, "struct_geom", None) is not None)
+            or (self.coref is not None and getattr(self.coref, "sent_dist", None) is not None)
+        )
+
+    def needs_token_states(self) -> bool:
+        """Return True when an active sub-module consumes per-token encoder states."""
+        return bool(
+            getattr(self, "span_content", None) is not None
+            or (self.link is not None and getattr(self.link, "between_in", None) is not None)
+        )
 
     # ------------------------------------------------------------------ utils
     def _assign_logits(
@@ -876,6 +1408,10 @@ class RecordHead(nn.Module):
         candidates,                        # CandidateTensorBatch (sample slice via index)
         sample_index: int,
         cluster_context: Optional[Dict[Tuple[int, int], torch.Tensor]] = None,
+        entity_query_ids: Optional[Sequence[int]] = None,
+        doc_offset: int = 0,
+        sentence_ids: Optional[torch.Tensor] = None,
+        token_states: Optional[torch.Tensor] = None,
     ) -> RecordGroupOutput:
         """Decode one record group for one sample."""
         device = query_states.device
@@ -958,6 +1494,117 @@ class RecordHead(nn.Module):
             field_cand_logits.append(logits)
             field_spans_list.append(span_pairs)
 
+        ent_span_ctx: Dict[Tuple[int, int], torch.Tensor] = {}
+        want_ent_seed = (
+            bool(getattr(self, "seed_roles_from_entities", False))
+            and spec.task_type == "events"
+        )
+        want_ent_compat = (
+            getattr(self, "role_entity_compat", None) is not None
+            and spec.task_type == "events"
+        )
+        if (want_ent_seed or want_ent_compat) and entity_query_ids:
+            safe_ent_qids = [
+                int(qid) for qid in entity_query_ids if 0 <= int(qid) < query_count
+            ]
+            if safe_ent_qids:
+                ent_valid_rows = candidates.valid_mask[sample_index, safe_ent_qids].cpu().tolist()
+                ent_spans_rows = candidates.indices[sample_index, safe_ent_qids].cpu().tolist()
+                ent_logits_rows = candidates.pair_logits[sample_index, safe_ent_qids].cpu().tolist()
+
+                if want_ent_seed:
+                    seed_floor = max(
+                        min_logit,
+                        float(getattr(self, "role_entity_seed_min_logit", -2.0)),
+                    )
+                    seed_top_k = max(int(getattr(self, "role_entity_seed_top_k", 256)), 1)
+                    best_seed: Dict[Tuple[int, int], Tuple[float, int, int]] = {}
+                    for qid_e, ok_row, sp_row, lg_row in zip(
+                        safe_ent_qids, ent_valid_rows, ent_spans_rows, ent_logits_rows
+                    ):
+                        for c_idx, (ok, sp, lg) in enumerate(zip(ok_row, sp_row, lg_row)):
+                            if not ok:
+                                continue
+                            s_i, e_i = int(sp[0]), int(sp[1])
+                            if s_i < doc_offset or e_i <= s_i:
+                                continue
+                            if max_toks > 0 and (e_i - s_i) > max_toks:
+                                continue
+                            if lg < seed_floor:
+                                continue
+                            prev = best_seed.get((s_i, e_i))
+                            if prev is None or lg > prev[0]:
+                                best_seed[(s_i, e_i)] = (float(lg), qid_e, c_idx)
+                    if best_seed:
+                        ranked_seeds = sorted(
+                            best_seed.items(),
+                            key=lambda item: (-item[1][0], item[0][0], item[0][1]),
+                        )[:seed_top_k]
+                        seeded_total = 0
+                        for f_idx in range(len(field_specs)):
+                            if f_idx == anchor_f_idx:
+                                continue
+                            existing = {
+                                (int(sp[0]), int(sp[1])) for sp in field_spans_list[f_idx]
+                            }
+                            added = [
+                                (sp, qid_e, c_idx)
+                                for sp, (_lg, qid_e, c_idx) in ranked_seeds
+                                if sp not in existing
+                            ]
+                            if not added:
+                                continue
+                            seeded_total += len(added)
+                            q_idx = torch.tensor(
+                                [x[1] for x in added], dtype=torch.long, device=device
+                            )
+                            c_idx_t = torch.tensor(
+                                [x[2] for x in added], dtype=torch.long, device=device
+                            )
+                            add_spans = candidates.indices[sample_index, q_idx, c_idx_t].to(torch.long)
+                            add_logits = candidates.pair_logits[sample_index, q_idx, c_idx_t]
+                            add_states = cand_states_all[sample_index, q_idx, c_idx_t]
+                            add_mask = torch.ones(len(added), dtype=torch.bool, device=device)
+                            field_spans[f_idx] = torch.cat([field_spans[f_idx], add_spans], dim=0)
+                            field_cand_logits[f_idx] = torch.cat([field_cand_logits[f_idx], add_logits], dim=0)
+                            field_cand_states[f_idx] = torch.cat([field_cand_states[f_idx], add_states], dim=0)
+                            field_cand_mask[f_idx] = torch.cat([field_cand_mask[f_idx], add_mask], dim=0)
+                            field_spans_list[f_idx] = list(field_spans_list[f_idx]) + [
+                                [sp[0], sp[1]] for sp, _, _ in added
+                            ]
+                        if seeded_total and not getattr(self, "_entity_seed_logged", False):
+                            self._entity_seed_logged = True
+                            logger.info(
+                                "[treatment-gate] record_role_seed_from_entities active: seeded %d role candidate edges (min_logit=%.2f, top_k=%d)",
+                                seeded_total,
+                                seed_floor,
+                                seed_top_k,
+                            )
+
+                if want_ent_compat:
+                    compat_floor = max(min_logit, -10.0)
+                    span_hits: Dict[Tuple[int, int], List[Tuple[int, torch.Tensor]]] = {}
+                    for e_pos, (qid_e, ok_row, sp_row, lg_row) in enumerate(
+                        zip(safe_ent_qids, ent_valid_rows, ent_spans_rows, ent_logits_rows)
+                    ):
+                        for c_idx, (ok, sp, lg) in enumerate(zip(ok_row, sp_row, lg_row)):
+                            if not ok:
+                                continue
+                            s_i, e_i = int(sp[0]), int(sp[1])
+                            if s_i < doc_offset or e_i <= s_i:
+                                continue
+                            if max_toks > 0 and (e_i - s_i) > max_toks:
+                                continue
+                            if lg < compat_floor:
+                                continue
+                            span_hits.setdefault((s_i, e_i), []).append(
+                                (e_pos, candidates.pair_logits[sample_index, qid_e, c_idx])
+                            )
+                    if span_hits:
+                        ent_span_ctx = self.role_entity_compat.build_span_context(
+                            query_states[safe_ent_qids], span_hits
+                        )
+
         if self.cluster_ctx is not None and cluster_context:
             matched_cands = 0
             for f_idx, span_pairs in enumerate(field_spans_list):
@@ -984,6 +1631,31 @@ class RecordHead(nn.Module):
                     "[treatment-gate] record_cluster_context active: enriched %d candidate spans (gate=%.6f)",
                     matched_cands,
                     float(self.cluster_ctx.gate.detach().cpu().item()),
+                )
+
+        if (
+            getattr(self, "span_content", None) is not None
+            and token_states is not None
+            and token_states.shape[0] > 0
+        ):
+            content_prefix = self.span_content.build_prefix(token_states)
+            enriched_total = 0
+            for f_idx in range(len(field_cand_states)):
+                if field_cand_states[f_idx].shape[0] == 0:
+                    continue
+                enriched_total += int(field_cand_states[f_idx].shape[0])
+                field_cand_states[f_idx] = self.span_content.enrich_from_prefix(
+                    field_cand_states[f_idx],
+                    field_spans[f_idx],
+                    content_prefix,
+                )
+            if enriched_total and not getattr(self, "_span_content_logged", False):
+                self._span_content_logged = True
+                logger.info(
+                    "[treatment-gate] record_candidate_span_content active: enriched %d candidates (content_dim=%d, proj_out_norm=%.6f)",
+                    enriched_total,
+                    int(self.span_content.content_dim),
+                    float(self.span_content.proj_out.weight.detach().norm().cpu().item()),
                 )
 
         fq = query_states[safe_field_query_ids]                    # [F, H]
@@ -1031,12 +1703,49 @@ class RecordHead(nn.Module):
 
         assign_logits = self._assign_logits(inst_states, fq, field_cand_states)
         if self.link is not None and spec.mode == "natural" and inst_states.shape[0] > 0:
-            link = self.link(inst_states, fq, field_cand_states, anchor_spans, field_spans)
+            link_extra: Dict[str, Any] = {}
+            if getattr(self.link, "struct_geom", None) is not None:
+                link_extra["sentence_ids"] = sentence_ids
+            if getattr(self.link, "between_in", None) is not None:
+                link_extra["token_states"] = token_states
+            if link_extra:
+                link = self.link(
+                    inst_states, fq, field_cand_states, anchor_spans, field_spans,
+                    **link_extra,
+                )
+            else:
+                link = self.link(inst_states, fq, field_cand_states, anchor_spans, field_spans)
             assign_logits = [a if l is None else torch.cat([a[:, :1], a[:, 1:] + l], dim=-1)
                              for a, l in zip(assign_logits, link)]
+        if ent_span_ctx and self.role_entity_compat is not None and inst_states.shape[0] > 0:
+            compat_hits = 0
+            new_assign: List[torch.Tensor] = []
+            for f_idx, a in enumerate(assign_logits):
+                if f_idx == anchor_f_idx or a.shape[-1] <= 1:
+                    new_assign.append(a)
+                    continue
+                delta = self.role_entity_compat.score_field(
+                    fq[f_idx], field_spans_list[f_idx], ent_span_ctx
+                )
+                if delta is None:
+                    new_assign.append(a)
+                else:
+                    compat_hits += 1
+                    new_assign.append(torch.cat([a[:, :1], a[:, 1:] + delta.unsqueeze(0)], dim=-1))
+            assign_logits = new_assign
+            if compat_hits and not getattr(self, "_role_entity_compat_logged", False):
+                self._role_entity_compat_logged = True
+                logger.info(
+                    "[treatment-gate] record_role_entity_compat active: scored %d role fields (role_q_norm=%.6f)",
+                    compat_hits,
+                    float(self.role_entity_compat.role_q.weight.detach().norm().cpu().item()),
+                )
         coref_logits = None
         if self.coref is not None and spec.mode == "natural" and inst_states.shape[0] > 0:
-            coref_logits = self.coref(inst_states, anchor_spans)
+            if getattr(self.coref, "sent_dist", None) is not None:
+                coref_logits = self.coref(inst_states, anchor_spans, sentence_ids=sentence_ids)
+            else:
+                coref_logits = self.coref(inst_states, anchor_spans)
 
         return RecordGroupOutput(
             spec=spec,
@@ -1067,6 +1776,8 @@ __all__ = [
     "PackedRecordDecodeOutput",
     "packed_record_group_to_ragged",
     "RecordHead",
+    "RoleEntityCompat",
+    "extract_entity_query_ids",
     "DecodedRecord",
     "decode_group",
     "derive_count",
@@ -1097,6 +1808,72 @@ def _dedup_key(rec: DecodedRecord) -> Tuple:
     )
 
 
+def _resolve_within_instance_role_collisions(
+    rec: DecodedRecord,
+    group: RecordGroupOutput,
+) -> None:
+    """Resolve same-span cross-role collisions on one decoded record instance in place.
+
+    Non-anchor roles compete for each exact ``(start, end)`` span; the highest-scoring role wins
+    unless every pair among the kept roles appears in ``group.spec.shared_role_pairs``.
+    """
+    non_anchor = [
+        f for f in group.field_specs if f.query_id != group.spec.anchor_query_id
+    ]
+    if len(non_anchor) <= 1:
+        return
+    span_claims: Dict[Tuple[int, int], List[Tuple[float, int, int, str]]] = {}
+    for fspec in non_anchor:
+        qid = fspec.query_id
+        spans = rec.fields.get(qid)
+        if not spans:
+            continue
+        scores = rec.field_scores.get(qid) or [0.0] * len(spans)
+        best_by_span: Dict[Tuple[int, int], float] = {}
+        for sp, sc in zip(spans, scores):
+            val = float(sc)
+            if sp not in best_by_span or val > best_by_span[sp]:
+                best_by_span[sp] = val
+        for sp, best_sc in best_by_span.items():
+            span_claims.setdefault(sp, []).append(
+                (best_sc, -fspec.role_index, qid, fspec.name)
+            )
+
+    allowed_pairs = {tuple(sorted(p)) for p in group.spec.shared_role_pairs}
+    drop_on_qid: Dict[int, set] = {}
+    for sp, claims in span_claims.items():
+        if len(claims) <= 1:
+            continue
+        claims.sort(reverse=True)
+        kept: List[Tuple[int, str]] = []
+        for _sc, _neg_idx, qid, role_name in claims:
+            if all(
+                tuple(sorted((role_name, prev_role))) in allowed_pairs
+                for _prev_qid, prev_role in kept
+            ):
+                kept.append((qid, role_name))
+            else:
+                drop_on_qid.setdefault(qid, set()).add(sp)
+
+    for qid, to_drop in drop_on_qid.items():
+        spans = rec.fields.get(qid, [])
+        scores = rec.field_scores.get(qid, [])
+        new_spans: List[Tuple[int, int]] = []
+        new_scores: List[float] = []
+        for idx, sp in enumerate(spans):
+            if sp in to_drop:
+                continue
+            new_spans.append(sp)
+            if idx < len(scores):
+                new_scores.append(scores[idx])
+        if new_spans:
+            rec.fields[qid] = new_spans
+            rec.field_scores[qid] = new_scores
+        else:
+            rec.fields.pop(qid, None)
+            rec.field_scores.pop(qid, None)
+
+
 def decode_group(
     group: RecordGroupOutput,
     *,
@@ -1109,6 +1886,7 @@ def decode_group(
     max_field_tokens: int = 48,
     min_field_pair_logit: float = -10.0,
     doc_offset: int = 0,
+    within_instance_role_exclusive: bool = False,
 ) -> List[DecodedRecord]:
     """Decode one record group into a list of :class:`DecodedRecord`.
 
@@ -1327,8 +2105,31 @@ def decode_group(
                     selected.append(span)
                     selected_scores.append(probability)
                 if selected:
+                    if (
+                        fspec.max_fillers is not None
+                        and len(selected) > fspec.max_fillers
+                    ):
+                        keep_order = sorted(
+                            range(len(selected)),
+                            key=lambda idx: (
+                                -selected_scores[idx],
+                                selected[idx][0],
+                                selected[idx][1],
+                                idx,
+                            ),
+                        )[: fspec.max_fillers]
+                        keep_order.sort()
+                        selected = [selected[idx] for idx in keep_order]
+                        selected_scores = [selected_scores[idx] for idx in keep_order]
                     rec.fields.setdefault(qid, []).extend(selected)
                     rec.field_scores.setdefault(qid, []).extend(selected_scores)
+        effective_role_exclusive = (
+            group.spec.within_instance_role_exclusive
+            if group.spec.within_instance_role_exclusive is not None
+            else bool(within_instance_role_exclusive)
+        )
+        if effective_role_exclusive and rec.fields:
+            _resolve_within_instance_role_collisions(rec, group)
         if rec.fields:
             records.append(rec)
 

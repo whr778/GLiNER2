@@ -214,6 +214,10 @@ def resync_derived_settings(model, settings: BoundaryHeadSettings) -> int:
     decoder = getattr(model, "record_decoder", None)
     if decoder is not None and hasattr(decoder, "max_field_tokens"):
         decoder.max_field_tokens = settings.record_field_max_tokens
+    if decoder is not None and hasattr(decoder, "seed_roles_from_entities"):
+        decoder.seed_roles_from_entities = bool(settings.record_role_seed_from_entities)
+        decoder.role_entity_seed_min_logit = float(settings.record_role_entity_seed_min_logit)
+        decoder.role_entity_seed_top_k = int(settings.record_role_entity_seed_top_k)
     return n
 
 
@@ -1900,6 +1904,15 @@ class BoundaryExtractorModel(BaseExtractorModel):
                 coref_distance_dim=settings.coref_link_distance_dim,
                 max_field_tokens=settings.record_field_max_tokens,
                 cluster_context=settings.record_cluster_context,
+                seed_roles_from_entities=settings.record_role_seed_from_entities,
+                role_entity_seed_min_logit=settings.record_role_entity_seed_min_logit,
+                role_entity_seed_top_k=settings.record_role_entity_seed_top_k,
+                role_entity_compat=settings.record_role_entity_compat,
+                link_structural_geom=settings.record_link_structural_geom,
+                coref_sentence_feature=settings.coref_link_sentence_feature,
+                candidate_span_content=settings.record_candidate_span_content,
+                span_content_dim=settings.record_span_content_dim,
+                link_between_context=settings.record_link_between_context,
             )
             # NOTE: `field_min_pair_logit` is NOT set here. Decode reads
             # `boundary_settings.record_field_min_pair_logit`; train.py copies
@@ -3017,6 +3030,23 @@ class BoundaryExtractorModel(BaseExtractorModel):
                 sample_cluster_ctx = build_cluster_context(
                     doc_states_i, batch.coref_mentions[i], offset_i
                 )
+            sample_sentence_ids = None
+            if (
+                hasattr(self.record_decoder, "needs_sentence_ids")
+                and self.record_decoder.needs_sentence_ids()
+            ):
+                from gliner2.models.boundary.records import build_word_sentence_ids
+
+                sample_sentence_ids = build_word_sentence_ids(
+                    batch, i, core["word_offsets"][i], device
+                )
+            sample_token_states = None
+            if (
+                hasattr(self.record_decoder, "needs_token_states")
+                and self.record_decoder.needs_token_states()
+            ):
+                t_len_i = int(core["text_lengths"][i].item())
+                sample_token_states = core["text_states"][i, :t_len_i]
             for group_index, (task_index, spec) in enumerate(specs.items()):
                 recs = [r for r in sample_records if r.task_index == task_index]
                 try:
@@ -3048,10 +3078,25 @@ class BoundaryExtractorModel(BaseExtractorModel):
                             group, recs, gold_indicator=gold_indicator
                         )
                     else:
+                        fg_kwargs: Dict[str, Any] = {}
                         if sample_cluster_ctx:
+                            fg_kwargs["cluster_context"] = sample_cluster_ctx
+                        if sample_sentence_ids is not None:
+                            fg_kwargs["sentence_ids"] = sample_sentence_ids
+                        if sample_token_states is not None:
+                            fg_kwargs["token_states"] = sample_token_states
+                        if (
+                            getattr(self.record_decoder, "seed_roles_from_entities", False)
+                            or getattr(self.record_decoder, "role_entity_compat", None) is not None
+                        ):
+                            from gliner2.models.boundary.records import extract_entity_query_ids
+                            ent_qids = extract_entity_query_ids(batch, i)
+                            if ent_qids:
+                                fg_kwargs["entity_query_ids"] = ent_qids
+                                fg_kwargs["doc_offset"] = core["word_offsets"][i]
+                        if fg_kwargs:
                             group = self.record_decoder.forward_group(
-                                spec, query_states_i, candidates, i,
-                                cluster_context=sample_cluster_ctx,
+                                spec, query_states_i, candidates, i, **fg_kwargs
                             )
                         else:
                             group = self.record_decoder.forward_group(

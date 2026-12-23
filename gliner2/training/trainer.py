@@ -203,12 +203,36 @@ def describe_links(model) -> List[str]:
     link = getattr(dec, "link", None)
     if link is not None:
         lines.append(f"[junction] geometry channel: width {link.geom.weight.shape[0]}, activation {link.geom_activation}")
+        if getattr(link, "struct_geom", None) is not None:
+            lines.append(
+                f"[junction] structural geometry: 4 features -> width {link.struct_geom.weight.shape[0]}"
+            )
+        if getattr(link, "between_in", None) is not None:
+            lines.append(
+                f"[junction] between-span context: prefix-sum width {link.between_in.out_features} (directional)"
+            )
+    span_content = getattr(dec, "span_content", None)
+    if span_content is not None:
+        lines.append(
+            f"[record decoder] candidate span content: prefix-sum width {span_content.content_dim}"
+        )
+    if getattr(dec, "seed_roles_from_entities", False):
+        lines.append(
+            f"[record decoder] entity-to-role seeding: min_logit {dec.role_entity_seed_min_logit}, top_k {dec.role_entity_seed_top_k}"
+        )
+    compat = getattr(dec, "role_entity_compat", None)
+    if compat is not None:
+        lines.append(f"[record decoder] role_entity_compat: dim {compat.role_q.out_features}")
     for name, mod in (("coref link (trigger)", getattr(dec, "coref", None)), ("mention link (entity)", getattr(m, "mention_link", None))):
         if mod is not None:
             if isinstance(mod.dist, nn.Sequential):
                 lines.append(f"[{name}] distance mlp, width {mod.dist[0].weight.shape[0]}")
             else:
                 lines.append(f"[{name}] distance scalar")
+            if getattr(mod, "sent_dist", None) is not None:
+                lines.append(
+                    f"[{name}] sentence feature: mlp width {mod.sent_dist[0].weight.shape[0]}"
+                )
     scorer = getattr(m, "relation_scorer", None)
     if scorer is not None and isinstance(getattr(scorer, "mlp", None), nn.Sequential) and len(scorer.mlp) > 1:
         act = scorer.mlp[1]

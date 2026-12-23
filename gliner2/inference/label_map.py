@@ -66,8 +66,17 @@ def _event(spec, fn):
     for key in ("roles", "exclusive_roles"):
         if key in spec:
             spec[key] = _labels(spec[key], fn)
-    if "role_descriptions" in spec:
-        spec["role_descriptions"] = _labels(spec["role_descriptions"], fn)
+    for key in ("role_descriptions", "role_max_fillers", "role_cardinalities"):
+        if isinstance(spec.get(key), Mapping):
+            spec[key] = _labels(dict(spec[key]), fn)
+    if isinstance(spec.get("shared_role_pairs"), (list, tuple)):
+        pairs = []
+        for pair in spec["shared_role_pairs"]:
+            if isinstance(pair, (list, tuple)) and len(pair) == 2:
+                a, b = sorted((fn(pair[0]), fn(pair[1])))
+                if a != b and [a, b] not in pairs:
+                    pairs.append([a, b])
+        spec["shared_role_pairs"] = pairs
     return spec
 
 
@@ -135,6 +144,12 @@ def _record_metadata(meta: Mapping[str, Any], fn) -> Dict[str, Any]:
                 new_block["anchor"] = fn(new_block["anchor"])
             if isinstance(new_block.get("fields"), Mapping):
                 new_block["fields"] = {fn(fk): fv for fk, fv in new_block["fields"].items()}
+            if isinstance(new_block.get("shared_role_pairs"), (list, tuple)):
+                new_block["shared_role_pairs"] = [
+                    sorted((fn(p[0]), fn(p[1])))
+                    for p in new_block["shared_role_pairs"]
+                    if isinstance(p, (list, tuple)) and len(p) == 2 and fn(p[0]) != fn(p[1])
+                ]
             out.setdefault(new_name, new_block)
         else:
             out.setdefault(new_name, copy.deepcopy(block))
@@ -181,6 +196,12 @@ def apply_label_map(schema: Mapping[str, Any], label_map: Optional[Mapping[str, 
     if out.get("events") is not None:
         ev = tracked("events")
         out["events"] = {ev(t): _event(spec, ev) for t, spec in out["events"].items()}
+        if isinstance(out.get("event_descriptions"), Mapping):
+            out["event_descriptions"] = _labels(dict(out["event_descriptions"]), ev)
+        if isinstance(out.get("event_role_descriptions"), Mapping):
+            out["event_role_descriptions"] = _nested_struct_field_map(
+                out["event_role_descriptions"], ev
+            )
         if isinstance(out.get("record_metadata"), Mapping) and orig_event_names:
             ev_meta = {k: v for k, v in out["record_metadata"].items() if k in orig_event_names}
             if ev_meta:
@@ -189,6 +210,12 @@ def apply_label_map(schema: Mapping[str, Any], label_map: Optional[Mapping[str, 
                     nb = copy.deepcopy(dict(block)) if isinstance(block, Mapping) else copy.deepcopy(block)
                     if isinstance(nb, dict) and isinstance(nb.get("fields"), Mapping):
                         nb["fields"] = {ev(fk): fv for fk, fv in nb["fields"].items()}
+                    if isinstance(nb, dict) and isinstance(nb.get("shared_role_pairs"), (list, tuple)):
+                        nb["shared_role_pairs"] = [
+                            sorted((ev(p[0]), ev(p[1])))
+                            for p in nb["shared_role_pairs"]
+                            if isinstance(p, (list, tuple)) and len(p) == 2 and ev(p[0]) != ev(p[1])
+                        ]
                     mapped_ev_meta[ev(k)] = nb
                 rest = {k: v for k, v in out["record_metadata"].items() if k not in orig_event_names}
                 out["record_metadata"] = {**rest, **mapped_ev_meta}

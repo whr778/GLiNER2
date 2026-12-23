@@ -171,12 +171,24 @@ class BoundaryHeadSettings:
     # GELU inside the geometry channel (none = the historical affine term). With it the channel is a per-role MLP
     # over (order, log distance) and its width is real capacity. Forward-only: no tensors change.
     record_link_geom_activation: str = "none"  # "none" | "gelu"
+    # Zero-initialized 4-feature structural geometry channel on LinkJunction
+    # (cand_inside_trig, trig_inside_cand, span_iou, log1p_sentence_distance).
+    # Added via enable_link_structural_geom() on warm starts; bit-identical at step 0.
+    record_link_structural_geom: bool = False
+    # Zero-initialized O(1) prefix-sum interior span-content residual on RecordHead candidates
+    # and strictly-between-span token-context channel on LinkJunction.
+    record_candidate_span_content: bool = False
+    record_span_content_dim: int = 64
+    record_link_between_context: bool = False
     # The DISTANCE term of the trigger and entity coreference links (TriggerLink, MentionLink): "scalar" (historical)
     # = Linear(1, 1) on log1p(distance); "mlp" = Linear(1, dim) -> GELU -> Linear(dim, 1), last layer zero so it is
     # 0 at init. Measured on the 30k control (2026-10-22): the scalar term is 66-68% of the coref score and REMOVING
     # it raises the coref pair AUC (CASIE 0.932 -> 0.944, CMNEE 0.743 -> 0.814). STRUCTURAL: new parameter names.
     coref_link_distance: str = "scalar"  # "scalar" | "mlp"
     coref_link_distance_dim: int = 16
+    # Zero-initialized 2-feature sentence-boundary MLP (same_sentence, log1p_sentence_distance) on TriggerLink.
+    # Added via enable_coref_sentence_feature() on warm starts; bit-identical at step 0.
+    coref_link_sentence_feature: bool = False
     boundary_focal_gamma_positive: float = 0.0
     boundary_focal_gamma_negative: float = 2.0
     boundary_focal_clip: float = 0.05
@@ -330,6 +342,19 @@ class BoundaryHeadSettings:
     # instances that score a shared argument candidate above the field gate merge, unioning triggers.
     # Eval-time, opt-in; False is bit-identical.
     record_merge_coreferent: str = "off"   # "off" | "args" (3b-i, traced NEGATIVE) | "link" (3b-ii)
+    # DECODE: within a single decoded record/event instance, resolve cross-role collisions on the
+    # same non-anchor (start, end) span to the highest-scoring role (respecting any per-schema
+    # `shared_role_pairs` exemptions). Off by default so existing checkpoints decode bit-identically.
+    record_within_instance_role_exclusive: bool = False
+    # Seed non-anchor event role candidate pools in `RecordHead.forward_group` with high-scoring
+    # `entities` query proposals from the same forward pass (Phase 0 measured 52.9%-59.7% of
+    # unproposed gold event arguments already proposed by entity queries). Non-structural; off by default.
+    record_role_seed_from_entities: bool = False
+    record_role_entity_seed_min_logit: float = -2.0
+    record_role_entity_seed_top_k: int = 256
+    # Zero-initialized role x entity-type compatibility residual (`RoleEntityCompat`) on non-anchor
+    # event roles. Off by default; added via `enable_role_entity_compat()` on warm starts.
+    record_role_entity_compat: bool = False
     record_loss_weight: float = 1.0
     # TRAINING ONLY: probability that a record ANCHOR query's gold spans are injected
     # into the candidate pool, overriding the annealed `gold_injection_prob` for those
@@ -602,8 +627,23 @@ def validate_boundary_head(values: Mapping[str, Any]) -> dict:
         "record_drop_anchor_field_loss": bool(values.get("record_drop_anchor_field_loss", d.record_drop_anchor_field_loss)),
         "record_link_geom_dim": int(values.get("record_link_geom_dim", d.record_link_geom_dim)),
         "record_link_geom_activation": str(values.get("record_link_geom_activation", d.record_link_geom_activation)),
+        "record_link_structural_geom": bool(
+            values.get("record_link_structural_geom", d.record_link_structural_geom)
+        ),
+        "record_candidate_span_content": bool(
+            values.get("record_candidate_span_content", d.record_candidate_span_content)
+        ),
+        "record_span_content_dim": int(
+            values.get("record_span_content_dim", d.record_span_content_dim)
+        ),
+        "record_link_between_context": bool(
+            values.get("record_link_between_context", d.record_link_between_context)
+        ),
         "coref_link_distance": str(values.get("coref_link_distance", d.coref_link_distance)),
         "coref_link_distance_dim": int(values.get("coref_link_distance_dim", d.coref_link_distance_dim)),
+        "coref_link_sentence_feature": bool(
+            values.get("coref_link_sentence_feature", d.coref_link_sentence_feature)
+        ),
         "boundary_focal_gamma_positive": float(
             values.get("boundary_focal_gamma_positive", d.boundary_focal_gamma_positive)
         ),
@@ -812,6 +852,36 @@ def validate_boundary_head(values: Mapping[str, Any]) -> dict:
         ),
         "record_merge_coreferent": {True: "args", False: "off"}.get(values.get("record_merge_coreferent", d.record_merge_coreferent),
                                                                  values.get("record_merge_coreferent", d.record_merge_coreferent)),
+        "record_within_instance_role_exclusive": bool(
+            values.get(
+                "record_within_instance_role_exclusive",
+                d.record_within_instance_role_exclusive,
+            )
+        ),
+        "record_role_seed_from_entities": bool(
+            values.get(
+                "record_role_seed_from_entities",
+                d.record_role_seed_from_entities,
+            )
+        ),
+        "record_role_entity_seed_min_logit": float(
+            values.get(
+                "record_role_entity_seed_min_logit",
+                d.record_role_entity_seed_min_logit,
+            )
+        ),
+        "record_role_entity_seed_top_k": int(
+            values.get(
+                "record_role_entity_seed_top_k",
+                d.record_role_entity_seed_top_k,
+            )
+        ),
+        "record_role_entity_compat": bool(
+            values.get(
+                "record_role_entity_compat",
+                d.record_role_entity_compat,
+            )
+        ),
         "record_loss_weight": float(
             values.get("record_loss_weight", d.record_loss_weight)
         ),
@@ -929,11 +999,35 @@ def validate_boundary_head(values: Mapping[str, Any]) -> dict:
         raise ValueError("boundary_head.record_link_column_weight needs record_link_mode: junction")
     if result["record_link_mode"] == "junction" and result.get("candidate_pool") == "shared":
         raise ValueError("boundary_head.record_link_mode: junction is implemented for candidate_pool: per_query only")
+    if result["record_link_structural_geom"] and result["record_link_mode"] != "junction":
+        raise ValueError("boundary_head.record_link_structural_geom needs record_link_mode: junction")
+    if result["record_link_structural_geom"] and result.get("candidate_pool") == "shared":
+        raise ValueError("boundary_head.record_link_structural_geom is implemented for candidate_pool: per_query only")
+    if result["record_span_content_dim"] < 1:
+        raise ValueError("boundary_head.record_span_content_dim must be >= 1")
+    if result["record_candidate_span_content"] and result.get("candidate_pool") == "shared":
+        raise ValueError("boundary_head.record_candidate_span_content is implemented for candidate_pool: per_query only")
+    if result["record_link_between_context"] and result["record_link_mode"] != "junction":
+        raise ValueError("boundary_head.record_link_between_context needs record_link_mode: junction")
+    if result["record_link_between_context"] and result.get("candidate_pool") == "shared":
+        raise ValueError("boundary_head.record_link_between_context is implemented for candidate_pool: per_query only")
+    if result["coref_link_sentence_feature"] and not result["record_coref_link"]:
+        raise ValueError("boundary_head.coref_link_sentence_feature needs record_coref_link: true")
+    if result["coref_link_sentence_feature"] and result.get("candidate_pool") == "shared":
+        raise ValueError("boundary_head.coref_link_sentence_feature is implemented for candidate_pool: per_query only")
     if result["record_drop_anchor_field_loss"] and result.get("candidate_pool") == "shared":
         raise ValueError("boundary_head.record_drop_anchor_field_loss is implemented for candidate_pool: per_query only "
                          "(the dense shared-pool loss would ignore it)")
     if result["record_cluster_context"] and result.get("candidate_pool") == "shared":
         raise ValueError("boundary_head.record_cluster_context is implemented for candidate_pool: per_query only")
+    if result["record_role_seed_from_entities"] and result.get("candidate_pool") == "shared":
+        raise ValueError("boundary_head.record_role_seed_from_entities is implemented for candidate_pool: per_query only")
+    if result["record_role_entity_compat"] and result.get("candidate_pool") == "shared":
+        raise ValueError("boundary_head.record_role_entity_compat is implemented for candidate_pool: per_query only")
+    if not math.isfinite(result["record_role_entity_seed_min_logit"]):
+        raise ValueError("boundary_head.record_role_entity_seed_min_logit must be finite")
+    if result["record_role_entity_seed_top_k"] < 1:
+        raise ValueError("boundary_head.record_role_entity_seed_top_k must be >= 1")
     if result["record_role_hard_negatives"] < 0:
         raise ValueError("boundary_head.record_role_hard_negatives must be >= 0")
     if (
