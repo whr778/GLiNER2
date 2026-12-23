@@ -31,6 +31,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from torch.utils.checkpoint import checkpoint as _grad_checkpoint
 
 from gliner2.models.boundary.distance_bias import build_distance_bias
 
@@ -383,11 +384,11 @@ class TriggerLink(nn.Module):
             self.w.weight.copy_(proj.weight)
             self.w.bias.copy_(proj.bias)
 
-    def forward(
+    def _score_pairs(
         self,
         inst_states: torch.Tensor,
         inst_spans: torch.Tensor,
-        sentence_ids: Optional[torch.Tensor] = None,
+        sentence_ids: Optional[torch.Tensor],
     ) -> torch.Tensor:
         z = self.w(inst_states)                                                  # [Ni, D]
         mid = (inst_spans[:, 0] + inst_spans[:, 1]).float() / 2
@@ -402,17 +403,39 @@ class TriggerLink(nn.Module):
                 sent_delta = (sent_mid[:, None] - sent_mid[None, :]).abs()
                 same_sent = ((s0[:, None] >= 0) & (s0[None, :] >= 0) & (sent_delta < 0.5)).float()
                 s_feats = torch.stack([same_sent, torch.log1p(sent_delta)], dim=-1).to(z.dtype)
-                if not getattr(self, "_sent_dist_logged", False):
-                    self._sent_dist_logged = True
-                    logger.info(
-                        "[treatment-gate] coref_link_sentence_feature active: instances=%d, last_weight_norm=%.6f",
-                        int(inst_states.shape[0]),
-                        float(self.sent_dist[-1].weight.detach().norm().cpu().item()),
-                    )
             else:
                 s_feats = z.new_zeros((inst_states.shape[0], inst_states.shape[0], 2))
             score = score + self.sent_dist(s_feats).squeeze(-1)
         return score
+
+    def forward(
+        self,
+        inst_states: torch.Tensor,
+        inst_spans: torch.Tensor,
+        sentence_ids: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
+        if (
+            self.sent_dist is not None
+            and sentence_ids is not None
+            and sentence_ids.numel() > 0
+            and not getattr(self, "_sent_dist_logged", False)
+        ):
+            self._sent_dist_logged = True
+            logger.info(
+                "[treatment-gate] coref_link_sentence_feature active: instances=%d, last_weight_norm=%.6f",
+                int(inst_states.shape[0]),
+                float(self.sent_dist[-1].weight.detach().norm().cpu().item()),
+            )
+        if self.training and torch.is_grad_enabled() and inst_states.shape[0] >= 64:
+            return _grad_checkpoint(
+                self._score_pairs,
+                inst_states,
+                inst_spans,
+                sentence_ids,
+                use_reentrant=False,
+                preserve_rng_state=False,
+            )
+        return self._score_pairs(inst_states, inst_spans, sentence_ids)
 
 
 class LinkJunction(nn.Module):
@@ -556,6 +579,59 @@ class LinkJunction(nn.Module):
             sent_dist = torch.zeros_like(iou)
         return torch.stack([cand_inside_trig, trig_inside_cand, iou, sent_dist], dim=-1)
 
+    def _score_field(
+        self,
+        u: torch.Tensor,
+        fq_f: torch.Tensor,
+        cand: torch.Tensor,
+        inst_spans: torch.Tensor,
+        f_spans: torch.Tensor,
+        sentence_ids: Optional[torch.Tensor],
+        between_prefix: Optional[torch.Tensor],
+    ) -> torch.Tensor:
+        gate = torch.sigmoid(self.gate(fq_f))                                      # [D]
+        bilinear = (u * gate) @ self.v(cand).t() / math.sqrt(self.dim)             # [Ni, Cf]
+        feats = self._geometry(inst_spans, f_spans).to(cand.dtype)
+        hidden = self.geom(feats)
+        if self.geom_activation == "gelu":
+            hidden = F.gelu(hidden)
+        geo = hidden @ self.geom_q(fq_f)
+        if self.struct_geom is not None and self.struct_geom_q is not None:
+            s_feats = self._structural_geometry(
+                inst_spans, f_spans, sentence_ids
+            ).to(cand.dtype)
+            s_hidden = self.struct_geom(s_feats)
+            if self.geom_activation == "gelu":
+                s_hidden = F.gelu(s_hidden)
+            geo = geo + (
+                s_hidden @ self.struct_geom_q(fq_f)
+            ) / math.sqrt(self.geom_dim)
+        if between_prefix is not None and self.between_q is not None:
+            ts = inst_spans[:, 0:1]
+            te = inst_spans[:, 1:2]
+            cs = f_spans[None, :, 0]
+            ce = f_spans[None, :, 1]
+            bs = torch.minimum(te, ce)
+            be = torch.maximum(ts, cs)
+            pooled = F.gelu(
+                _interval_mean_from_prefix(
+                    between_prefix, bs, be, self.between_q.weight.dtype
+                )
+            )
+            q_after, q_before = self.between_q(
+                fq_f.to(dtype=self.between_q.weight.dtype)
+            ).chunk(2, dim=-1)
+            btw_score = (
+                torch.where(
+                    te <= cs,
+                    pooled @ q_after,
+                    pooled @ q_before,
+                )
+                / math.sqrt(self.between_dim)
+            ).to(dtype=geo.dtype)
+            geo = geo + btw_score
+        return bilinear + geo
+
     def forward(
         self,
         inst_states,
@@ -565,11 +641,12 @@ class LinkJunction(nn.Module):
         field_spans,
         sentence_ids: Optional[torch.Tensor] = None,
         token_states: Optional[torch.Tensor] = None,
+        between_prefix: Optional[torch.Tensor] = None,
     ) -> List[torch.Tensor]:
         u = self.u(inst_states)                                    # [Ni, D]
-        between_prefix = None
         if (
-            self.between_in is not None
+            between_prefix is None
+            and self.between_in is not None
             and self.between_q is not None
             and token_states is not None
             and token_states.shape[0] > 0
@@ -580,54 +657,41 @@ class LinkJunction(nn.Module):
         out = []
         logged_struct = False
         logged_between = False
+        use_ckpt = bool(self.training and torch.is_grad_enabled())
+        has_struct = self.struct_geom is not None and self.struct_geom_q is not None
+        has_between = between_prefix is not None and self.between_q is not None
         for f, cand in enumerate(field_cand_states):
             if cand.shape[0] == 0:
                 out.append(None)
                 continue
-            gate = torch.sigmoid(self.gate(field_query_states[f]))   # [D]
-            bilinear = (u * gate) @ self.v(cand).t() / math.sqrt(self.dim)          # [Ni, Cf]
-            feats = self._geometry(inst_spans, field_spans[f]).to(cand.dtype)
-            hidden = self.geom(feats)
-            if self.geom_activation == "gelu":
-                hidden = F.gelu(hidden)
-            geo = hidden @ self.geom_q(field_query_states[f])
-            if self.struct_geom is not None and self.struct_geom_q is not None:
-                s_feats = self._structural_geometry(
-                    inst_spans, field_spans[f], sentence_ids
-                ).to(cand.dtype)
-                s_hidden = self.struct_geom(s_feats)
-                if self.geom_activation == "gelu":
-                    s_hidden = F.gelu(s_hidden)
-                geo = geo + (
-                    s_hidden @ self.struct_geom_q(field_query_states[f])
-                ) / math.sqrt(self.geom_dim)
-                logged_struct = True
-            if between_prefix is not None and self.between_q is not None:
-                ts = inst_spans[:, 0:1]
-                te = inst_spans[:, 1:2]
-                cs = field_spans[f][None, :, 0]
-                ce = field_spans[f][None, :, 1]
-                bs = torch.minimum(te, ce)
-                be = torch.maximum(ts, cs)
-                pooled = F.gelu(
-                    _interval_mean_from_prefix(
-                        between_prefix, bs, be, self.between_q.weight.dtype
-                    )
+            if use_ckpt and (inst_spans.shape[0] * cand.shape[0] >= 4096):
+                score = _grad_checkpoint(
+                    self._score_field,
+                    u,
+                    field_query_states[f],
+                    cand,
+                    inst_spans,
+                    field_spans[f],
+                    sentence_ids,
+                    between_prefix,
+                    use_reentrant=False,
+                    preserve_rng_state=False,
                 )
-                q_after, q_before = self.between_q(
-                    field_query_states[f].to(dtype=self.between_q.weight.dtype)
-                ).chunk(2, dim=-1)
-                btw_score = (
-                    torch.where(
-                        te <= cs,
-                        pooled @ q_after,
-                        pooled @ q_before,
-                    )
-                    / math.sqrt(self.between_dim)
-                ).to(dtype=geo.dtype)
-                geo = geo + btw_score
+            else:
+                score = self._score_field(
+                    u,
+                    field_query_states[f],
+                    cand,
+                    inst_spans,
+                    field_spans[f],
+                    sentence_ids,
+                    between_prefix,
+                )
+            if has_struct:
+                logged_struct = True
+            if has_between:
                 logged_between = True
-            out.append(bilinear + geo)
+            out.append(score)
         if (
             logged_struct
             and self.struct_geom_q is not None
@@ -646,10 +710,15 @@ class LinkJunction(nn.Module):
             and not getattr(self, "_between_ctx_logged", False)
         ):
             self._between_ctx_logged = True
+            tok_len = (
+                int(token_states.shape[0])
+                if token_states is not None
+                else max(int(between_prefix.shape[0]) - 1, 0)
+            )
             logger.info(
                 "[treatment-gate] record_link_between_context active: between_dim=%d, token_len=%d, between_q_norm=%.6f",
                 int(self.between_dim),
-                int(token_states.shape[0]),
+                tok_len,
                 float(self.between_q.weight.detach().norm().cpu().item()),
             )
         return out
@@ -1144,6 +1213,27 @@ class RecordHead(nn.Module):
             or (self.link is not None and getattr(self.link, "between_in", None) is not None)
         )
 
+    def prepare_token_state_cache(
+        self, token_states: Optional[torch.Tensor]
+    ) -> Optional[Dict[str, Any]]:
+        """Precompute sample-level prefix sums once across all record groups of a document."""
+        if token_states is None or token_states.shape[0] == 0:
+            return None
+        cache: Dict[str, Any] = {}
+        if getattr(self, "span_content", None) is not None:
+            cache["content_prefix"] = self.span_content.build_prefix(token_states)
+        if (
+            self.link is not None
+            and getattr(self.link, "between_in", None) is not None
+            and getattr(self.link, "between_q", None) is not None
+        ):
+            cache["between_prefix"] = _build_prefix_sum(
+                self.link.between_in(
+                    token_states.to(dtype=self.link.between_in.weight.dtype)
+                )
+            )
+        return cache or None
+
     # ------------------------------------------------------------------ utils
     def _assign_logits(
         self,
@@ -1568,6 +1658,7 @@ class RecordHead(nn.Module):
         sentence_ids: Optional[torch.Tensor] = None,
         token_states: Optional[torch.Tensor] = None,
         entity_role_cache: Optional[Dict[str, Any]] = None,
+        token_state_cache: Optional[Dict[str, Any]] = None,
     ) -> RecordGroupOutput:
         """Decode one record group for one sample."""
         device = query_states.device
@@ -1743,12 +1834,17 @@ class RecordHead(nn.Module):
                     float(self.cluster_ctx.gate.detach().cpu().item()),
                 )
 
+        content_prefix = (
+            token_state_cache.get("content_prefix") if token_state_cache else None
+        )
         if (
-            getattr(self, "span_content", None) is not None
+            content_prefix is None
+            and getattr(self, "span_content", None) is not None
             and token_states is not None
             and token_states.shape[0] > 0
         ):
             content_prefix = self.span_content.build_prefix(token_states)
+        if content_prefix is not None and getattr(self, "span_content", None) is not None:
             enriched_total = 0
             for f_idx in range(len(field_cand_states)):
                 if field_cand_states[f_idx].shape[0] == 0:
@@ -1817,7 +1913,13 @@ class RecordHead(nn.Module):
             if getattr(self.link, "struct_geom", None) is not None:
                 link_extra["sentence_ids"] = sentence_ids
             if getattr(self.link, "between_in", None) is not None:
-                link_extra["token_states"] = token_states
+                between_prefix = (
+                    token_state_cache.get("between_prefix") if token_state_cache else None
+                )
+                if between_prefix is not None:
+                    link_extra["between_prefix"] = between_prefix
+                else:
+                    link_extra["token_states"] = token_states
             if link_extra:
                 link = self.link(
                     inst_states, fq, field_cand_states, anchor_spans, field_spans,

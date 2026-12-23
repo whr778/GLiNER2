@@ -25,8 +25,8 @@ training:
   experiment_name: ev36_wiki_control
   data_parallel: false
   num_epochs: 10
-  batch_size: 4
-  gradient_accumulation_steps: 2
+  batch_size: 2
+  gradient_accumulation_steps: 4
   encoder_lr: 2.0e-5
   task_lr: 2.0e-4
   encoder_lr_backbone_only: true

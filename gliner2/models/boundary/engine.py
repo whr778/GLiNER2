@@ -1344,6 +1344,12 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
                 else core["text_states"].shape[1]
             )
             fg_kwargs["token_states"] = core["text_states"][sample_index, :t_len_i]
+            if hasattr(self.record_decoder, "prepare_token_state_cache"):
+                tok_cache = self.record_decoder.prepare_token_state_cache(
+                    fg_kwargs["token_states"]
+                )
+                if tok_cache is not None:
+                    fg_kwargs["token_state_cache"] = tok_cache
         if (
             (
                 getattr(self.record_decoder, "seed_roles_from_entities", False)

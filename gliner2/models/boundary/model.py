@@ -2858,6 +2858,8 @@ class BoundaryExtractorModel(BaseExtractorModel):
             except RuntimeError as exc:
                 if is_fatal_device_error(exc):
                     raise
+                if isinstance(exc, torch.cuda.OutOfMemoryError) and torch.cuda.is_available():
+                    torch.cuda.empty_cache()
                 _note_dropped_aux_loss("record_runtime_error")
                 logger.warning(
                     "Dropped record auxiliary loss after RuntimeError: %s", exc
@@ -3041,12 +3043,17 @@ class BoundaryExtractorModel(BaseExtractorModel):
                     batch, i, core["word_offsets"][i], device
                 )
             sample_token_states = None
+            sample_token_cache = None
             if (
                 hasattr(self.record_decoder, "needs_token_states")
                 and self.record_decoder.needs_token_states()
             ):
                 t_len_i = int(core["text_lengths"][i].item())
                 sample_token_states = core["text_states"][i, :t_len_i]
+                if hasattr(self.record_decoder, "prepare_token_state_cache"):
+                    sample_token_cache = self.record_decoder.prepare_token_state_cache(
+                        sample_token_states
+                    )
             sample_ent_role_cache = None
             if (
                 (
@@ -3100,6 +3107,8 @@ class BoundaryExtractorModel(BaseExtractorModel):
                             fg_kwargs["sentence_ids"] = sample_sentence_ids
                         if sample_token_states is not None:
                             fg_kwargs["token_states"] = sample_token_states
+                        if sample_token_cache is not None:
+                            fg_kwargs["token_state_cache"] = sample_token_cache
                         if sample_ent_role_cache is not None:
                             fg_kwargs["entity_role_cache"] = sample_ent_role_cache
                         if fg_kwargs:

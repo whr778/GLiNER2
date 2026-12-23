@@ -36,6 +36,7 @@ cd ~/gliner2
 export PATH="$HOME/.local/bin:$PATH"
 export HF_TOKEN=$(cat ~/.hf_token)
 export GLINER2_STRICT_ATTN=1   # sdpa on bf16 mmBERT is a CORRECTNESS failure, not a slowdown
+export PYTORCH_CUDA_ALLOC_CONF=${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}
 
 PY=./.venv/bin/python
 # Parameterised so the negatives rebuild reuses this runner rather than forking it --
