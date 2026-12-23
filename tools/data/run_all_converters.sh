@@ -209,6 +209,12 @@ run_step docfee           uv run python tools/data/convert_docfee.py --out data/
 run_step duee             uv run python tools/data/convert_duee.py --out data/duee.jsonl
 run_step mendeley_ed      uv run python tools/data/convert_mendeley_ed.py --out data/mendeley_ed.jsonl
 
+# MEE (Pouran Ben Veyseh et al., EMNLP 2022). Eight Wikipedia languages,
+# official train/dev/test. The zip has no LICENSE file. The official URL
+# has timed out; the converter falls back to the Internet Archive copy.
+# Private mirror: whr778/mee.
+run_step mee              uv run python tools/data/convert_mee.py --out data/mee.jsonl
+
 # Wojood Hadath — Arabic named-event arguments. The Dropbox release is a manual
 # download (the public form embeds the link). Point WOJOOD_HADATH_ROOT at the
 # unpacked WojoodHadath directory. The converted splits are mirrored at

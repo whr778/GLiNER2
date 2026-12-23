@@ -138,6 +138,8 @@ labels:
     rollup: false
     separator: .
     map:
+      GEO: GPE
+      JOB: Job
       AMWAL_GPE: Amwal_GPE
       AMWAL_Events: Financial_Events
       PRODUCT_OR_SERVICE: Product_Or_Service
@@ -6854,6 +6856,23 @@ labels:
     rollup: false
     separator: .
     map:
+      Business_START-ORG: Business.Start_Org
+      Conflict_Attack: Conflict.Attack
+      Conflict_Demonstrate: Conflict.Demonstrate
+      Contact_Meet: Contact.Meet
+      Contact_Phone-Write: Contact.Phone_Write
+      Justice_Arrest-Jail: Justice.Arrest_Jail
+      Life_Attack: Life.Attack
+      Life_Be-Born: Life.Be_Born
+      Life_Die: Life.Die
+      Life_Divorce: Life.Divorce
+      Life_Injure: Life.Injure
+      Life_Marry: Life.Marry
+      Movement_Transport: Movement.Transport
+      Personnel_End-Position: Personnel.End_Position
+      Personnel_Start-Position: Personnel.Start_Position
+      Transaction_Transfer-Money: Transaction.Transfer_Money
+      Transaction_Transfer-Ownership: Transaction.Transfer_Ownership
       location: Location
       injured: Injured
       missing: Missing

@@ -680,6 +680,102 @@ datasets:
     hf_jsonl: whr778/gliner2-corpora-archive
     language: [en]
     description: "MAVEN trigger detection reframed as entity detection: each of the 168 event types is an entity label whose spans are the triggers."
+  mee_english:
+    name: MEE English
+    provenance: human
+    tasks: NER + event extraction (English Wikipedia)
+    license: see source
+    source_url: http://nlp.uoregon.edu/download/MEE/MEE.zip
+    hf_jsonl: whr778/mee
+    language: [en]
+    papers:
+      - "Pouran Ben Veyseh, Ebrahimi, Dernoncourt, and Nguyen, EMNLP 2022, https://aclanthology.org/2022.emnlp-main.652/."
+      - "arXiv:2211.05955, https://arxiv.org/abs/2211.05955."
+    description: "English split of MEE (Pouran Ben Veyseh et al., EMNLP 2022). Wikipedia sentences with ACE-style entities, 17 event types, and argument roles. Official train/dev/test. The zip has no LICENSE file. The official URL timed out; the converter falls back to the Internet Archive copy. Cite the paper when the corpus is used."
+  mee_spanish:
+    name: MEE Spanish
+    provenance: human
+    tasks: NER + event extraction (Spanish Wikipedia)
+    license: see source
+    source_url: http://nlp.uoregon.edu/download/MEE/MEE.zip
+    hf_jsonl: whr778/mee
+    language: [es]
+    papers:
+      - "Pouran Ben Veyseh, Ebrahimi, Dernoncourt, and Nguyen, EMNLP 2022, https://aclanthology.org/2022.emnlp-main.652/."
+      - "arXiv:2211.05955, https://arxiv.org/abs/2211.05955."
+    description: "Spanish split of MEE (Pouran Ben Veyseh et al., EMNLP 2022). Wikipedia sentences with ACE-style entities, 17 event types, and argument roles. Official train/dev/test. The zip has no LICENSE file. Cite the paper when the corpus is used."
+  mee_portuguese:
+    name: MEE Portuguese
+    provenance: human
+    tasks: NER + event extraction (Portuguese Wikipedia)
+    license: see source
+    source_url: http://nlp.uoregon.edu/download/MEE/MEE.zip
+    hf_jsonl: whr778/mee
+    language: [pt]
+    papers:
+      - "Pouran Ben Veyseh, Ebrahimi, Dernoncourt, and Nguyen, EMNLP 2022, https://aclanthology.org/2022.emnlp-main.652/."
+      - "arXiv:2211.05955, https://arxiv.org/abs/2211.05955."
+    description: "Portuguese split of MEE (Pouran Ben Veyseh et al., EMNLP 2022). Wikipedia sentences with ACE-style entities, 17 event types, and argument roles. Official train/dev/test. The zip has no LICENSE file. Cite the paper when the corpus is used."
+  mee_polish:
+    name: MEE Polish
+    provenance: human
+    tasks: NER + event extraction (Polish Wikipedia)
+    license: see source
+    source_url: http://nlp.uoregon.edu/download/MEE/MEE.zip
+    hf_jsonl: whr778/mee
+    language: [pl]
+    papers:
+      - "Pouran Ben Veyseh, Ebrahimi, Dernoncourt, and Nguyen, EMNLP 2022, https://aclanthology.org/2022.emnlp-main.652/."
+      - "arXiv:2211.05955, https://arxiv.org/abs/2211.05955."
+    description: "Polish split of MEE (Pouran Ben Veyseh et al., EMNLP 2022). Wikipedia sentences with ACE-style entities, 17 event types, and argument roles. Official train/dev/test. The zip has no LICENSE file. Cite the paper when the corpus is used."
+  mee_turkish:
+    name: MEE Turkish
+    provenance: human
+    tasks: NER + event extraction (Turkish Wikipedia)
+    license: see source
+    source_url: http://nlp.uoregon.edu/download/MEE/MEE.zip
+    hf_jsonl: whr778/mee
+    language: [tr]
+    papers:
+      - "Pouran Ben Veyseh, Ebrahimi, Dernoncourt, and Nguyen, EMNLP 2022, https://aclanthology.org/2022.emnlp-main.652/."
+      - "arXiv:2211.05955, https://arxiv.org/abs/2211.05955."
+    description: "Turkish split of MEE (Pouran Ben Veyseh et al., EMNLP 2022). Wikipedia sentences with ACE-style entities, 17 event types, and argument roles. Official train/dev/test. One duplicate train sentence is dropped. The zip has no LICENSE file. Cite the paper when the corpus is used."
+  mee_hindi:
+    name: MEE Hindi
+    provenance: human
+    tasks: NER + event extraction (Hindi Wikipedia)
+    license: see source
+    source_url: http://nlp.uoregon.edu/download/MEE/MEE.zip
+    hf_jsonl: whr778/mee
+    language: [hi]
+    papers:
+      - "Pouran Ben Veyseh, Ebrahimi, Dernoncourt, and Nguyen, EMNLP 2022, https://aclanthology.org/2022.emnlp-main.652/."
+      - "arXiv:2211.05955, https://arxiv.org/abs/2211.05955."
+    description: "Hindi split of MEE (Pouran Ben Veyseh et al., EMNLP 2022). Wikipedia sentences with ACE-style entities, 17 event types, and argument roles. Official train/dev/test. The zip has no LICENSE file. Cite the paper when the corpus is used."
+  mee_japanese:
+    name: MEE Japanese
+    provenance: human
+    tasks: NER + event extraction (Japanese Wikipedia)
+    license: see source
+    source_url: http://nlp.uoregon.edu/download/MEE/MEE.zip
+    hf_jsonl: whr778/mee
+    language: [ja]
+    papers:
+      - "Pouran Ben Veyseh, Ebrahimi, Dernoncourt, and Nguyen, EMNLP 2022, https://aclanthology.org/2022.emnlp-main.652/."
+      - "arXiv:2211.05955, https://arxiv.org/abs/2211.05955."
+    description: "Japanese split of MEE (Pouran Ben Veyseh et al., EMNLP 2022). The sentences are already space-tokenized. ACE-style entities, 17 event types, and argument roles. Official train/dev/test. The zip has no LICENSE file. Cite the paper when the corpus is used."
+  mee_korean:
+    name: MEE Korean
+    provenance: human
+    tasks: NER + event extraction (Korean Wikipedia)
+    license: see source
+    source_url: http://nlp.uoregon.edu/download/MEE/MEE.zip
+    hf_jsonl: whr778/mee
+    language: [ko]
+    papers:
+      - "Pouran Ben Veyseh, Ebrahimi, Dernoncourt, and Nguyen, EMNLP 2022, https://aclanthology.org/2022.emnlp-main.652/."
+      - "arXiv:2211.05955, https://arxiv.org/abs/2211.05955."
+    description: "Korean split of MEE (Pouran Ben Veyseh et al., EMNLP 2022). The sentences are already space-tokenized. ACE-style entities, 17 event types, and argument roles. Official train/dev/test. The zip has no LICENSE file. Cite the paper when the corpus is used."
   casie:
     name: CASIE
     provenance: human

@@ -186,6 +186,14 @@ Push with [`push_corpus_hf.py`](push_corpus_hf.py) for split files and
 | `data/masakhanews_yor.*.jsonl` | test/train/val | [`whr778/gliner2-corpora-archive`](https://huggingface.co/datasets/whr778/gliner2-corpora-archive) | archive only | [census](docs/masakhanews_yor.md) |
 | `data/maven.*.jsonl` | test/train/val | [`whr778/maven`](https://huggingface.co/datasets/whr778/maven) | registry `hf_jsonl` | [census](docs/maven.md) |
 | `data/maven_ner.*.jsonl` | test/train/val | [`whr778/gliner2-corpora-archive`](https://huggingface.co/datasets/whr778/gliner2-corpora-archive) | archive only | [census](docs/maven_ner.md) |
+| `data/mee_english.*.jsonl` | test/train/val | [`whr778/mee`](https://huggingface.co/datasets/whr778/mee) | registry `hf_jsonl` | [census](docs/mee_english.md) |
+| `data/mee_hindi.*.jsonl` | test/train/val | [`whr778/mee`](https://huggingface.co/datasets/whr778/mee) | registry `hf_jsonl` | [census](docs/mee_hindi.md) |
+| `data/mee_japanese.*.jsonl` | test/train/val | [`whr778/mee`](https://huggingface.co/datasets/whr778/mee) | registry `hf_jsonl` | [census](docs/mee_japanese.md) |
+| `data/mee_korean.*.jsonl` | test/train/val | [`whr778/mee`](https://huggingface.co/datasets/whr778/mee) | registry `hf_jsonl` | [census](docs/mee_korean.md) |
+| `data/mee_polish.*.jsonl` | test/train/val | [`whr778/mee`](https://huggingface.co/datasets/whr778/mee) | registry `hf_jsonl` | [census](docs/mee_polish.md) |
+| `data/mee_portuguese.*.jsonl` | test/train/val | [`whr778/mee`](https://huggingface.co/datasets/whr778/mee) | registry `hf_jsonl` | [census](docs/mee_portuguese.md) |
+| `data/mee_spanish.*.jsonl` | test/train/val | [`whr778/mee`](https://huggingface.co/datasets/whr778/mee) | registry `hf_jsonl` | [census](docs/mee_spanish.md) |
+| `data/mee_turkish.*.jsonl` | test/train/val | [`whr778/mee`](https://huggingface.co/datasets/whr778/mee) | registry `hf_jsonl` | [census](docs/mee_turkish.md) |
 | `data/mendeley_ed.*.jsonl` | test/train/val | [`whr778/mendeley_ed`](https://huggingface.co/datasets/whr778/mendeley_ed) | registry `hf_jsonl` | [census](docs/mendeley_ed.md) |
 | `data/mendeley_ner.*.jsonl` | test/train/val | [`whr778/mendeley_ner`](https://huggingface.co/datasets/whr778/mendeley_ner) | registry `hf_jsonl` | [census](docs/mendeley_ner.md) |
 | `data/mix_anchorless.*.jsonl` | test/train/val | [`whr778/mix_anchorless`](https://huggingface.co/datasets/whr778/mix_anchorless) | registry `hf_jsonl` | [census](docs/mix_anchorless.md) |
@@ -297,6 +305,7 @@ One language per record, from the census (`lumi`, ISO 639-2), the same detector 
 | [gate2_tr](docs/gate2_tr.md) | 14,329 | 74.80% |
 | [bc4chemd](docs/bc4chemd.md) | 14,059 | 96.97% |
 | [gate2](docs/gate2.md) | 14,039 | 95.86% |
+| [mee_english](docs/mee_english.md) | 12,962 | 99.75% |
 | [cas_ann_ccnews](docs/cas_ann_ccnews.md) | 12,488 | 99.98% |
 | [bc2gm](docs/bc2gm.md) | 9,957 | 97.09% |
 | [cas_ann_en](docs/cas_ann_en.md) | 9,645 | 99.97% |
@@ -366,6 +375,12 @@ One language per record, from the census (`lumi`, ISO 639-2), the same detector 
 |---|--:|--:|
 | [gliner_multilingual](docs/gliner_multilingual.md) | 22,408 | 11.81% |
 
+### hin — Hindi
+
+| dataset | records | share |
+|---|--:|--:|
+| [mee_hindi](docs/mee_hindi.md) | 1,487 | 99.53% |
+
 ### ita — Italian
 
 | dataset | records | share |
@@ -377,6 +392,7 @@ One language per record, from the census (`lumi`, ISO 639-2), the same detector 
 | dataset | records | share |
 |---|--:|--:|
 | [stockmark_jpn](docs/stockmark_jpn.md) | 4,846 | 99.73% |
+| [mee_japanese](docs/mee_japanese.md) | 1,471 | 100.00% |
 
 ### kaz — Kazakh
 
@@ -390,6 +406,7 @@ One language per record, from the census (`lumi`, ISO 639-2), the same detector 
 |---|--:|--:|
 | [klue_re](docs/klue_re.md) | 28,801 | 99.99% |
 | [klue_ner](docs/klue_ner.md) | 20,999 | 99.99% |
+| [mee_korean](docs/mee_korean.md) | 1,484 | 100.00% |
 
 ### nld — Dutch
 
@@ -402,12 +419,14 @@ One language per record, from the census (`lumi`, ISO 639-2), the same detector 
 | dataset | records | share |
 |---|--:|--:|
 | [gliner_multilingual](docs/gliner_multilingual.md) | 21,397 | 11.28% |
+| [mee_polish](docs/mee_polish.md) | 4,464 | 99.93% |
 
 ### por — Portuguese
 
 | dataset | records | share |
 |---|--:|--:|
 | [gliner_multilingual](docs/gliner_multilingual.md) | 21,474 | 11.32% |
+| [mee_portuguese](docs/mee_portuguese.md) | 1,493 | 99.93% |
 
 ### rus — Russian
 
@@ -424,6 +443,7 @@ One language per record, from the census (`lumi`, ISO 639-2), the same detector 
 | dataset | records | share |
 |---|--:|--:|
 | [gliner_multilingual](docs/gliner_multilingual.md) | 22,850 | 12.05% |
+| [mee_spanish](docs/mee_spanish.md) | 3,263 | 99.85% |
 
 ### tha — Thai
 
@@ -446,6 +466,7 @@ One language per record, from the census (`lumi`, ISO 639-2), the same detector 
 | [tr_dose5000](docs/tr_dose5000.md) | 6,564 | 23.91% |
 | [turkish_news_candidates](docs/turkish_news_candidates.md) | 5,712 | 100.00% |
 | [gate_ann_tr_rest](docs/gate_ann_tr_rest.md) | 4,649 | 100.00% |
+| [mee_turkish](docs/mee_turkish.md) | 4,460 | 99.62% |
 | [gate3](docs/gate3.md) | 4,278 | 19.30% |
 | [gate3_eb22g](docs/gate3_eb22g.md) | 4,278 | 19.30% |
 | [gate2_tr](docs/gate2_tr.md) | 4,220 | 22.03% |
@@ -813,6 +834,16 @@ professorbob_re's `no relation` (37% of its gold), dropped in `labels/unified-fu
 | WojoodFine | NER (ar, nested, subtypes) | 16,031 | 2,325 | 4,654 | peaceful-use (CC-BY-4.0, non-military) | [SinaLab](https://sina.birzeit.edu/wojood/) | [census](docs/wojood_fine.md) |
 | WojoodGaza | NER (ar, nested, Gaza) | — | 241 | 552 | peaceful-use (CC-BY-4.0, non-military) | [SinaLab](https://sina.birzeit.edu/wojood/) | [census](docs/wojood_gaza.md) |
 | Rows added 2026-12-21 (the three above, not in the total) | | 33,899 | 5,161 | 10,425 | | | |
+| **MEE (added 2026-12-23; not in the total above)** | | | | | | | |
+| MEE English | NER + events (en) | 10,394 | 1,300 | 1,300 | see source | [Archive](https://web.archive.org/web/20231117062854/http://nlp.uoregon.edu/download/MEE/MEE.zip) | [census](docs/mee_english.md) |
+| MEE Spanish | NER + events (es) | 2,614 | 327 | 327 | see source | [Archive](https://web.archive.org/web/20231117062854/http://nlp.uoregon.edu/download/MEE/MEE.zip) | [census](docs/mee_spanish.md) |
+| MEE Portuguese | NER + events (pt) | 1,196 | 150 | 148 | see source | [Archive](https://web.archive.org/web/20231117062854/http://nlp.uoregon.edu/download/MEE/MEE.zip) | [census](docs/mee_portuguese.md) |
+| MEE Polish | NER + events (pl) | 3,574 | 446 | 447 | see source | [Archive](https://web.archive.org/web/20231117062854/http://nlp.uoregon.edu/download/MEE/MEE.zip) | [census](docs/mee_polish.md) |
+| MEE Turkish | NER + events (tr) | 3,581 | 448 | 448 | see source | [Archive](https://web.archive.org/web/20231117062854/http://nlp.uoregon.edu/download/MEE/MEE.zip) | [census](docs/mee_turkish.md) |
+| MEE Hindi | NER + events (hi) | 1,195 | 149 | 150 | see source | [Archive](https://web.archive.org/web/20231117062854/http://nlp.uoregon.edu/download/MEE/MEE.zip) | [census](docs/mee_hindi.md) |
+| MEE Japanese | NER + events (ja) | 1,177 | 147 | 147 | see source | [Archive](https://web.archive.org/web/20231117062854/http://nlp.uoregon.edu/download/MEE/MEE.zip) | [census](docs/mee_japanese.md) |
+| MEE Korean | NER + events (ko) | 1,186 | 148 | 150 | see source | [Archive](https://web.archive.org/web/20231117062854/http://nlp.uoregon.edu/download/MEE/MEE.zip) | [census](docs/mee_korean.md) |
+| Rows added 2026-12-23 (the eight above, not in the total) | | 24,917 | 3,115 | 3,117 | | | |
 
 † Val column includes the `dev` split for WikiEvents and RAMS. MAVEN ships only a
 labelled train split (dev/test labels are held out for the leaderboard).
@@ -1203,6 +1234,66 @@ The Iraqi dialect NER corpus in Alrufaye, Rashed, and Sulaiman
 ([doi:10.55810/2313-0083.1158](https://doi.org/10.55810/2313-0083.1158)) is
 available only by request to Faiez.Alrufaye@mtu.edu.iq.
 
+### MEE — multilingual event extraction
+
+Added 2026-12-23. These rows are **not** in the frozen generated total
+(1,933,577 / 249,880 / 276,572). Pouran Ben Veyseh, Ebrahimi, Dernoncourt,
+and Nguyen, [EMNLP 2022](https://aclanthology.org/2022.emnlp-main.652/),
+[arXiv:2211.05955](https://arxiv.org/abs/2211.05955). Wikipedia sentences in
+English, Spanish, Portuguese, Polish, Turkish, Hindi, Japanese, and Korean,
+with entity mentions, event triggers, and argument roles. The zip has no
+LICENSE file. The official URL `http://nlp.uoregon.edu/download/MEE/MEE.zip`
+timed out. The converter falls back to the
+[Internet Archive copy](https://web.archive.org/web/20231117062854id_/http://nlp.uoregon.edu/download/MEE/MEE.zip)
+of that zip. Private mirror [`whr778/mee`](https://huggingface.co/datasets/whr778/mee).
+Cite the paper when the corpus is used.
+
+The files contain 31,198 sentences. The paper's Table 2 says 31,226:
+Japanese is 1,473 against 1,500, and Korean is 1,499 against 1,500.
+Mention counts in the files match the paper: 415,975 entities, 50,011
+triggers, 38,748 arguments. Official train/dev/test are kept. Dev is
+written as val. 48 sentences with no entity and no trigger are dropped.
+One Turkish train sentence is duplicated; the first copy stays. No text
+crosses splits inside a language, and no text is shared across languages.
+Written records: 24,917 train, 3,115 val, 3,117 test.
+
+The input is the space-joined tokens, including Japanese and Korean, which
+are already space-tokenized. A span is stored only when a slice of that
+input can be trusted. 20 English entities have a reordered surface, such as
+`half southern` against `southern half`, and are dropped. Two Japanese
+entities sit equally far from two copies of the same surface and are
+dropped. 12 entity mentions collapse onto a span already stored. 68
+arguments repeat a role and a span already stored on that event and are
+dropped. Written mentions: 415,933 entities, 50,006 triggers, 38,680
+arguments. Every stored span is a slice of that record's input. Some
+source triggers are themselves off by one character (` bor` for born);
+those stay, because the annotated surface is that slice.
+
+`GEO` is mapped to `GPE`. Its surfaces include Burgundy, Croatia, and
+Venice. `LOCATION` stays `Location`; its surfaces include landscapes and
+Puget Sound. `GEO` is not mapped to `Location`. `Life_Attack` stays
+`Life.Attack` and is not merged into `Conflict_Attack`. Event types are
+mapped onto the dotted ACE spellings already in the label file, such as
+`Conflict_Attack` to `Conflict.Attack` and `Business_START-ORG` to
+`Business.Start_Org`.
+
+| corpus | train | val | test | entities | triggers | arguments |
+|---|--:|--:|--:|--:|--:|--:|
+| mee_english | 10,394 | 1,300 | 1,300 | 190,571 | 17,642 | 13,533 |
+| mee_spanish | 2,614 | 327 | 327 | 48,001 | 6,064 | 802 |
+| mee_portuguese | 1,196 | 150 | 148 | 25,463 | 1,953 | 12,283 |
+| mee_polish | 3,574 | 446 | 447 | 62,970 | 10,875 | 3,393 |
+| mee_turkish | 3,581 | 448 | 448 | 38,459 | 8,385 | 1,416 |
+| mee_hindi | 1,195 | 149 | 150 | 18,797 | 1,810 | 2,117 |
+| mee_japanese | 1,177 | 147 | 147 | 19,166 | 2,152 | 3,394 |
+| mee_korean | 1,186 | 148 | 150 | 12,506 | 1,125 | 1,742 |
+
+The detector calls 12,962 English records `eng` (99.75%), 3,263 Spanish
+records `spa` (99.85%), 1,493 Portuguese records `por` (99.93%), 4,464
+Polish records `pol` (99.93%), 4,460 Turkish records `tur` (99.62%),
+1,487 Hindi records `hin` (99.53%), 1,471 Japanese records `jpn`
+(100.00%), and 1,484 Korean records `kor` (100.00%).
+
 ### Russian CC-News, Grok 4.7
 
 Added 2026-12-08. This row is **not** in the frozen generated total
@@ -1519,6 +1610,13 @@ argument roles. Public test labels are held out (no test split).
 English ongoing-event **trigger detection** over NYT economic/crisis news (Maisonnave
 et al., 2020); word-level triggers only (no argument roles). Auto-downloads the tarball.
 *Stats: trigger-only; 1.4k train sentences. CC BY 4.0.*
+
+### MEE — [arXiv:2211.05955](https://arxiv.org/abs/2211.05955)
+Multilingual Wikipedia event extraction (Pouran Ben Veyseh et al., EMNLP 2022):
+entities, triggers, and argument roles in eight languages. The official zip URL
+timed out; the converter uses the Internet Archive copy. The zip has no LICENSE
+file. Private mirror [`whr778/mee`](https://huggingface.co/datasets/whr778/mee).
+*Stats: 12 entity types, 17 event types, 23 argument roles.*
 
 ### ACE 2005 — [LDC2006T06](https://catalog.ldc.upenn.edu/LDC2006T06)
 LDC-licensed; not redistributable and not generated here. Convert from your own
