@@ -1,0 +1,312 @@
+{
+  "event_descriptions": {
+    "Artifact_Existence.Damage_Destroy_Disable_Dismantle.Damage": "physical harm or partial damage inflicted on an object or facility without total destruction",
+    "Artifact_Existence.Damage_Destroy_Disable_Dismantle.Destroy": "complete physical destruction or ruin of an object, vehicle, or facility",
+    "Artifact_Existence.Damage_Destroy_Disable_Dismantle.Disable_Defuse": "rendering a device, weapon, or explosive inactive or nonfunctional without destroying it",
+    "Artifact_Existence.Damage_Destroy_Disable_Dismantle.Dismantle": "taking apart or disassembling a structure, device, or weapon into components",
+    "Artifact_Existence.Damage_Destroy_Disable_Dismantle.Unspecified": "damaging, destroying, disabling, or dismantling an artifact or facility",
+    "Artifact_Existence.Manufacture_Assemble.Unspecified": "building, manufacturing, or assembling a physical artifact, weapon, or device",
+    "Cognitive.Identify_Categorize.Unspecified": "identifying, naming, or classifying an entity, suspect, or object as having a specific role or identity",
+    "Cognitive.Inspection.Sensory_Observe": "visually or sensorily observing, inspecting, or monitoring an entity or scene",
+    "Cognitive.Research.Unspecified": "conducting scientific, technical, or investigative study or research on a subject",
+    "Cognitive.Teaching_Training_Learning.Unspecified": "instructing, training, or learning skills, knowledge, or procedures",
+    "Conflict.Attack.Detonate_Explode": "detonating or exploding a bomb or explosive device in an attack",
+    "Conflict.Attack.Unspecified": "violent physical assault, strike, or armed attack against a target",
+    "Conflict.Defeat.Unspecified": "overcoming or defeating an opponent or force in conflict or competition",
+    "Conflict.Demonstrate.Demonstrate_With_Violence": "public protest, riot, or demonstration involving violent clashes",
+    "Conflict.Demonstrate.Unspecified": "public protest, march, rally, or demonstration",
+    "Contact.Contact.Broadcast": "one-way public statement, announcement, or broadcast to an audience",
+    "Contact.Contact.Correspondence": "remote two-way communication via phone, letter, message, or electronic media",
+    "Contact.Contact.Meet": "in-person meeting or face-to-face gathering between participants",
+    "Contact.Contact.Unspecified": "communication or contact between participants",
+    "Contact.Request_Command.Broadcast": "publicly ordering, requesting, or calling on a recipient to act via broadcast",
+    "Contact.Request_Command.Correspondence": "ordering, requesting, or instructing a recipient via remote correspondence",
+    "Contact.Request_Command.Meet": "ordering, requesting, or instructing a recipient during an in-person meeting",
+    "Contact.Request_Command.Unspecified": "issuing a request, order, or command to a recipient",
+    "Contact.Threaten_Coerce.Broadcast": "publicly threatening or coercing a recipient via broadcast statement",
+    "Contact.Threaten_Coerce.Correspondence": "threatening or coercing a recipient via written or electronic message",
+    "Contact.Threaten_Coerce.Unspecified": "threatening, intimidating, or coercing a recipient",
+    "Control.Impede_Interfere_With.Unspecified": "blocking, obstructing, or interfering with an action or movement",
+    "Disaster.Crash.Unspecified": "accidental collision, wreck, or crash involving a vehicle or object",
+    "Disaster.Disease_Outbreak.Unspecified": "outbreak or spread of an infectious disease affecting victims in a location",
+    "Generic_Crime.Generic_Crime.Generic_Crime": "commission of an illegal criminal offense against a victim",
+    "Justice.Acquit.Unspecified": "formal court acquittal clearing a defendant of criminal charges",
+    "Justice.Arrest_Jail_Detain.Unspecified": "taking a person into custody, arresting, jailing, or detaining them",
+    "Justice.Charge_Indict.Unspecified": "formally charging, accusing, or indicting a defendant with an offense",
+    "Justice.Convict.Unspecified": "finding a defendant guilty in a court or legal proceeding",
+    "Justice.Investigate_Crime.Unspecified": "official criminal or legal investigation into an offense or suspect",
+    "Justice.Release_Parole.Unspecified": "releasing or paroling a detainee or prisoner from custody",
+    "Justice.Sentence.Unspecified": "imposing a formal judicial punishment or sentence on a defendant",
+    "Justice.Trial_Hearing.Unspecified": "holding a court trial or judicial hearing for a defendant",
+    "Life.Die.Unspecified": "death or killing of a person or living being",
+    "Life.Infect.Unspecified": "contracting or becoming infected with a pathogen or disease",
+    "Life.Injure.Unspecified": "inflicting physical bodily injury or wound on a victim",
+    "Medical.Intervention.Unspecified": "providing medical care, surgery, or treatment to a patient",
+    "Movement.Transportation.Evacuation": "evacuating people or artifacts out of an origin or hazard area",
+    "Movement.Transportation.Illegal_Transportation": "smuggling, trafficking, or unlawfully transporting people or goods",
+    "Movement.Transportation.Prevent_Passage": "stopping, blocking, or barring entry or transit of people or goods",
+    "Movement.Transportation.Unspecified": "moving or transporting people or artifacts from an origin to a destination",
+    "Personnel.End_Position.Unspecified": "leaving, resigning, retiring, or being dismissed from an employment position",
+    "Personnel.Start_Position.Unspecified": "starting, being hired, or taking office in a job or organizational position",
+    "Transaction.Exchange_Buy_Sell.Unspecified": "buying, selling, paying for, or transferring ownership of an item or asset"
+  },
+  "event_role_descriptions": {
+    "Artifact_Existence.Damage_Destroy_Disable_Dismantle.Damage": {
+      "Artifact": "physical object or facility that is damaged",
+      "Damager": "agent that inflicts the damage",
+      "Instrument": "tool or weapon used to cause damage",
+      "Place": "location where the damage occurs"
+    },
+    "Artifact_Existence.Damage_Destroy_Disable_Dismantle.Destroy": {
+      "Artifact": "physical object or facility that is destroyed",
+      "Destroyer": "agent that destroys the artifact",
+      "Instrument": "weapon or means used to destroy the artifact",
+      "Place": "location where the destruction occurs"
+    },
+    "Artifact_Existence.Damage_Destroy_Disable_Dismantle.Disable_Defuse": {
+      "Artifact": "device or explosive rendered inactive or defused",
+      "Disabler": "person or team that disables or defuses the device",
+      "Instrument": "tool or equipment used to disable the device"
+    },
+    "Artifact_Existence.Damage_Destroy_Disable_Dismantle.Dismantle": {
+      "Artifact": "whole object or facility taken apart",
+      "Components": "parts separated or removed from the artifact",
+      "Dismantler": "agent that dismantles the artifact",
+      "Instrument": "tool used to dismantle the artifact",
+      "Place": "location where dismantling takes place"
+    },
+    "Artifact_Existence.Damage_Destroy_Disable_Dismantle.Unspecified": {
+      "Artifact": "object or facility harmed or disabled",
+      "Damager_Destroyer": "agent causing the damage or destruction",
+      "Instrument": "tool or weapon used",
+      "Place": "location of the event"
+    },
+    "Artifact_Existence.Manufacture_Assemble.Unspecified": {
+      "Artifact": "finished product, device, or weapon created",
+      "Components": "parts or materials assembled into the artifact",
+      "Manufacturer_Assembler": "maker, builder, or organization producing the artifact",
+      "Place": "location where manufacturing or assembly occurs"
+    },
+    "Cognitive.Identify_Categorize.Unspecified": {
+      "Identified_Object": "entity or item being identified or categorized",
+      "Identified_Role": "category, status, or identity assigned to the object",
+      "Identifier": "person or authority making the identification",
+      "Place": "location where identification occurs"
+    },
+    "Cognitive.Inspection.Sensory_Observe": {
+      "Instrument": "device or sensor used to observe",
+      "Observed_Entity": "person, object, or scene being watched or inspected",
+      "Observer": "person or group observing or inspecting",
+      "Place": "location of the observation"
+    },
+    "Cognitive.Research.Unspecified": {
+      "Place": "location where the research is conducted",
+      "Researcher": "scientist, investigator, or organization conducting research",
+      "Subject": "topic, phenomenon, or object studied"
+    },
+    "Cognitive.Teaching_Training_Learning.Unspecified": {
+      "Learner": "person or group receiving instruction or training",
+      "Teacher_Trainer": "instructor or organization providing the training"
+    },
+    "Conflict.Attack.Detonate_Explode": {
+      "Attacker": "person or group triggering or carrying out the blast",
+      "Explosive_Device": "bomb or explosive material that detonates",
+      "Instrument": "delivery vehicle or mechanism used in the blast",
+      "Place": "location of the explosion",
+      "Target": "person, group, or facility targeted by the explosion"
+    },
+    "Conflict.Attack.Unspecified": {
+      "Attacker": "person, force, or group launching the attack",
+      "Instrument": "weapon or means used in the attack",
+      "Place": "location where the attack takes place",
+      "Target": "person, group, or object attacked"
+    },
+    "Conflict.Defeat.Unspecified": {
+      "Defeated": "person, side, or force that loses",
+      "Place": "location of the defeat",
+      "Victor": "person, side, or force that wins"
+    },
+    "Conflict.Demonstrate.Demonstrate_With_Violence": {
+      "Demonstrator": "protesters or rioters participating in the violent demonstration",
+      "Regulator": "police, military, or authorities confronting demonstrators"
+    },
+    "Conflict.Demonstrate.Unspecified": {
+      "Demonstrator": "people or group protesting or rallying",
+      "Target": "entity or authority protested against",
+      "Topic": "issue or cause of the demonstration"
+    },
+    "Contact.Contact.Broadcast": {
+      "Communicator": "speaker, official, or organization issuing the broadcast",
+      "Instrument": "medium or platform used to broadcast",
+      "Place": "location from which the broadcast is made",
+      "Recipient": "audience or entity addressed by the broadcast",
+      "Topic": "subject matter of the statement"
+    },
+    "Contact.Contact.Correspondence": {
+      "Participant": "party taking part in the remote correspondence",
+      "Place": "location of a communicating party",
+      "Topic": "subject discussed in the correspondence"
+    },
+    "Contact.Contact.Meet": {
+      "Participant": "person or delegation attending the meeting",
+      "Place": "location where the meeting occurs",
+      "Topic": "subject discussed at the meeting"
+    },
+    "Contact.Contact.Unspecified": {
+      "Participant": "party involved in the communication",
+      "Place": "location associated with the contact",
+      "Topic": "subject of the communication"
+    },
+    "Contact.Request_Command.Broadcast": {
+      "Communicator": "actor publicly issuing the request or order",
+      "Recipient": "person or group ordered or asked to act"
+    },
+    "Contact.Request_Command.Correspondence": {
+      "Communicator": "sender issuing the request or command",
+      "Recipient": "recipient of the request or command",
+      "Topic": "action or subject requested"
+    },
+    "Contact.Request_Command.Meet": {
+      "Communicator": "speaker issuing the request or order in person",
+      "Recipient": "person or group receiving the order in person"
+    },
+    "Contact.Request_Command.Unspecified": {
+      "Communicator": "actor issuing the request or command",
+      "Place": "location where the request or order is given",
+      "Recipient": "person or group directed to act"
+    },
+    "Contact.Threaten_Coerce.Broadcast": {
+      "Communicator": "actor publicly issuing the threat",
+      "Recipient": "person or group threatened"
+    },
+    "Contact.Threaten_Coerce.Correspondence": {
+      "Communicator": "sender issuing the threat via message",
+      "Recipient": "person or group receiving the threat"
+    },
+    "Contact.Threaten_Coerce.Unspecified": {
+      "Communicator": "actor making the threat or coercion",
+      "Recipient": "person or group threatened or coerced"
+    },
+    "Control.Impede_Interfere_With.Unspecified": {
+      "Impeder": "actor obstructing or interfering",
+      "Place": "location where obstruction occurs"
+    },
+    "Disaster.Crash.Unspecified": {
+      "Crash_Object": "object or obstacle struck in the crash",
+      "Place": "location of the crash",
+      "Vehicle": "aircraft, car, ship, or vehicle that crashes"
+    },
+    "Disaster.Disease_Outbreak.Unspecified": {
+      "Disease": "illness or pathogen causing the outbreak",
+      "Place": "area affected by the outbreak",
+      "Victim": "people or population afflicted by the outbreak"
+    },
+    "Generic_Crime.Generic_Crime.Generic_Crime": {
+      "Perpetrator": "person or group committing the crime",
+      "Place": "location where the crime is committed",
+      "Victim": "person or entity harmed by the crime"
+    },
+    "Justice.Acquit.Unspecified": {
+      "Defendant": "accused person cleared of charges"
+    },
+    "Justice.Arrest_Jail_Detain.Unspecified": {
+      "Detainee": "person arrested, jailed, or detained",
+      "Jailer": "police, authority, or force making the arrest or detention",
+      "Place": "location of arrest or detention"
+    },
+    "Justice.Charge_Indict.Unspecified": {
+      "Defendant": "person or entity formally charged or indicted",
+      "Judge_Court": "court or judge before whom charges are brought",
+      "Place": "jurisdiction or location of the indictment",
+      "Prosecutor": "prosecutor or authority filing the charges"
+    },
+    "Justice.Convict.Unspecified": {
+      "Defendant": "person found guilty",
+      "Judge_Court": "court, jury, or judge issuing the conviction"
+    },
+    "Justice.Investigate_Crime.Unspecified": {
+      "Defendant": "suspect or target under criminal investigation",
+      "Investigator": "agency, police, or official conducting the investigation",
+      "Observed_Entity": "evidence or entity examined during the investigation",
+      "Observer": "investigator examining evidence",
+      "Place": "location associated with the investigation"
+    },
+    "Justice.Release_Parole.Unspecified": {
+      "Defendant": "detainee or prisoner released from custody",
+      "Judge_Court": "court or authority ordering the release"
+    },
+    "Justice.Sentence.Unspecified": {
+      "Defendant": "convicted person receiving the sentence",
+      "Judge_Court": "judge or court imposing the sentence",
+      "Place": "location of the sentencing"
+    },
+    "Justice.Trial_Hearing.Unspecified": {
+      "Defendant": "person on trial or subject of the hearing",
+      "Judge_Court": "court or judge presiding over the hearing",
+      "Place": "location of the court proceeding",
+      "Prosecutor": "prosecuting party in the trial"
+    },
+    "Life.Die.Unspecified": {
+      "Killer": "agent or cause responsible for the death",
+      "Place": "location where the person died",
+      "Victim": "person who died"
+    },
+    "Life.Infect.Unspecified": {
+      "Victim": "person or organism infected"
+    },
+    "Life.Injure.Unspecified": {
+      "Body_Part": "anatomical part wounded or injured",
+      "Injurer": "agent causing the injury",
+      "Instrument": "weapon or object causing the injury",
+      "Victim": "person who suffers the injury"
+    },
+    "Medical.Intervention.Unspecified": {
+      "Patient": "person receiving medical care or treatment",
+      "Place": "hospital or location of medical care",
+      "Treater": "doctor, medic, or medical provider treating the patient"
+    },
+    "Movement.Transportation.Evacuation": {
+      "Destination": "safe location to which evacuees are moved",
+      "Origin": "place evacuated from",
+      "Passenger_Artifact": "people or items being evacuated",
+      "Transporter": "agent or Responder carrying out the evacuation"
+    },
+    "Movement.Transportation.Illegal_Transportation": {
+      "Destination": "place to which contraband or people are smuggled",
+      "Passenger_Artifact": "contraband, goods, or people unlawfully transported",
+      "Transporter": "smuggler or trafficker moving the cargo",
+      "Vehicle": "vehicle or vessel used for smuggling"
+    },
+    "Movement.Transportation.Prevent_Passage": {
+      "Destination": "intended destination being blocked",
+      "Origin": "starting point from which passage is barred",
+      "Passenger_Artifact": "travelers or goods prevented from passing",
+      "Preventer": "authority or actor blocking passage",
+      "Transporter": "carrier attempting transport",
+      "Vehicle": "vehicle stopped from passing"
+    },
+    "Movement.Transportation.Unspecified": {
+      "Destination": "location traveled or moved to",
+      "Origin": "starting location of the movement",
+      "Passenger_Artifact": "person, group, or object moving or transported",
+      "Transporter": "agent moving or carrying the passenger or artifact",
+      "Vehicle": "vehicle, aircraft, or vessel used for transport"
+    },
+    "Personnel.End_Position.Unspecified": {
+      "Employee": "person leaving or removed from the position",
+      "Place_Of_Employment": "organization, agency, or employer left"
+    },
+    "Personnel.Start_Position.Unspecified": {
+      "Employee": "person taking or starting the position",
+      "Place": "location where the position is held",
+      "Place_Of_Employment": "organization or employer joined",
+      "Position": "job title, office, or role assumed"
+    },
+    "Transaction.Exchange_Buy_Sell.Unspecified": {
+      "Acquired_Entity": "item, goods, or asset transferred or purchased",
+      "Giver": "seller or party transferring the item",
+      "Payment_Barter": "money or consideration exchanged for the item",
+      "Recipient": "buyer or party receiving the item"
+    }
+  }
+}

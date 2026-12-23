@@ -1,0 +1,93 @@
+# EV35 Item #1a: Zero-init O(1) prefix-sum candidate & trigger interior span content residual.
+# Control: tools/train/config/ab/ev35-wiki-control.yaml. Single-run floor: +/-0.02 F1.
+model:
+  pretrained: whr778/gliner2-eb23a
+  architecture: boundary
+  boundary_head:
+    record_coref_link: true
+    record_coref_link_weight: 0.3
+    record_negative_instances: 8
+    record_negative_weight: 0.25
+    record_anchor_injection_prob: 1.0
+    record_field_min_pair_logit: -10.0
+    record_argument_coref_copy: none
+    record_argument_coref_boost: 0.0
+    report_task_losses: true
+    loss_reduction: global
+    record_candidate_span_content: true
+    record_span_content_dim: 64
+
+negative_sampling:
+  k_sampling: loguniform
+
+training:
+  checkpoint_restart: null
+  output_dir: ./out/ab/ev35-wiki-spancontent
+  experiment_name: ev35_wiki_spancontent
+  data_parallel: false
+  num_epochs: 10
+  batch_size: 4
+  gradient_accumulation_steps: 2
+  encoder_lr: 2.0e-5
+  task_lr: 2.0e-4
+  encoder_lr_backbone_only: true
+  warmup_ratio: 0.10
+  scheduler_type: cosine
+  bf16: true
+  fp16: false
+  max_grad_norm: 1.0
+  gold_injection_start: 0.75
+  gold_injection_end: 0.25
+  eval_strategy: epoch
+  eval_full_documents: true
+  metric_for_best: eval_event_argument_strict_micro_f1
+  greater_is_better: true
+  save_best: true
+  save_total_limit: 2
+  save_epoch_checkpoint: true
+  logging_steps: 10
+  num_workers: 2
+  validate_data: false
+  allow_invalid_samples: true
+  ignore_missing_entities: true
+  suppress_orphaned_queries: true
+  error_policy: skip
+  on_capacity_exceeded: truncate_with_warning
+  negative_pools: auto
+  negative_labels_per_dim:
+    entities: 17
+    events: 48
+  negative_label_seed: 42
+  negative_gold_full_roles: true
+  expand_argument_coref: false
+  schema_dropout: false
+  shuffle_task_order: true
+  sliding_window: true
+  max_len: 4096
+  window_stride: 3072
+  gradient_checkpointing: true
+  pin_memory: true
+  early_stopping: false
+  seed: 42
+  default_schema_mode: dataset
+
+eval:
+  batch_size: 2
+  threshold: 0.3
+  threshold_sweep: true
+  calibration_menu: model_schema
+  calibrate_min_field_pair_logit: [-10.0, -4.0, -2.0]
+  global_decode: true
+  eval_by_language: false
+  metric_sweep: true
+  model_schema: true
+
+labels_file: labels/unified-full-v4.yaml
+
+data:
+  corpora: []
+  event_files:
+    wikievents:
+      train: data/wikievents_off.train.jsonl
+      val: data/wikievents.dev.jsonl
+      test: data/wikievents.test.jsonl

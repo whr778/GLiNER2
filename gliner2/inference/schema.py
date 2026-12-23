@@ -193,6 +193,8 @@ def derive_schema(records: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
 
     entities: set = set()
     events: Dict[str, set] = {}
+    event_descs: Dict[str, str] = {}
+    event_role_descs: Dict[str, Dict[str, str]] = {}
     relations: set = set()
     classifications: Dict[str, set] = {}
     multi_label_tasks = set()
@@ -200,6 +202,20 @@ def derive_schema(records: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     struct_meta: Dict[str, Counter] = {}
     for rec in records:
         out = (rec or {}).get("output") or {}
+        for src in (out.get("event_descriptions"), (rec or {}).get("event_descriptions")):
+            if isinstance(src, dict):
+                for etype, desc in src.items():
+                    if isinstance(etype, str) and isinstance(desc, str) and desc.strip() and etype not in event_descs:
+                        event_descs[etype] = desc.strip()
+        for src in (out.get("event_role_descriptions"), (rec or {}).get("event_role_descriptions")):
+            if isinstance(src, dict):
+                for etype, rmap in src.items():
+                    if not isinstance(etype, str) or not isinstance(rmap, dict):
+                        continue
+                    dst = event_role_descs.setdefault(etype, {})
+                    for role, desc in rmap.items():
+                        if isinstance(role, str) and isinstance(desc, str) and desc.strip() and role not in dst:
+                            dst[role] = desc.strip()
         ents = out.get("entities") or {}
         if isinstance(ents, dict):
             entities.update(k for k in ents if isinstance(k, str))
@@ -265,6 +281,17 @@ def derive_schema(records: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
         open_vocab.append("events")
     elif events:
         schema["events"] = {t: sorted(events[t]) for t in sorted(events)}
+        kept_ed = {t: event_descs[t] for t in sorted(events) if t in event_descs}
+        if kept_ed:
+            schema["event_descriptions"] = kept_ed
+        kept_erd: Dict[str, Dict[str, str]] = {}
+        for t in sorted(events):
+            rmap = event_role_descs.get(t) or {}
+            sub = {r: rmap[r] for r in sorted(rmap)}
+            if sub:
+                kept_erd[t] = sub
+        if kept_erd:
+            schema["event_role_descriptions"] = kept_erd
     if len(relations) > _OPEN_VOCAB_LIMIT:
         open_vocab.append("relations")
     elif relations:
@@ -347,6 +374,27 @@ def merge_schemas(
             open_vocab.append("events")
         elif ev_map:
             out["events"] = {t: sorted(ev_map[t]) for t in sorted(ev_map)}
+            merged_ed: Dict[str, str] = {}
+            for src in (base.get("event_descriptions") or {}, added.get("event_descriptions") or {}):
+                if isinstance(src, dict):
+                    for t, desc in src.items():
+                        if t in ev_map and isinstance(desc, str) and desc.strip() and t not in merged_ed:
+                            merged_ed[t] = desc.strip()
+            if merged_ed:
+                out["event_descriptions"] = {t: merged_ed[t] for t in sorted(merged_ed)}
+            merged_erd: Dict[str, Dict[str, str]] = {}
+            for src in (base.get("event_role_descriptions") or {}, added.get("event_role_descriptions") or {}):
+                if isinstance(src, dict):
+                    for t, rmap in src.items():
+                        if t not in ev_map or not isinstance(rmap, dict):
+                            continue
+                        dst = merged_erd.setdefault(t, {})
+                        for r, desc in rmap.items():
+                            if r in ev_map[t] and isinstance(desc, str) and desc.strip() and r not in dst:
+                                dst[r] = desc.strip()
+            merged_erd = {t: {r: merged_erd[t][r] for r in sorted(merged_erd[t])} for t in sorted(merged_erd) if merged_erd[t]}
+            if merged_erd:
+                out["event_role_descriptions"] = merged_erd
 
     _merge_list_dim("relations")
 
@@ -1266,6 +1314,18 @@ class Schema:
 
         if validated.events is not None:
             schema.events(validated.events)
+            if validated.event_descriptions:
+                for etype, desc in validated.event_descriptions.items():
+                    if etype in schema.schema.get("events", {}) and isinstance(desc, str) and desc.strip():
+                        schema._event_metadata.setdefault(etype, {})["description"] = desc.strip()
+            if validated.event_role_descriptions:
+                for etype, rmap in validated.event_role_descriptions.items():
+                    if etype not in schema.schema.get("events", {}) or not isinstance(rmap, dict):
+                        continue
+                    known = set(schema.schema["events"][etype])
+                    for role, desc in rmap.items():
+                        if role in known and isinstance(desc, str) and desc.strip():
+                            schema._event_role_descriptions[(etype, role)] = desc.strip()
 
         return schema
 

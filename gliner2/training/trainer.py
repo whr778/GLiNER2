@@ -699,6 +699,11 @@ def format_treatment_gate(
     neg = getattr(train_dataset, "negatives", None)
     k_samp = getattr(neg, "k_sampling", None) or getattr(config, "negative_k_sampling", "fixed")
     use_coref = getattr(train_dataset, "use_coref_clusters", None)
+    rec_dec = getattr(unwrap, "record_decoder", None) or getattr(head, "record_decoder", None)
+    junc = getattr(rec_dec, "link", None)
+    trig_link = getattr(rec_dec, "coref", None)
+    def_sch = getattr(getattr(unwrap, "config", None), "default_schema", None) or {}
+    proc_cfg = getattr(getattr(unwrap, "processor", None), "sampling_config", None)
     return (
         "[treatment-gate] "
         f"max_negative_queries_per_batch={getattr(bh, 'max_negative_queries_per_batch', None)} "
@@ -712,7 +717,16 @@ def format_treatment_gate(
         f"coref_clusters={getattr(config, 'coref_clusters', 'enable')} "
         f"(dataset_use_coref_clusters={use_coref}) | "
         f"entity_coref_link_weight={getattr(bh, 'entity_coref_link_weight', None)} | "
-        f"entity_coref_threshold={getattr(bh, 'entity_coref_threshold', None)}"
+        f"entity_coref_threshold={getattr(bh, 'entity_coref_threshold', None)} | "
+        f"role_seed_from_entities={bool(getattr(rec_dec, 'seed_roles_from_entities', False))} | "
+        f"role_entity_compat={getattr(rec_dec, 'role_entity_compat', None) is not None} | "
+        f"link_structural_geom={getattr(junc, 'struct_geom', None) is not None} | "
+        f"coref_sentence_feature={getattr(trig_link, 'sent_dist', None) is not None} | "
+        f"candidate_span_content={getattr(rec_dec, 'span_content', None) is not None} | "
+        f"link_between_context={getattr(junc, 'between_in', None) is not None} | "
+        f"within_instance_role_exclusive={getattr(bh, 'record_within_instance_role_exclusive', False)} | "
+        f"schema_event_descs={len(def_sch.get('event_descriptions') or {})} | "
+        f"remove_event_descriptions_prob={getattr(proc_cfg, 'remove_event_descriptions_prob', 0.0)}"
     )
 
 

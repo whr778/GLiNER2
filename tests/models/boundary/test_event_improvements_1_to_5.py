@@ -765,4 +765,35 @@ def test_item1_span_content_and_between_context_step0_and_step1_grads():
     assert token_states.grad is not None and float(token_states.grad.abs().sum().item()) > 0.0
 
 
+def test_item3_derive_merge_and_model_schema_roundtrip():
+    """event_descriptions and event_role_descriptions survive derive_schema -> merge_schemas -> prepare_model_schema -> Schema.from_dict."""
+    import json
+    from gliner2.configuration import ExtractorConfig
+    from gliner2.inference.schema import Schema, derive_schema, merge_schemas
+    from gliner2.training.eval_metrics import prepare_model_schema
+
+    rec_a = {
+        "output": {
+            "events": [{"event_type": "Attack", "arguments": [{"role": "Attacker", "value": "A"}]}],
+            "event_descriptions": {"Attack": "physical assault"},
+            "event_role_descriptions": {"Attack": {"Attacker": "party attacking", "Victim": "party attacked"}},
+        }
+    }
+    rec_b = {
+        "output": {
+            "events": [{"event_type": "Attack", "arguments": [{"role": "Victim", "value": "B"}]}],
+        }
+    }
+    merged = merge_schemas(derive_schema([rec_a]), derive_schema([rec_b]))
+    assert merged["event_descriptions"] == {"Attack": "physical assault"}
+    assert merged["event_role_descriptions"] == {
+        "Attack": {"Attacker": "party attacking", "Victim": "party attacked"}
+    }
+    cfg = ExtractorConfig.from_dict(json.loads(ExtractorConfig(default_schema=merged).to_json_string()))
+    built = Schema.from_dict(prepare_model_schema(cfg)).build()
+    assert built["event_descriptions"] == merged["event_descriptions"]
+    assert built["event_role_descriptions"] == merged["event_role_descriptions"]
+
+
+
 

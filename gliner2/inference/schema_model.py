@@ -199,6 +199,14 @@ class SchemaInput(_StrictInput):
         default=None,
         description="Event types and their roles"
     )
+    event_descriptions: Optional[Dict[str, str]] = Field(
+        default=None,
+        description="Optional event type descriptions"
+    )
+    event_role_descriptions: Optional[Dict[str, Dict[str, str]]] = Field(
+        default=None,
+        description="Optional event role descriptions keyed event_type -> role -> description"
+    )
     entity_attributes: Optional[Dict[str, AttributeGroupInput]] = Field(
         default=None,
         description="Entity attribute groups"

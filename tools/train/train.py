@@ -2483,6 +2483,61 @@ def _is_replay_file(path: str, declared_replay: Set[str]) -> bool:
     return stem in declared_replay or stem.startswith("replay_") or stem == "replay"
 
 
+def apply_event_descriptions_file(
+    cfg: Dict,
+    config_path: str,
+    splits: Tuple[List[Dict], ...],
+    event_fn=None,
+) -> Optional[Tuple[int, int]]:
+    """Stamp ontology ``event_descriptions`` and ``event_role_descriptions`` from ``event_descriptions_file``."""
+    ref = cfg.get("event_descriptions_file")
+    if not ref:
+        return None
+    path = _resolve_beside_config(ref, config_path, required=True)
+    raw = json.loads(path.read_text(encoding="utf-8")) if path.suffix == ".json" else (yaml.safe_load(path.read_text(encoding="utf-8")) or {})
+    ed_in = raw.get("event_descriptions") or {}
+    erd_in = raw.get("event_role_descriptions") or {}
+    ed: Dict[str, str] = {}
+    for etype, desc in ed_in.items():
+        if isinstance(etype, str) and isinstance(desc, str) and desc.strip():
+            key = event_fn(etype) if callable(event_fn) else etype
+            if key:
+                ed[key] = desc.strip()
+    erd: Dict[str, Dict[str, str]] = {}
+    for etype, rmap in erd_in.items():
+        if not isinstance(etype, str) or not isinstance(rmap, dict):
+            continue
+        ekey = event_fn(etype) if callable(event_fn) else etype
+        if not ekey:
+            continue
+        dst = erd.setdefault(ekey, {})
+        for role, desc in rmap.items():
+            if isinstance(role, str) and isinstance(desc, str) and desc.strip():
+                rkey = event_fn(role) if callable(event_fn) else role
+                if rkey:
+                    dst[rkey] = desc.strip()
+    erd = {k: v for k, v in erd.items() if v}
+    for recs in splits:
+        if not recs or not isinstance(recs, list):
+            continue
+        for rec in recs:
+            if not isinstance(rec, dict):
+                continue
+            out = rec.setdefault("output", {})
+            if ed:
+                cur_ed = dict(ed)
+                cur_ed.update(out.get("event_descriptions") or {})
+                out["event_descriptions"] = cur_ed
+            if erd:
+                cur_erd = {k: dict(v) for k, v in erd.items()}
+                for k, rmap in (out.get("event_role_descriptions") or {}).items():
+                    if isinstance(rmap, dict):
+                        cur_erd.setdefault(k, {}).update(rmap)
+                out["event_role_descriptions"] = cur_erd
+    n_roles = sum(len(v) for v in erd.values())
+    return len(ed), n_roles
+
+
 def resolve_default_schema(
     mode: str,
     *,
@@ -2804,6 +2859,17 @@ def main(config_path: str) -> None:
     train_data, eval_data, test_data = _enforce_split_hygiene(
         train_data, eval_data, test_data, split_hygiene, is_main, streaming=streaming,
     )
+    desc_counts = apply_event_descriptions_file(
+        cfg, config_path,
+        (() if streaming else (train_data,)) + (eval_data, test_data),
+        event_fn=fns.get("events"),
+    )
+    if desc_counts is not None and is_main:
+        print(
+            f"[event_descriptions] loaded {cfg.get('event_descriptions_file')}: "
+            f"{desc_counts[0]} event descriptions, {desc_counts[1]} role descriptions",
+            flush=True,
+        )
 
     # Co-locate the schema on the model so it ships in config.json (best/final
     # checkpoints + HF Hub) and every consumer -- the extractor, the viewer --
@@ -2822,6 +2888,7 @@ def main(config_path: str) -> None:
                 read_transformed(non_replay_train_files, fns, passthrough)
                 if fns else _read_records(non_replay_train_files)
             )
+            apply_event_descriptions_file(cfg, config_path, (target_recs,), event_fn=fns.get("events"))
         model.config.default_schema = resolve_default_schema(
             config.default_schema_mode,
             train_recs=recs,
