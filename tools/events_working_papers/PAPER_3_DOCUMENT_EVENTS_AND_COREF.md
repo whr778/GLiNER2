@@ -5,12 +5,15 @@
 ¹ Project author and maintainer  ·  ² AI assistant (Google, Gemini) — diagnosis, architecture, experiments, and drafting  ·  ³ AI assistant (Anthropic, Claude Opus 5) — design, implementation, and drafting
 
 **Paper 3 of the research programme stated in `RESEARCH_PROGRAM.md`.** Drafted 2026-11-05,
-updated 2026-11-10 (`bcfe500c` / `5022650`, `whr778/gliner2-eb22g`) and **2026-12-23** (`0dc46b33`,
-`EV35` 8-arm parallel A100 attribution on `whr778/gliner2-eb23a`: zero-init entity-to-role
-seeding + compatibility `+0.0295` val F1, prefix-sum interior + between-span context `+0.0265`
-val F1 / `+0.0312` `gold_menu` test F1, interior span content `+0.0256` val F1, and structural
-containment/IoU/sentence geometry `+0.0172` val F1 / `+0.0181` `model_schema` test F1 vs shared
-`ev35-wiki-control` ±0.02 F1 floor; KAIROS ontology prompt descriptions null on argument F1 and
+updated 2026-11-10 (`bcfe500c` / `5022650`, `whr778/gliner2-eb22g`) and **2026-12-23** (`0dc46b33` / `17d1c1d2`,
+`EV35` 8-arm parallel A100 attribution + `EV36` combined confirmation on `whr778/gliner2-eb23a`:
+zero-init entity-to-role seeding + compatibility `+0.0295` val F1, prefix-sum interior + between-span
+context `+0.0265` val F1 / `+0.0312` `gold_menu` test F1, interior span content `+0.0256` val F1,
+structural containment/IoU/sentence geometry `+0.0172` val F1 / `+0.0181` `model_schema` test F1 vs
+shared `ev35-wiki-control` ±0.02 F1 floor, and combined `ev36-wiki-combo` `#5+#1ab+#2` with
+checkpointed junction/coref `-98.45%` autograd memory reaching `+0.0322` val F1 / `+0.0249`
+17-point calibrated val F1 and **`0.2646`** `model_schema` blind-test F1 vs `0.2507` matched
+`ev36-wiki-control`, sub-additively; KAIROS ontology prompt descriptions null on argument F1 and
 `-0.0414` on trigger F1; full numbers in `EXPERIMENT_CATALOG.md` 2026-12-23).
 
 *Companion to `PAPER_0_FOUNDATION.md` (the GLiNER2 substrate and head-initialisation
