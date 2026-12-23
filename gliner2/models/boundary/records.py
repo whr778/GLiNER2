@@ -26,7 +26,7 @@ from __future__ import annotations
 import logging
 import math
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import torch
 import torch.nn as nn
@@ -835,14 +835,56 @@ class RoleEntityCompat(nn.Module):
                 out[sp] = (weights.unsqueeze(-1) * ent_keys[e_idx_t]).sum(dim=0)
         return out
 
+    def build_packed_span_context(
+        self,
+        ent_query_states: torch.Tensor,
+        hit_logits: torch.Tensor,
+        u_idx: torch.Tensor,
+        e_idx: torch.Tensor,
+        num_unique: int,
+    ) -> Optional[torch.Tensor]:
+        if ent_query_states.shape[0] == 0 or num_unique <= 0 or hit_logits.numel() == 0:
+            return None
+        ent_keys = self.ent_k(ent_query_states.to(dtype=self.ent_k.weight.dtype))
+        hit_w = torch.sigmoid(hit_logits)
+        denom = hit_w.new_zeros((num_unique,))
+        denom.index_add_(0, u_idx, hit_w)
+        norm_w = (hit_w / denom.clamp_min(1.0)[u_idx]).to(ent_keys.dtype)
+        ctx_table = ent_keys.new_zeros((num_unique, ent_keys.shape[-1]))
+        ctx_table.index_add_(0, u_idx, norm_w.unsqueeze(-1) * ent_keys[e_idx])
+        return ctx_table
+
     def score_field(
         self,
         role_query_state: torch.Tensor,
         span_pairs: Sequence[Sequence[int]],
-        span_ctx: Dict[Tuple[int, int], torch.Tensor],
+        span_ctx: Union[
+            Dict[Tuple[int, int], torch.Tensor],
+            Tuple[Dict[Tuple[int, int], int], torch.Tensor],
+        ],
     ) -> Optional[torch.Tensor]:
         if not span_pairs or not span_ctx:
             return None
+        if isinstance(span_ctx, tuple):
+            span_to_u, ctx_table = span_ctx
+            if not span_to_u or ctx_table is None:
+                return None
+            matched_c: List[int] = []
+            matched_u: List[int] = []
+            for c_i, (s, e) in enumerate(span_pairs):
+                u_i = span_to_u.get((int(s), int(e)))
+                if u_i is not None:
+                    matched_c.append(c_i)
+                    matched_u.append(u_i)
+            if not matched_c:
+                return None
+            rq = self.role_q(role_query_state.to(dtype=self.role_q.weight.dtype))
+            u_idx_t = torch.tensor(matched_u, dtype=torch.long, device=ctx_table.device)
+            ctx_mat = ctx_table.index_select(0, u_idx_t).to(dtype=rq.dtype)
+            scores = (ctx_mat @ rq) / math.sqrt(max(rq.shape[-1], 1))
+            delta = role_query_state.new_zeros((len(span_pairs),), dtype=role_query_state.dtype)
+            idx_t = torch.tensor(matched_c, dtype=torch.long, device=delta.device)
+            return delta.index_copy(0, idx_t, scores.to(dtype=delta.dtype))
         matched = [
             (c_i, span_ctx[(int(s), int(e))])
             for c_i, (s, e) in enumerate(span_pairs)
@@ -1401,6 +1443,119 @@ class RecordHead(nn.Module):
             instance_pool_index=instance_pool_index,
         )
 
+    def prepare_entity_role_cache(
+        self,
+        query_states: torch.Tensor,
+        candidates,
+        sample_index: int,
+        entity_query_ids: Optional[Sequence[int]],
+        doc_offset: int = 0,
+    ) -> Optional[Dict[str, Any]]:
+        """Precompute sample-level entity seeds and compatibility table once across all event groups."""
+        want_ent_seed = bool(getattr(self, "seed_roles_from_entities", False))
+        want_ent_compat = getattr(self, "role_entity_compat", None) is not None
+        if (not want_ent_seed and not want_ent_compat) or not entity_query_ids:
+            return None
+        query_count = min(
+            query_states.shape[0],
+            candidates.valid_mask.shape[1],
+            candidates.pair_logits.shape[1],
+            candidates.candidate_states.shape[1],
+        )
+        safe_ent_qids = [
+            int(qid) for qid in entity_query_ids if 0 <= int(qid) < query_count
+        ]
+        if not safe_ent_qids:
+            return None
+
+        device = query_states.device
+        max_toks = getattr(self, "max_field_tokens", 0) or 0
+        min_logit = getattr(self, "field_min_pair_logit", float("-inf"))
+        ent_valid_rows = candidates.valid_mask[sample_index, safe_ent_qids].cpu().tolist()
+        ent_spans_rows = candidates.indices[sample_index, safe_ent_qids].cpu().tolist()
+        ent_logits_rows = candidates.pair_logits[sample_index, safe_ent_qids].detach().cpu().tolist()
+
+        cache: Dict[str, Any] = {}
+        if want_ent_seed:
+            seed_floor = max(
+                min_logit,
+                float(getattr(self, "role_entity_seed_min_logit", -2.0)),
+            )
+            seed_top_k = max(int(getattr(self, "role_entity_seed_top_k", 256)), 1)
+            best_seed: Dict[Tuple[int, int], Tuple[float, int, int]] = {}
+            for qid_e, ok_row, sp_row, lg_row in zip(
+                safe_ent_qids, ent_valid_rows, ent_spans_rows, ent_logits_rows
+            ):
+                for c_idx, (ok, sp, lg) in enumerate(zip(ok_row, sp_row, lg_row)):
+                    if not ok:
+                        continue
+                    s_i, e_i = int(sp[0]), int(sp[1])
+                    if s_i < doc_offset or e_i <= s_i:
+                        continue
+                    if max_toks > 0 and (e_i - s_i) > max_toks:
+                        continue
+                    if lg < seed_floor:
+                        continue
+                    prev = best_seed.get((s_i, e_i))
+                    if prev is None or lg > prev[0]:
+                        best_seed[(s_i, e_i)] = (float(lg), qid_e, c_idx)
+            if best_seed:
+                ranked = sorted(
+                    best_seed.items(),
+                    key=lambda item: (-item[1][0], item[0][0], item[0][1]),
+                )[:seed_top_k]
+                q_idx = torch.tensor([item[1][1] for item in ranked], dtype=torch.long, device=device)
+                c_idx_t = torch.tensor([item[1][2] for item in ranked], dtype=torch.long, device=device)
+                cache["seed_tuples"] = [item[0] for item in ranked]
+                cache["seed_spans"] = candidates.indices[sample_index, q_idx, c_idx_t].to(torch.long)
+                cache["seed_logits"] = candidates.pair_logits[sample_index, q_idx, c_idx_t]
+                cache["seed_states"] = candidates.candidate_states[sample_index, q_idx, c_idx_t]
+                cache["seed_floor"] = seed_floor
+                cache["seed_top_k"] = seed_top_k
+
+        if want_ent_compat and self.role_entity_compat is not None:
+            compat_floor = max(min_logit, -10.0)
+            span_to_u: Dict[Tuple[int, int], int] = {}
+            u_list: List[int] = []
+            e_list: List[int] = []
+            q_list: List[int] = []
+            c_list: List[int] = []
+            for e_pos, (qid_e, ok_row, sp_row, lg_row) in enumerate(
+                zip(safe_ent_qids, ent_valid_rows, ent_spans_rows, ent_logits_rows)
+            ):
+                for c_idx, (ok, sp, lg) in enumerate(zip(ok_row, sp_row, lg_row)):
+                    if not ok:
+                        continue
+                    s_i, e_i = int(sp[0]), int(sp[1])
+                    if s_i < doc_offset or e_i <= s_i:
+                        continue
+                    if max_toks > 0 and (e_i - s_i) > max_toks:
+                        continue
+                    if lg < compat_floor:
+                        continue
+                    key = (s_i, e_i)
+                    u_i = span_to_u.get(key)
+                    if u_i is None:
+                        u_i = len(span_to_u)
+                        span_to_u[key] = u_i
+                    u_list.append(u_i)
+                    e_list.append(e_pos)
+                    q_list.append(qid_e)
+                    c_list.append(c_idx)
+            if span_to_u:
+                q_t = torch.tensor(q_list, dtype=torch.long, device=device)
+                c_t = torch.tensor(c_list, dtype=torch.long, device=device)
+                u_t = torch.tensor(u_list, dtype=torch.long, device=device)
+                e_t = torch.tensor(e_list, dtype=torch.long, device=device)
+                hit_logits = candidates.pair_logits[sample_index, q_t, c_t]
+                ctx_table = self.role_entity_compat.build_packed_span_context(
+                    query_states[safe_ent_qids], hit_logits, u_t, e_t, len(span_to_u)
+                )
+                if ctx_table is not None:
+                    cache["compat_ctx"] = (span_to_u, ctx_table)
+
+        return cache or None
+
     def forward_group(
         self,
         spec: RecordSpec,
@@ -1412,6 +1567,7 @@ class RecordHead(nn.Module):
         doc_offset: int = 0,
         sentence_ids: Optional[torch.Tensor] = None,
         token_states: Optional[torch.Tensor] = None,
+        entity_role_cache: Optional[Dict[str, Any]] = None,
     ) -> RecordGroupOutput:
         """Decode one record group for one sample."""
         device = query_states.device
@@ -1494,7 +1650,7 @@ class RecordHead(nn.Module):
             field_cand_logits.append(logits)
             field_spans_list.append(span_pairs)
 
-        ent_span_ctx: Dict[Tuple[int, int], torch.Tensor] = {}
+        ent_span_ctx: Any = None
         want_ent_seed = (
             bool(getattr(self, "seed_roles_from_entities", False))
             and spec.task_type == "events"
@@ -1503,107 +1659,61 @@ class RecordHead(nn.Module):
             getattr(self, "role_entity_compat", None) is not None
             and spec.task_type == "events"
         )
-        if (want_ent_seed or want_ent_compat) and entity_query_ids:
-            safe_ent_qids = [
-                int(qid) for qid in entity_query_ids if 0 <= int(qid) < query_count
-            ]
-            if safe_ent_qids:
-                ent_valid_rows = candidates.valid_mask[sample_index, safe_ent_qids].cpu().tolist()
-                ent_spans_rows = candidates.indices[sample_index, safe_ent_qids].cpu().tolist()
-                ent_logits_rows = candidates.pair_logits[sample_index, safe_ent_qids].cpu().tolist()
-
-                if want_ent_seed:
-                    seed_floor = max(
-                        min_logit,
-                        float(getattr(self, "role_entity_seed_min_logit", -2.0)),
-                    )
-                    seed_top_k = max(int(getattr(self, "role_entity_seed_top_k", 256)), 1)
-                    best_seed: Dict[Tuple[int, int], Tuple[float, int, int]] = {}
-                    for qid_e, ok_row, sp_row, lg_row in zip(
-                        safe_ent_qids, ent_valid_rows, ent_spans_rows, ent_logits_rows
-                    ):
-                        for c_idx, (ok, sp, lg) in enumerate(zip(ok_row, sp_row, lg_row)):
-                            if not ok:
-                                continue
-                            s_i, e_i = int(sp[0]), int(sp[1])
-                            if s_i < doc_offset or e_i <= s_i:
-                                continue
-                            if max_toks > 0 and (e_i - s_i) > max_toks:
-                                continue
-                            if lg < seed_floor:
-                                continue
-                            prev = best_seed.get((s_i, e_i))
-                            if prev is None or lg > prev[0]:
-                                best_seed[(s_i, e_i)] = (float(lg), qid_e, c_idx)
-                    if best_seed:
-                        ranked_seeds = sorted(
-                            best_seed.items(),
-                            key=lambda item: (-item[1][0], item[0][0], item[0][1]),
-                        )[:seed_top_k]
-                        seeded_total = 0
-                        for f_idx in range(len(field_specs)):
-                            if f_idx == anchor_f_idx:
-                                continue
-                            existing = {
-                                (int(sp[0]), int(sp[1])) for sp in field_spans_list[f_idx]
-                            }
-                            added = [
-                                (sp, qid_e, c_idx)
-                                for sp, (_lg, qid_e, c_idx) in ranked_seeds
-                                if sp not in existing
+        if want_ent_seed or want_ent_compat:
+            ent_cache = entity_role_cache
+            if ent_cache is None and entity_query_ids:
+                ent_cache = self.prepare_entity_role_cache(
+                    query_states, candidates, sample_index, entity_query_ids, doc_offset=doc_offset
+                )
+            if ent_cache:
+                seed_tuples = ent_cache.get("seed_tuples")
+                if want_ent_seed and seed_tuples:
+                    seed_spans_all = ent_cache["seed_spans"]
+                    seed_logits_all = ent_cache["seed_logits"]
+                    seed_states_all = ent_cache["seed_states"]
+                    seeded_total = 0
+                    for f_idx in range(len(field_specs)):
+                        if f_idx == anchor_f_idx:
+                            continue
+                        existing = {
+                            (int(sp[0]), int(sp[1])) for sp in field_spans_list[f_idx]
+                        }
+                        keep_seed = [
+                            s_pos for s_pos, sp in enumerate(seed_tuples) if sp not in existing
+                        ]
+                        if not keep_seed:
+                            continue
+                        seeded_total += len(keep_seed)
+                        if len(keep_seed) == len(seed_tuples):
+                            add_spans = seed_spans_all
+                            add_logits = seed_logits_all
+                            add_states = seed_states_all
+                            added_pairs = [[sp[0], sp[1]] for sp in seed_tuples]
+                        else:
+                            s_idx_t = torch.tensor(keep_seed, dtype=torch.long, device=device)
+                            add_spans = seed_spans_all.index_select(0, s_idx_t)
+                            add_logits = seed_logits_all.index_select(0, s_idx_t)
+                            add_states = seed_states_all.index_select(0, s_idx_t)
+                            added_pairs = [
+                                [seed_tuples[s_pos][0], seed_tuples[s_pos][1]]
+                                for s_pos in keep_seed
                             ]
-                            if not added:
-                                continue
-                            seeded_total += len(added)
-                            q_idx = torch.tensor(
-                                [x[1] for x in added], dtype=torch.long, device=device
-                            )
-                            c_idx_t = torch.tensor(
-                                [x[2] for x in added], dtype=torch.long, device=device
-                            )
-                            add_spans = candidates.indices[sample_index, q_idx, c_idx_t].to(torch.long)
-                            add_logits = candidates.pair_logits[sample_index, q_idx, c_idx_t]
-                            add_states = cand_states_all[sample_index, q_idx, c_idx_t]
-                            add_mask = torch.ones(len(added), dtype=torch.bool, device=device)
-                            field_spans[f_idx] = torch.cat([field_spans[f_idx], add_spans], dim=0)
-                            field_cand_logits[f_idx] = torch.cat([field_cand_logits[f_idx], add_logits], dim=0)
-                            field_cand_states[f_idx] = torch.cat([field_cand_states[f_idx], add_states], dim=0)
-                            field_cand_mask[f_idx] = torch.cat([field_cand_mask[f_idx], add_mask], dim=0)
-                            field_spans_list[f_idx] = list(field_spans_list[f_idx]) + [
-                                [sp[0], sp[1]] for sp, _, _ in added
-                            ]
-                        if seeded_total and not getattr(self, "_entity_seed_logged", False):
-                            self._entity_seed_logged = True
-                            logger.info(
-                                "[treatment-gate] record_role_seed_from_entities active: seeded %d role candidate edges (min_logit=%.2f, top_k=%d)",
-                                seeded_total,
-                                seed_floor,
-                                seed_top_k,
-                            )
-
-                if want_ent_compat:
-                    compat_floor = max(min_logit, -10.0)
-                    span_hits: Dict[Tuple[int, int], List[Tuple[int, torch.Tensor]]] = {}
-                    for e_pos, (qid_e, ok_row, sp_row, lg_row) in enumerate(
-                        zip(safe_ent_qids, ent_valid_rows, ent_spans_rows, ent_logits_rows)
-                    ):
-                        for c_idx, (ok, sp, lg) in enumerate(zip(ok_row, sp_row, lg_row)):
-                            if not ok:
-                                continue
-                            s_i, e_i = int(sp[0]), int(sp[1])
-                            if s_i < doc_offset or e_i <= s_i:
-                                continue
-                            if max_toks > 0 and (e_i - s_i) > max_toks:
-                                continue
-                            if lg < compat_floor:
-                                continue
-                            span_hits.setdefault((s_i, e_i), []).append(
-                                (e_pos, candidates.pair_logits[sample_index, qid_e, c_idx])
-                            )
-                    if span_hits:
-                        ent_span_ctx = self.role_entity_compat.build_span_context(
-                            query_states[safe_ent_qids], span_hits
+                        add_mask = torch.ones(len(keep_seed), dtype=torch.bool, device=device)
+                        field_spans[f_idx] = torch.cat([field_spans[f_idx], add_spans], dim=0)
+                        field_cand_logits[f_idx] = torch.cat([field_cand_logits[f_idx], add_logits], dim=0)
+                        field_cand_states[f_idx] = torch.cat([field_cand_states[f_idx], add_states], dim=0)
+                        field_cand_mask[f_idx] = torch.cat([field_cand_mask[f_idx], add_mask], dim=0)
+                        field_spans_list[f_idx] = list(field_spans_list[f_idx]) + added_pairs
+                    if seeded_total and not getattr(self, "_entity_seed_logged", False):
+                        self._entity_seed_logged = True
+                        logger.info(
+                            "[treatment-gate] record_role_seed_from_entities active: seeded %d role candidate edges (min_logit=%.2f, top_k=%d)",
+                            seeded_total,
+                            float(ent_cache["seed_floor"]),
+                            int(ent_cache["seed_top_k"]),
                         )
+                if want_ent_compat:
+                    ent_span_ctx = ent_cache.get("compat_ctx")
 
         if self.cluster_ctx is not None and cluster_context:
             matched_cands = 0

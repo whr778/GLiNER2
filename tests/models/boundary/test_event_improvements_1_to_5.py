@@ -795,5 +795,62 @@ def test_item3_derive_merge_and_model_schema_roundtrip():
     assert built["event_role_descriptions"] == merged["event_role_descriptions"]
 
 
+def test_prepare_entity_role_cache_matches_fallback_and_backprops() -> None:
+    """Sample-level entity_role_cache matches direct entity_query_ids forward and preserves gradients."""
+    from types import SimpleNamespace
+    from gliner2.models.boundary.records import RecordHead
+
+    torch.manual_seed(11)
+    q_ent, k, h = 4, 8, 32
+    fields_a = [
+        RecordFieldSpec(query_id=4, name="trigger", role_index=0, cardinality=FieldCardinality.REQUIRED_ONE, is_anchor=True),
+        RecordFieldSpec(query_id=5, name="attacker", role_index=1, cardinality=FieldCardinality.ZERO_OR_MORE, is_anchor=False),
+    ]
+    fields_b = [
+        RecordFieldSpec(query_id=6, name="trigger", role_index=0, cardinality=FieldCardinality.REQUIRED_ONE, is_anchor=True),
+        RecordFieldSpec(query_id=7, name="victim", role_index=1, cardinality=FieldCardinality.ZERO_OR_MORE, is_anchor=False),
+    ]
+    spec_a = RecordSpec(task_index=0, task_type="events", task_name="Attack", mode="natural", fields=fields_a, anchor_query_id=4)
+    spec_b = RecordSpec(task_index=1, task_type="events", task_name="Injure", mode="natural", fields=fields_b, anchor_query_id=6)
+
+    starts = torch.randint(0, 12, (1, 8, k))
+    indices = torch.stack([starts, starts + torch.randint(1, 3, (1, 8, k))], dim=-1)
+    valid_mask = torch.ones((1, 8, k), dtype=torch.bool)
+    pair_logits = torch.randn((1, 8, k), requires_grad=True)
+    cand_states = torch.randn((1, 8, k, h), requires_grad=True)
+    query_states = torch.randn((8, h), requires_grad=True)
+    candidates = SimpleNamespace(
+        indices=indices, valid_mask=valid_mask, pair_logits=pair_logits, candidate_states=cand_states,
+    )
+
+    head = RecordHead(
+        hidden_size=h, record_dim=16, instance_queries=4, link=True, coref=True,
+        seed_roles_from_entities=True, role_entity_compat=True,
+    )
+    with torch.no_grad():
+        head.role_entity_compat.role_q.weight.normal_(0.0, 0.05)
+
+    cache = head.prepare_entity_role_cache(query_states, candidates, 0, list(range(q_ent)), doc_offset=0)
+    assert cache is not None and "seed_tuples" in cache and "compat_ctx" in cache
+
+    g_cached_a = head.forward_group(spec_a, query_states, candidates, 0, entity_role_cache=cache)
+    g_cached_b = head.forward_group(spec_b, query_states, candidates, 0, entity_role_cache=cache)
+    g_direct_a = head.forward_group(spec_a, query_states, candidates, 0, entity_query_ids=list(range(q_ent)), doc_offset=0)
+    g_direct_b = head.forward_group(spec_b, query_states, candidates, 0, entity_query_ids=list(range(q_ent)), doc_offset=0)
+
+    for ca, da in zip(g_cached_a.assign_logits, g_direct_a.assign_logits):
+        assert torch.allclose(ca, da, atol=1e-6)
+    for cb, db in zip(g_cached_b.assign_logits, g_direct_b.assign_logits):
+        assert torch.allclose(cb, db, atol=1e-6)
+
+    loss = sum(t.sum() for t in g_cached_a.assign_logits) + sum(t.sum() for t in g_cached_b.assign_logits)
+    loss.backward()
+    assert head.role_entity_compat.role_q.weight.grad is not None
+    assert head.role_entity_compat.role_q.weight.grad.norm() > 0
+    assert head.role_entity_compat.ent_k.weight.grad is not None
+    assert head.role_entity_compat.ent_k.weight.grad.norm() > 0
+
+
+
 
 

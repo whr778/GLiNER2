@@ -3047,6 +3047,21 @@ class BoundaryExtractorModel(BaseExtractorModel):
             ):
                 t_len_i = int(core["text_lengths"][i].item())
                 sample_token_states = core["text_states"][i, :t_len_i]
+            sample_ent_role_cache = None
+            if (
+                (
+                    getattr(self.record_decoder, "seed_roles_from_entities", False)
+                    or getattr(self.record_decoder, "role_entity_compat", None) is not None
+                )
+                and hasattr(self.record_decoder, "prepare_entity_role_cache")
+            ):
+                from gliner2.models.boundary.records import extract_entity_query_ids
+
+                ent_qids = extract_entity_query_ids(batch, i)
+                if ent_qids:
+                    sample_ent_role_cache = self.record_decoder.prepare_entity_role_cache(
+                        query_states_i, candidates, i, ent_qids, doc_offset=core["word_offsets"][i]
+                    )
             for group_index, (task_index, spec) in enumerate(specs.items()):
                 recs = [r for r in sample_records if r.task_index == task_index]
                 try:
@@ -3085,15 +3100,8 @@ class BoundaryExtractorModel(BaseExtractorModel):
                             fg_kwargs["sentence_ids"] = sample_sentence_ids
                         if sample_token_states is not None:
                             fg_kwargs["token_states"] = sample_token_states
-                        if (
-                            getattr(self.record_decoder, "seed_roles_from_entities", False)
-                            or getattr(self.record_decoder, "role_entity_compat", None) is not None
-                        ):
-                            from gliner2.models.boundary.records import extract_entity_query_ids
-                            ent_qids = extract_entity_query_ids(batch, i)
-                            if ent_qids:
-                                fg_kwargs["entity_query_ids"] = ent_qids
-                                fg_kwargs["doc_offset"] = core["word_offsets"][i]
+                        if sample_ent_role_cache is not None:
+                            fg_kwargs["entity_role_cache"] = sample_ent_role_cache
                         if fg_kwargs:
                             group = self.record_decoder.forward_group(
                                 spec, query_states_i, candidates, i, **fg_kwargs

@@ -1325,18 +1325,25 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
         query_states_i = core["query_states"][sample_index]
         fg_kwargs: Dict[str, Any] = {}
         if (
-            getattr(self.record_decoder, "seed_roles_from_entities", False)
-            or getattr(self.record_decoder, "role_entity_compat", None) is not None
+            (
+                getattr(self.record_decoder, "seed_roles_from_entities", False)
+                or getattr(self.record_decoder, "role_entity_compat", None) is not None
+            )
+            and hasattr(self.record_decoder, "prepare_entity_role_cache")
         ):
             from gliner2.models.boundary.records import extract_entity_query_ids
             ent_qids = extract_entity_query_ids(batch, sample_index)
             if ent_qids:
-                fg_kwargs["entity_query_ids"] = ent_qids
-                fg_kwargs["doc_offset"] = (
+                ent_doc_offset = (
                     core["word_offsets"][sample_index]
                     if "word_offsets" in core and sample_index < len(core["word_offsets"])
                     else 0
                 )
+                ent_cache = self.record_decoder.prepare_entity_role_cache(
+                    query_states_i, candidates, sample_index, ent_qids, doc_offset=ent_doc_offset
+                )
+                if ent_cache is not None:
+                    fg_kwargs["entity_role_cache"] = ent_cache
         return [
             (
                 self.record_decoder.forward_group(
@@ -3013,6 +3020,21 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
             )
             sample_token_states = core["text_states"][sample_index, :t_len_i]
 
+        sample_ent_role_cache = None
+        if (
+            (
+                getattr(self.record_decoder, "seed_roles_from_entities", False)
+                or getattr(self.record_decoder, "role_entity_compat", None) is not None
+            )
+            and hasattr(self.record_decoder, "prepare_entity_role_cache")
+        ):
+            from gliner2.models.boundary.records import extract_entity_query_ids
+            ent_qids = extract_entity_query_ids(batch, sample_index)
+            if ent_qids:
+                sample_ent_role_cache = self.record_decoder.prepare_entity_role_cache(
+                    query_states_i, candidates, sample_index, ent_qids, doc_offset=offset
+                )
+
         for task_index, spec in record_specs[sample_index].items():
             if getattr(spec, "task_type", None) == "events":
                 record_threshold, field_threshold = _event_thresholds(
@@ -3028,15 +3050,8 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
                 fg_kwargs["sentence_ids"] = sample_sentence_ids
             if sample_token_states is not None:
                 fg_kwargs["token_states"] = sample_token_states
-            if (
-                getattr(self.record_decoder, "seed_roles_from_entities", False)
-                or getattr(self.record_decoder, "role_entity_compat", None) is not None
-            ):
-                from gliner2.models.boundary.records import extract_entity_query_ids
-                ent_qids = extract_entity_query_ids(batch, sample_index)
-                if ent_qids:
-                    fg_kwargs["entity_query_ids"] = ent_qids
-                    fg_kwargs["doc_offset"] = offset
+            if sample_ent_role_cache is not None:
+                fg_kwargs["entity_role_cache"] = sample_ent_role_cache
             if fg_kwargs:
                 group = self.record_decoder.forward_group(
                     spec, query_states_i, candidates, sample_index, **fg_kwargs
@@ -3386,6 +3401,20 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
             and record_specs[sample_index]
         ):
             query_states_i = core["query_states"][sample_index]
+            sample_ent_role_cache = None
+            if (
+                (
+                    getattr(self.record_decoder, "seed_roles_from_entities", False)
+                    or getattr(self.record_decoder, "role_entity_compat", None) is not None
+                )
+                and hasattr(self.record_decoder, "prepare_entity_role_cache")
+            ):
+                from gliner2.models.boundary.records import extract_entity_query_ids
+                ent_qids = extract_entity_query_ids(batch, sample_index)
+                if ent_qids:
+                    sample_ent_role_cache = self.record_decoder.prepare_entity_role_cache(
+                        query_states_i, candidates, sample_index, ent_qids, doc_offset=offset
+                    )
             for _, spec in record_specs[sample_index].items():
                 if getattr(spec, "task_type", None) != "events":
                     continue
@@ -3395,15 +3424,8 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
                 fg_kwargs: Dict[str, Any] = {}
                 if cluster_context:
                     fg_kwargs["cluster_context"] = cluster_context
-                if (
-                    getattr(self.record_decoder, "seed_roles_from_entities", False)
-                    or getattr(self.record_decoder, "role_entity_compat", None) is not None
-                ):
-                    from gliner2.models.boundary.records import extract_entity_query_ids
-                    ent_qids = extract_entity_query_ids(batch, sample_index)
-                    if ent_qids:
-                        fg_kwargs["entity_query_ids"] = ent_qids
-                        fg_kwargs["doc_offset"] = offset
+                if sample_ent_role_cache is not None:
+                    fg_kwargs["entity_role_cache"] = sample_ent_role_cache
                 if fg_kwargs:
                     group = self.record_decoder.forward_group(
                         spec, query_states_i, candidates, sample_index, **fg_kwargs
