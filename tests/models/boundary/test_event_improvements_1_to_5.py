@@ -1012,8 +1012,124 @@ def test_event_argument_threshold_sweep_config_and_calibration(monkeypatch) -> N
     assert cal["per_head_thresholds"]["event_argument"] == 0.45
 
 
+def test_record_head_checkpointed_junction_and_token_cache_parity_and_memory(monkeypatch):
+    """LinkJunction + TriggerLink gradient checkpointing and prepare_token_state_cache must be bit-identical and cut saved autograd memory."""
+    import copy
+    from types import SimpleNamespace
+    import gliner2.models.boundary.records as R
 
+    torch.manual_seed(17)
+    hidden, dim, n_trig, n_cand, seq_len = 32, 16, 72, 80, 96
+    head = R.RecordHead(
+        hidden_size=hidden,
+        record_dim=dim,
+        instance_queries=8,
+        link=True,
+        coref=True,
+        coref_distance="mlp",
+        coref_distance_dim=16,
+        coref_sentence_feature=True,
+        link_geom_dim=16,
+        link_geom_activation="gelu",
+        link_structural_geom=True,
+        candidate_span_content=True,
+        span_content_dim=16,
+        link_between_context=True,
+        role_entity_compat=True,
+        seed_roles_from_entities=True,
+    )
+    with torch.no_grad():
+        head.span_content.proj_out.weight.normal_(0.0, 0.05)
+        head.link.between_q.weight.normal_(0.0, 0.05)
+        head.link.struct_geom_q.weight.normal_(0.0, 0.05)
+        head.coref.sent_dist[-1].weight.normal_(0.0, 0.05)
+        head.role_entity_compat.role_q.weight.normal_(0.0, 0.05)
 
+    head_ref = copy.deepcopy(head)
+    spec = RecordSpec(
+        task_index=0,
+        task_name="Conflict.Attack",
+        task_type="events",
+        mode="natural",
+        fields=(
+            RecordFieldSpec(0, "trigger", 0, FieldCardinality.REQUIRED_ONE, is_anchor=True),
+            RecordFieldSpec(1, "Attacker", 1, FieldCardinality.ZERO_OR_MORE),
+            RecordFieldSpec(2, "Victim", 2, FieldCardinality.ZERO_OR_MORE),
+        ),
+        anchor_query_id=0,
+    )
+    q_base = torch.randn(5, hidden)
+    tok_base = torch.randn(seq_len, hidden)
+    max_c = max(n_trig, n_cand)
+    cand_states_base = torch.randn(1, 5, max_c, hidden)
+    starts = torch.randint(0, seq_len - 4, (1, 5, max_c))
+    ends = starts + torch.randint(1, 4, (1, 5, max_c))
+    indices = torch.stack([starts, ends], dim=-1)
+    valid = torch.zeros(1, 5, max_c, dtype=torch.bool)
+    valid[0, 0, :n_trig] = True
+    valid[0, 1, :n_cand] = True
+    valid[0, 2, :n_cand] = True
+    valid[0, 3, :24] = True
+    valid[0, 4, :24] = True
+    pair_logits = torch.randn(1, 5, max_c)
+    sentence_ids = torch.arange(seq_len) // 12
 
+    def _run(mod: R.RecordHead, use_ckpt_and_cache: bool):
+        q = q_base.clone().requires_grad_(True)
+        tok = tok_base.clone().requires_grad_(True)
+        cs = cand_states_base.clone().requires_grad_(True)
+        cands = SimpleNamespace(
+            indices=indices,
+            valid_mask=valid,
+            pair_logits=pair_logits,
+            candidate_states=cs,
+        )
+        mod.train()
+        saved = [0]
 
+        def _pack(t):
+            saved[0] += t.numel() * t.element_size()
+            return t
 
+        if not use_ckpt_and_cache:
+            monkeypatch.setattr(R, "_grad_checkpoint", lambda fn, *a, **kw: fn(*a))
+        with torch.autograd.graph.saved_tensors_hooks(_pack, lambda x: x):
+            ent_cache = mod.prepare_entity_role_cache(q, cands, 0, [3, 4])
+            tok_cache = mod.prepare_token_state_cache(tok) if use_ckpt_and_cache else None
+            out = mod.forward_group(
+                spec,
+                q,
+                cands,
+                0,
+                sentence_ids=sentence_ids,
+                token_states=tok,
+                entity_role_cache=ent_cache,
+                token_state_cache=tok_cache,
+            )
+            loss = (
+                out.assign_logits[1].square().mean()
+                + out.assign_logits[2].square().mean()
+                + out.coref_logits.square().mean()
+            )
+        monkeypatch.undo()
+        loss.backward()
+        return out, loss.detach(), saved[0], q.grad, tok.grad, cs.grad
+
+    out_ckpt, loss_ckpt, bytes_ckpt, gq_c, gt_c, gcs_c = _run(head, True)
+    out_ref, loss_ref, bytes_ref, gq_r, gt_r, gcs_r = _run(head_ref, False)
+
+    assert torch.allclose(out_ckpt.assign_logits[1], out_ref.assign_logits[1], atol=1e-6)
+    assert torch.allclose(out_ckpt.assign_logits[2], out_ref.assign_logits[2], atol=1e-6)
+    assert torch.allclose(out_ckpt.coref_logits, out_ref.coref_logits, atol=1e-6)
+    assert torch.allclose(loss_ckpt, loss_ref, atol=1e-6)
+    assert torch.allclose(gq_c, gq_r, atol=1e-5)
+    assert torch.allclose(gt_c, gt_r, atol=1e-5)
+    assert torch.allclose(gcs_c, gcs_r, atol=1e-5)
+    for (n1, p1), (n2, p2) in zip(head.named_parameters(), head_ref.named_parameters()):
+        assert n1 == n2
+        if p1.grad is None and p2.grad is None:
+            continue
+        assert p1.grad is not None and p2.grad is not None, n1
+        assert torch.allclose(p1.grad, p2.grad, atol=1e-5), f"grad mismatch on {n1}"
+    # Saved autograd bytes must drop substantially when LinkJunction + TriggerLink checkpointing engages.
+    assert bytes_ckpt < 0.35 * bytes_ref, (bytes_ckpt, bytes_ref)
