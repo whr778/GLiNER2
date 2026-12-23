@@ -18,6 +18,18 @@
 # description (one-sentence qualitative summary for the model card).
 
 base_models:
+  whr778/gliner2-eb26a:
+    name: gliner2-eb26a
+    license: derived from jhu-clsp/mmBERT-base
+    source_url: https://huggingface.co/whr778/gliner2-eb26a
+  whr778/gliner2-eb26a-balanced:
+    name: gliner2-eb26a-balanced
+    license: derived from jhu-clsp/mmBERT-base
+    source_url: https://huggingface.co/whr778/gliner2-eb26a-balanced
+  whr778/gliner2-eb25b-balanced:
+    name: gliner2-eb25b-balanced
+    license: derived from jhu-clsp/mmBERT-base
+    source_url: https://huggingface.co/whr778/gliner2-eb25b-balanced
   whr778/gliner2-eb25b:
     name: gliner2-eb25b
     license: derived from jhu-clsp/mmBERT-base

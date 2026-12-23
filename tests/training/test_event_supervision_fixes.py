@@ -336,11 +336,67 @@ def test_base_configs_select_on_document_eval_and_keep_head_min():
     import train as T
 
     root = Path(__file__).resolve().parents[2] / "tools" / "train" / "config" / "base"
-    for name in ("eb25b.yaml", "eb25b-balanced.yaml"):
+    for name in ("eb25b.yaml", "eb25b-balanced.yaml", "eb26a.yaml", "eb26a-balanced.yaml"):
         cfg = yaml.safe_load((root / name).read_text(encoding="utf-8"))
         built = T._build_training_config(cfg)
         assert built.eval_full_documents is True, name
         assert built.metric_for_best == "eval_overall_strict_head_min_f1", name
+
+
+def test_eb26a_configs_are_exact_one_group_treatment_over_eb25b():
+    from pathlib import Path
+    from gliner2.configuration import BoundaryHeadSettings, validate_boundary_head
+    import yaml
+
+    root = Path(__file__).resolve().parents[2] / "tools" / "train" / "config" / "base"
+    expected_bh_additions = {
+        "record_candidate_span_content": True,
+        "record_link_between_context": True,
+        "record_span_content_dim": 64,
+        "record_link_structural_geom": True,
+        "coref_link_sentence_feature": True,
+    }
+    expected_grid = [round(0.10 + 0.05 * i, 2) for i in range(17)]
+
+    for ctrl_name, treat_name in (
+        ("eb25b.yaml", "eb26a.yaml"),
+        ("eb25b-balanced.yaml", "eb26a-balanced.yaml"),
+    ):
+        ctrl = yaml.safe_load((root / ctrl_name).read_text(encoding="utf-8"))
+        treat = yaml.safe_load((root / treat_name).read_text(encoding="utf-8"))
+        assert treat["data"] == ctrl["data"], treat_name
+        assert treat["labels_file"] == ctrl["labels_file"], treat_name
+
+        tr_diffs = {
+            k for k in set(ctrl["training"]) | set(treat["training"])
+            if ctrl["training"].get(k) != treat["training"].get(k)
+        }
+        assert tr_diffs == {"experiment_name", "output_dir"}, (treat_name, tr_diffs)
+
+        ctrl_bh = ctrl["model"]["boundary_head"]
+        treat_bh = treat["model"]["boundary_head"]
+        bh_diffs = {
+            k: treat_bh.get(k)
+            for k in set(ctrl_bh) | set(treat_bh)
+            if ctrl_bh.get(k) != treat_bh.get(k)
+        }
+        assert bh_diffs == expected_bh_additions, (treat_name, bh_diffs)
+
+        settings = BoundaryHeadSettings(**validate_boundary_head(treat_bh))
+        assert settings.record_candidate_span_content is True
+        assert settings.record_link_between_context is True
+        assert settings.record_span_content_dim == 64
+        assert settings.record_link_structural_geom is True
+        assert settings.coref_link_sentence_feature is True
+        assert settings.record_role_seed_from_entities is False
+        assert settings.record_role_entity_compat is False
+
+        ev_diffs = {
+            k for k in set(ctrl["eval"]) | set(treat["eval"])
+            if ctrl["eval"].get(k) != treat["eval"].get(k)
+        }
+        assert ev_diffs == {"event_argument_threshold_sweep"}, (treat_name, ev_diffs)
+        assert treat["eval"]["event_argument_threshold_sweep"] == expected_grid
 
 
 def test_cmnee_pair_carries_the_casie_review_keys_and_stays_one_variable():
