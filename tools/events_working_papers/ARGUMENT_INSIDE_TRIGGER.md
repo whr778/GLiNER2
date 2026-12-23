@@ -117,3 +117,8 @@ On an ACE conversion, `coref_clusters` still carry `{"text", "start", "end"}` wh
 ## 8. Where else this is written
 
 The definition and the command live in `tools/data/measure_argument_inside_trigger.py`. Office ACE side lists are adapted by `tools/data/adapt_ace2005_office.py` before that count. The Hadath placement rule is in `tools/data/convert_wojood_hadath.py`. The 1,814/2,477 (73.23%) count is in `tools/train/config/wojood/wojood-hadath-eb23a.yaml` and in the 2026-11-20 catalog row for the command. The cross-corpus train table, the equal-span and partial-overlap splits, and the guideline consequences are in this paper.
+
+## 9. Structural-geometry A/B on Hadath (`EV35`, 2026-12-23)
+
+Adding zero-initialised containment (`trigger <= argument`, `argument <= trigger`), span-IoU overlap, and sentence-distance features to `LinkJunction` (`record_link_structural_geom: true`, `ev35-wojood-structgeom` vs `ev35-wojood-control`, warm-started from `whr778/gliner2-eb23a`, 6 epochs) is a clean **null** within the ±0.02 F1 single-run floor: validation `event_argument` strict micro-F1 `0.7344` vs `0.7285` (`-0.0059` F1; junction AUC `0.942` vs `0.945`), and `model_schema` blind-test `event_argument` strict micro-F1 `0.6682` vs `0.6682` (`+0.0000` F1; trigger strict micro-F1 `0.7834` vs `0.7828`). On a single-geometry corpus where 74.69% of arguments sit inside the trigger, the existing order + log-distance + gated bilinear junction already separates nested ownership (`0.942` junction AUC); explicit containment/sentence geometry contributes instead on multi-sentence predicate-trigger English (`ev35-wiki-structgeom` validation `+0.0172` F1, `model_schema` blind-test argument precision `+0.1113` and F1 `+0.0181`; `EXPERIMENT_CATALOG.md` 2026-12-23).
+

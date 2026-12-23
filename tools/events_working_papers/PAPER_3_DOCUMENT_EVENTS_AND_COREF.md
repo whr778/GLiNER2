@@ -5,10 +5,13 @@
 ¹ Project author and maintainer  ·  ² AI assistant (Google, Gemini) — diagnosis, architecture, experiments, and drafting  ·  ³ AI assistant (Anthropic, Claude Opus 5) — design, implementation, and drafting
 
 **Paper 3 of the research programme stated in `RESEARCH_PROGRAM.md`.** Drafted 2026-11-05,
-updated 2026-11-10; `eb22g` 5-epoch training, full-validation calibration, 20,602-record
-blind test, and post-`eb22g` candidate-width / head-span / subword-pooling analyses complete
-(`bcfe500c` / `5022650`, published to `whr778/gliner2-eb22g`,
-`whr778/gliner2-eb22g-final`, and `whr778/gliner2-run-logs` `eb22g/` and `overfit-events-eb22g-cap/`).
+updated 2026-11-10 (`bcfe500c` / `5022650`, `whr778/gliner2-eb22g`) and **2026-12-23** (`0dc46b33`,
+`EV35` 8-arm parallel A100 attribution on `whr778/gliner2-eb23a`: zero-init entity-to-role
+seeding + compatibility `+0.0295` val F1, prefix-sum interior + between-span context `+0.0265`
+val F1 / `+0.0312` `gold_menu` test F1, interior span content `+0.0256` val F1, and structural
+containment/IoU/sentence geometry `+0.0172` val F1 / `+0.0181` `model_schema` test F1 vs shared
+`ev35-wiki-control` ±0.02 F1 floor; KAIROS ontology prompt descriptions null on argument F1 and
+`-0.0414` on trigger F1; full numbers in `EXPERIMENT_CATALOG.md` 2026-12-23).
 
 *Companion to `PAPER_0_FOUNDATION.md` (the GLiNER2 substrate and head-initialisation
 curve), `JOINT_IE_SCALING.md` (Paper 2 — the boundary-head data-scaling curve and

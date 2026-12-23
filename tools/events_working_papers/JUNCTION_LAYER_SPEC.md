@@ -4,6 +4,12 @@
 
 **Status update 2026-10-24:** in eb19, eb21 and the eb22 series. Measured on the eb22c 30k control (2026-10-22): the GEOMETRY channel (Linear(2 -> 16) on order + log distance, no activation) is 86-92% of the junction term and carries the English column discrimination (CASIE gold-beats-false 0.853 -> 0.709 without it); its width is rank-2, so 16 and 64 are the same function class and capacity needs a nonlinearity. `record_link_geom_dim` is built with RNG parity; the GELU-in-geometry arm `eb22c-geomgelu-trace` is NULL at one epoch (a small lean inside the seed floor). [[EXPERIMENT_CATALOG]] 2026-10-22.
 
+**Status update 2026-12-23 (`EV35`, 8 parallel A100s on `whr778/gliner2-eb23a`):** 1-variable-per-arm attribution on WikiEvents (`ev35-wiki-control` val `event_argument` strict micro-F1 `0.1888`, `model_schema` blind-test `0.2442` F1, `gold_menu` `0.2808` F1; ±0.02 F1 single-run floor):
+- **Candidate interior span content (`record_candidate_span_content: true`, `ev35-wiki-spancontent`):** val `0.2144` F1 (**`+0.0256` F1**, outside ±0.02), `model_schema` blind test `0.2510` F1 (`+0.0068` F1; trigger `0.4594` F1).
+- **Interior + directional between-span context (`record_link_between_context: true`, `ev35-wiki-spanbetween`):** val `0.2153` F1 (**`+0.0265` F1**, outside ±0.02), `model_schema` blind test `0.2550` F1 (`+0.0108` F1, recall `+0.0311`), `gold_menu` blind test **`0.3120` F1** (**`+0.0312` F1**, outside ±0.02).
+- **Containment/IoU/sentence-distance structural geometry (`record_link_structural_geom: true` + `coref_link_sentence_feature: true`, `ev35-wiki-structgeom`):** val `0.2060` F1 (`+0.0172` F1), `model_schema` blind test **`0.2623` F1** (`+0.0181` F1, precision `+0.1113`, cluster-argument F1 `0.2348` `+0.0206`); clean `0.0000` F1 null on nested-trigger Wojood Hadath (`0.6682` vs `0.6682` F1).
+- **Entity-to-role candidate seeding + zero-init `RoleEntityCompat` (`ev35-wiki-entrole`):** val **`0.2183` F1** (**`+0.0295` F1**, outside ±0.02; `0.0000` F1 decode-only without training), `model_schema` blind test `0.2463` F1 (`+0.0021` F1 at `arg_thr=0.7`, precision `+0.0832`). [[EXPERIMENT_CATALOG]] 2026-12-23.
+
 ## 1. Why: the assignment has no join
 
 In a relational database, `Person` and `Address` are related many-to-many through a third table that holds both primary keys. That table makes the link queryable in **both** directions. Our event head has no such table.
