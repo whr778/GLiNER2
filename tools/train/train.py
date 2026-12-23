@@ -1798,11 +1798,29 @@ def _parse_eval_settings(cfg: Dict, config_path: str, corpus_data, overrides: Di
                 f"eval.calibrate_min_field_pair_logit values must be finite, got {cal_min_logit!r}"
             )
 
+    raw_arg_sweep = overrides.get(
+        "event_argument_threshold_sweep",
+        eval_cfg.get("event_argument_threshold_sweep"),
+    )
+    arg_threshold_sweep: Optional[List[float]] = None
+    if raw_arg_sweep is not None and raw_arg_sweep is not False:
+        import math as _math
+        if not isinstance(raw_arg_sweep, (list, tuple)) or not raw_arg_sweep:
+            raise ValueError(
+                f"eval.event_argument_threshold_sweep must be a non-empty list of floats, got {raw_arg_sweep!r}"
+            )
+        arg_threshold_sweep = [float(x) for x in raw_arg_sweep]
+        if any((not _math.isfinite(x)) or x <= 0.0 or x >= 1.0 for x in arg_threshold_sweep):
+            raise ValueError(
+                f"eval.event_argument_threshold_sweep values must be finite floats in (0, 1), got {arg_threshold_sweep!r}"
+            )
+
     return {
         "batch_size": overrides.get("batch_size", eval_cfg.get("batch_size", 8)),
         "threshold": overrides.get("threshold", eval_cfg.get("threshold", 0.5)),
         "by_language": by_language,
         "threshold_sweep": eval_cfg.get("threshold_sweep"),
+        "event_argument_threshold_sweep": arg_threshold_sweep,
         # Score the blind test once more at one threshold per decode head (picked on val by the sweep),
         # BESIDE the global-threshold keys. Costs one extra test decode per distinct pick.
         "threshold_per_head": bool(eval_cfg.get("threshold_per_head", True)),
@@ -1942,6 +1960,7 @@ def _calibrate_threshold(
     menu_label: str = "gold",
     threshold_per_head: bool = True,
     calibrate_min_field_pair_logit: Optional[List[float]] = None,
+    event_argument_thresholds: Optional[Sequence[float]] = None,
 ) -> Dict[str, Any]:
     """Run 1D threshold sweep, decoupled event_argument 2D sweep, and optional min_pair_logit sweep."""
     from gliner2.training.eval_metrics import (
@@ -1968,8 +1987,9 @@ def _calibrate_threshold(
     if threshold_per_head and "event" in per_head and has_arg_support:
         ev_t = per_head["event"]
         reuse = sweep_all.get(ev_t) if per_head.get("entity", ev_t) == ev_t else None
+        arg_grid = event_argument_thresholds if event_argument_thresholds is not None else thresholds
         arg_thr, arg_sweep_all = sweep_event_argument_threshold(
-            sweep_model, sweep_ds, ev_t, per_head, thresholds=thresholds,
+            sweep_model, sweep_ds, ev_t, per_head, thresholds=arg_grid,
             batch_size=eval_bs, stopwords=eval_stopwords,
             chunk_size=chunk_size, chunk_overlap=chunk_overlap,
             global_decode=global_decode, global_decode_config=global_decode_config,
@@ -2984,6 +3004,8 @@ def main(config_path: str) -> None:
         if eval_data and threshold_sweep_cfg:
             t_grid = DEFAULT_THRESHOLD_GRID if threshold_sweep_cfg is True else list(threshold_sweep_cfg)
             post_passes += float(len(t_grid))
+            if ev.get("event_argument_threshold_sweep") and ev["threshold_per_head"]:
+                post_passes += float(len(ev["event_argument_threshold_sweep"]))
         if test_data and n_val > 0 and n_test > 0:
             test_equiv = n_test / n_val
             blind_mult = 2.0 if eval_by_language else 1.0
@@ -3042,6 +3064,7 @@ def main(config_path: str) -> None:
     raw_cal_menu = (cfg.get("eval") or {}).get("calibration_menu") or "gold"
     cal_menu = "gold" if raw_cal_menu == "gold_menu" else raw_cal_menu
     cal_min_logit_cfg = ev.get("calibrate_min_field_pair_logit")
+    cal_arg_grid_cfg = ev.get("event_argument_threshold_sweep")
     gold_cal: Optional[Dict[str, Any]] = None
     ms_cal: Optional[Dict[str, Any]] = None
     # Assigned only inside the sweep. The model card reads it either way, and a
@@ -3091,6 +3114,7 @@ def main(config_path: str) -> None:
             menus=primary_menus, menu_label=cal_menu,
             threshold_per_head=bool(ev["threshold_per_head"]),
             calibrate_min_field_pair_logit=cal_min_logit_cfg,
+            event_argument_thresholds=cal_arg_grid_cfg,
         )
         eval_thr = primary_cal["chosen_threshold"]
         per_head = dict(primary_cal["per_head_thresholds"])
@@ -3109,6 +3133,7 @@ def main(config_path: str) -> None:
                 menus=None, menu_label="gold",
                 threshold_per_head=bool(ev["threshold_per_head"]),
                 calibrate_min_field_pair_logit=cal_min_logit_cfg,
+                event_argument_thresholds=cal_arg_grid_cfg,
             )
         elif cal_menu == "gold":
             gold_cal = primary_cal
@@ -3130,6 +3155,7 @@ def main(config_path: str) -> None:
                         menus=[schema] * len(gold_ds), menu_label="model_schema",
                         threshold_per_head=bool(ev["threshold_per_head"]),
                         calibrate_min_field_pair_logit=cal_min_logit_cfg,
+                        event_argument_thresholds=cal_arg_grid_cfg,
                     )
 
         sweep_path = best / "threshold_sweep.json"

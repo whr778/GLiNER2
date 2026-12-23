@@ -851,6 +851,169 @@ def test_prepare_entity_role_cache_matches_fallback_and_backprops() -> None:
     assert head.role_entity_compat.ent_k.weight.grad.norm() > 0
 
 
+def test_engine_record_groups_forwards_sentence_ids_token_states_and_entity_cache() -> None:
+    """BoundaryExtractor._record_groups and _record_forward_group_kwargs match full #1+#2+#5 forward_group."""
+    from types import SimpleNamespace
+    from gliner2.models.boundary.engine import BoundaryExtractor
+    from gliner2.models.boundary.records import RecordHead, build_word_sentence_ids
+
+    torch.manual_seed(17)
+    q_ent, k, h, t_len = 2, 6, 32, 10
+    fields = [
+        RecordFieldSpec(query_id=2, name="trigger", role_index=0, cardinality=FieldCardinality.REQUIRED_ONE, is_anchor=True),
+        RecordFieldSpec(query_id=3, name="victim", role_index=1, cardinality=FieldCardinality.ZERO_OR_MORE, is_anchor=False),
+    ]
+    spec = RecordSpec(task_index=0, task_type="events", task_name="Attack", mode="natural", fields=fields, anchor_query_id=2)
+
+    starts = torch.randint(0, 7, (1, 4, k))
+    indices = torch.stack([starts, starts + torch.randint(1, 3, (1, 4, k))], dim=-1)
+    candidates = SimpleNamespace(
+        indices=indices,
+        valid_mask=torch.ones((1, 4, k), dtype=torch.bool),
+        pair_logits=torch.randn((1, 4, k)),
+        candidate_states=torch.randn((1, 4, k, h)),
+    )
+    queries = [
+        SimpleNamespace(query_id=0, task_type="entities"),
+        SimpleNamespace(query_id=1, task_type="entities"),
+        SimpleNamespace(query_id=2, task_type="events"),
+        SimpleNamespace(query_id=3, task_type="events"),
+    ]
+    tokens = ["The", "bomb", "exploded", ".", "Three", "civilians", "were", "injured", "nearby", "."]
+    batch = SimpleNamespace(
+        record_specs=[{0: spec}],
+        query_layouts=[SimpleNamespace(queries=queries)],
+        text_tokens=[tokens],
+        original_texts=[" ".join(tokens)],
+        start_mappings=[[0] * t_len],
+        end_mappings=[[1] * t_len],
+    )
+    core = {
+        "query_states": torch.randn((1, 4, h)),
+        "text_states": torch.randn((1, t_len + 3, h)),
+        "text_lengths": torch.tensor([t_len]),
+        "word_offsets": [0],
+    }
+
+    head = RecordHead(
+        hidden_size=h,
+        record_dim=16,
+        instance_queries=4,
+        link=True,
+        coref=True,
+        seed_roles_from_entities=True,
+        role_entity_compat=True,
+        link_structural_geom=True,
+        coref_sentence_feature=True,
+        candidate_span_content=True,
+        span_content_dim=16,
+        link_between_context=True,
+    )
+    with torch.no_grad():
+        head.span_content.proj_out.weight.normal_(0.0, 0.2)
+        head.link.between_q.weight.normal_(0.0, 0.2)
+        head.link.struct_geom_q.weight.normal_(0.0, 0.2)
+        head.role_entity_compat.role_q.weight.normal_(0.0, 0.2)
+
+    dummy_engine = SimpleNamespace(enable_records=True, record_decoder=head)
+    dummy_engine._record_forward_group_kwargs = BoundaryExtractor._record_forward_group_kwargs.__get__(dummy_engine)
+    groups = BoundaryExtractor._record_groups(dummy_engine, batch, 0, core, candidates)
+    assert len(groups) == 1
+
+    s_ids = build_word_sentence_ids(batch, 0, 0, core["query_states"].device)
+    ent_cache = head.prepare_entity_role_cache(core["query_states"][0], candidates, 0, [0, 1], doc_offset=0)
+    ref = head.forward_group(
+        spec,
+        core["query_states"][0],
+        candidates,
+        0,
+        sentence_ids=s_ids,
+        token_states=core["text_states"][0, :t_len],
+        entity_role_cache=ent_cache,
+    )
+    bare = head.forward_group(spec, core["query_states"][0], candidates, 0, entity_role_cache=ent_cache)
+    assert not torch.allclose(groups[0].assign_logits[1], bare.assign_logits[1])
+    for ga, ra in zip(groups[0].assign_logits, ref.assign_logits):
+        assert torch.equal(ga, ra)
+
+
+def test_event_argument_threshold_sweep_config_and_calibration(monkeypatch) -> None:
+    """eval.event_argument_threshold_sweep validates bounds and drives only the 2D event_argument sweep."""
+    from gliner2.training import eval_metrics as EM
+
+    grid_05 = [round(0.10 + 0.05 * i, 2) for i in range(17)]
+    ev = T._parse_eval_settings(
+        {"eval": {"threshold_sweep": True, "event_argument_threshold_sweep": grid_05}},
+        "dummy.yaml",
+        {},
+    )
+    assert ev["event_argument_threshold_sweep"] == grid_05
+
+    ev_none = T._parse_eval_settings({"eval": {"threshold_sweep": True}}, "dummy.yaml", {})
+    assert ev_none["event_argument_threshold_sweep"] is None
+
+    for bad in ([], [0.0, 0.5], [0.5, 1.0], [float("nan")], "0.5"):
+        with pytest.raises(ValueError, match="event_argument_threshold_sweep"):
+            T._parse_eval_settings(
+                {"eval": {"threshold_sweep": True, "event_argument_threshold_sweep": bad}},
+                "dummy.yaml",
+                {},
+            )
+
+    seen: dict[str, list[float]] = {}
+
+    def fake_sweep_thresholds(model, ds, thresholds, **kwargs):
+        t_list = list(thresholds)
+        seen["1d"] = t_list
+        by_t = {
+            t: {
+                "eval_entity_strict_support": 10,
+                "eval_entity_strict_micro_f1": 0.50 if t == 0.9 else 0.40,
+                "eval_event_trigger_strict_support": 10,
+                "eval_event_trigger_strict_micro_f1": 0.45 if t == 0.9 else 0.35,
+                "eval_event_type_strict_support": 10,
+                "eval_event_type_strict_micro_f1": 0.55 if t == 0.9 else 0.45,
+                "eval_event_argument_strict_support": 10,
+                "eval_event_argument_strict_micro_f1": 0.15,
+            }
+            for t in t_list
+        }
+        return 0.9, by_t[0.9], by_t
+
+    def fake_sweep_event_arg(model, ds, ev_t, base_ph, thresholds, **kwargs):
+        a_list = list(thresholds)
+        seen["arg"] = a_list
+        by_a = {
+            t: {
+                "eval_event_argument_strict_support": 10,
+                "eval_event_argument_strict_micro_f1": 0.28 if t == 0.45 else 0.18,
+            }
+            for t in a_list
+        }
+        return 0.45, by_a
+
+    monkeypatch.setattr(EM, "sweep_thresholds", fake_sweep_thresholds)
+    monkeypatch.setattr(EM, "sweep_event_argument_threshold", fake_sweep_event_arg)
+
+    cal = T._calibrate_threshold(
+        object(),
+        object(),
+        thresholds=(0.1, 0.3, 0.5, 0.7, 0.9),
+        eval_bs=2,
+        eval_stopwords=frozenset(),
+        chunk_size=4096,
+        chunk_overlap=0,
+        global_decode=True,
+        event_argument_thresholds=grid_05,
+    )
+    assert seen["1d"] == [0.1, 0.3, 0.5, 0.7, 0.9]
+    assert seen["arg"] == grid_05
+    assert cal["per_head_thresholds"]["event"] == 0.9
+    assert cal["per_head_thresholds"]["event_argument"] == 0.45
+
+
+
+
 
 
 
