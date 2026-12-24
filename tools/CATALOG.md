@@ -1,8 +1,8 @@
 # The tools catalog
 
-Every executable under `tools/` — **383 scripts** — and what each one is for (updated **2026-11-05**: added `probe_role_candidates.py`, `make_eb22e_config.py`, `make_eb22f_config.py`, `make_eb22g_config.py`, `eb22d_launch.sh`, `eb22d_epoch_read.sh`, `eb22e_wikievents_eval.sh`, `eb22g_launch.sh`, and `overfit_job.sh` `PRESET=events|eb22g`). Compiled
+Every executable under `tools/` — **440 scripts** in the catalogued directories, plus 13 instruments kept beside the papers, 2 annotation helpers, and 1 generated label map — and what each one is for (updated **2026-12-24**: converters and launchers added after 2026-11-05, including `format_metrics.py`, `build_balanced_mix.py`, `restore_cmnee_coref.py`, `event_container.py`, `eb23a_launch.sh`, `eb24a_launch.sh`, `eb25b_balanced_launch.sh`, and `ev35_ab_launch.sh`). Compiled
 2026-09-22 from the tools' own docstrings; the 49 scripts added since were catalogued
-2026-10-05, including the new `tools/derive`, 24 more on 2026-10-14, 18 more on 2026-10-17 (coreference, menu poison, common menus), 36 on 2026-10-24 (the eb22c trace era), and 8 on 2026-11-04 (`eb22e`–`eb22g`).
+2026-10-05, including the new `tools/derive`, 24 more on 2026-10-14, 18 more on 2026-10-17 (coreference, menu poison, common menus), 36 on 2026-10-24 (the eb22c trace era), 8 on 2026-11-04 (`eb22e`–`eb22g`), and the post-`eb22g` tools on 2026-12-24.
 
 **How to read it.** The tools divide into two kinds, and the division matters more than the
 directory they live in:
@@ -26,17 +26,17 @@ is not a result without a noise floor beside it. Measured floors:
 
 | directory | scripts | what lives there |
 |---|---:|---|
-| [`tools/data`](#2-toolsdata--corpus-construction) | 108 | converters, annotators, repairs, label space, Hub mirrors |
-| [`tools/train`](#3-toolstrain--training-probing-scoring) | 73 | training, probes, sweeps, scoring, model cards |
-| [`tools/ekf_showcase`](#5-toolsekf_showcase--textnormaltracking) | 55 | the disaster-tracking research line end to end |
-| [`tools/lambda`](#4-toolslambda--gpu-runs-that-stop-themselves) | 42 | GPU runs that provision, publish and terminate |
+| [`tools/data`](#2-toolsdata--corpus-construction) | 150 | converters, annotators, repairs, label space, Hub mirrors |
+| [`tools/train`](#3-toolstrain--training-probing-scoring) | 120 | training, probes, sweeps, scoring, model cards |
+| [`tools/ekf_showcase`](#5-toolsekf_showcase--textnormaltracking) | 56 | the disaster-tracking research line end to end |
+| [`tools/lambda`](#4-toolslambda--gpu-runs-that-stop-themselves) | 88 | GPU runs that provision, publish and terminate |
 | [`tools/derive`](#3a-toolsderive--derive-a-fine-tuning-config-from-measurement) | 8 | measure a corpus against a base and write the config |
-| [`tools/data/synthetic`](#21-toolsdatasynthetic) | 7 | LLM generation of base-training data |
-| [`tools/prototypes`](#6-toolsprototypes--architecture-spikes) | 4 | architecture spikes on toy harnesses |
+| [`tools/data/synthetic`](#21-toolsdatasynthetic) | 8 | LLM generation of base-training data |
+| [`tools/prototypes`](#6-toolsprototypes--architecture-spikes) | 7 | architecture spikes on toy harnesses |
 | [`tools`](#7-tools-root) | 3 | inference CLI and import-surface diffing |
 
 Counted at each directory's top level (`tools/train/pr_sweep_results/pr_sweep.py` is in
-`tools/train`); together they make the 300.
+`tools/train`); together they make the 440. `tools/data/annotation/` (2), `tools/events_working_papers/` (13), and `tools/train/config/labels/pile_phrase_to_entity.py` sit beside those directories.
 
 ---
 
@@ -63,6 +63,11 @@ Counted at each directory's top level (`tools/train/pr_sweep_results/pr_sweep.py
 | `data/measure_target_structure.py` | **What does each corpus ask the model to learn?** Per event and relation corpus in a config, through the real collator: argument inflation (each occurrence a separate required list-role value), same-type pairing load and shared arguments, relation pair inflation `all` vs `nearest`, pairing ambiguity, null-like labels. Prints the TRAINING_DATA.md section "Target structure of event and relation corpora". Complements `measure_occurrence_ambiguity.py` (raw placements) with the collated targets. |
 | `data/measure_occurrence_ambiguity.py` | Per event corpus: how many places training marks each gold trigger/argument string (every occurrence, `latent_all`), events per document and document length -- why whole-document event loss falls more slowly (`EVENT_ARGUMENT_DIAGNOSIS.md` s4l, TODO #26). |
 | `data/measure_casualty_gold_coverage.py` | Per paragraph of casualty_docee: covered by gold, and if not, why (collision vs unique toll). `data/trace_casualty_gold_gap.py` traces each paragraph to its source snippet's ground truth -- the root cause that `rebuild_casualty_docee.py` fixed. |
+| `data/measure_argument_inside_trigger.py` | How many gold event arguments sit inside a gold trigger of the same event. The measurement behind `ARGUMENT_INSIDE_TRIGGER.md` and the Wojood Hadath geometry A/B. |
+| `data/audit_ace2005_documents.py` | Reconstruct ACE 2005 splits locally and audit them without training. `_ace_boundaries.py`, `_ace_offsets.py`, and `_ace_quarantine.py` are the text-free helpers. |
+| `train/probe_supervision_gate.py` | How much event ARGUMENT supervision is dropped because the trigger was not proposed. The later form of `probe_anchor_gate.py`; dropped share 0.0% after record-anchor gold always injects. |
+| `train/probe_absent_anchors.py` | Do ABSENT event types reach the trigger gate as negatives in real training batches? |
+| `train/trace_life_mps.py` | One WikiEvents document through the real training path on MPS, gold injection 1.0 vs 0.0. |
 
 ### 1b. Will this config train at all? (pre-launch gates)
 
@@ -73,6 +78,7 @@ Counted at each directory's top level (`tools/train/pr_sweep_results/pr_sweep.py
 | `train/check_hf_write.py` | A run that would spend hours earning something it cannot push. Only a real upload proves write access. |
 | `data/check_augment_alignment.py` | An augmentation that changed the gold. |
 | `data/check_gate_corpus.py` | A gate corpus separable WITHOUT reading the words. |
+| `train/check_roles4_pair.py` | Option 4 retest pair is not comparable (train file, output dir, experiment name, and partial_annotation corpus name are the only allowed diffs). |
 
 ### 1c. What is the model actually doing?
 
@@ -112,6 +118,11 @@ Counted at each directory's top level (`tools/train/pr_sweep_results/pr_sweep.py
 | `train/probe_menu_axes.py` | Which menu AXIS silences events: per-doc menus varying one axis at a time (extra types, extra entities, role order, extra roles, one role). The probe that isolated `Damage_Amount`. |
 | `train/coref_readout.py` | Entity-coreference readout: pair AUC of a checkpoint's mention link on VAL docs, beside string match and cosine, per corpus (pronoun pairs separately). |
 | `train/measure_link_by_task.py` | Which TASKS does the junction's column loss train? Counted per task type on real training batches. |
+| `train/probe_anchor_field.py` | What does the ANCHOR field's own assignment row cost the record head? |
+| `train/probe_argument_misses.py` | Where do gold arguments go on a checkpoint's own validation sets: found, wrong trigger, never decoded. |
+| `train/probe_argument_duplicates.py` | Compare repeated-argument policies on saved validation predictions, without changing inference. |
+| `train/score_argument_coref.py` | Score argument-to-cluster links. Not a training head and does not move head-min F1. |
+| `train/coref_threshold.py` | Pick the entity-coref cut-off on VAL, then score the blind test ONCE at it. Mentions are the gold mentions of the `*_coref_llm` eval files. |
 
 ### 1d. Measure the ceiling BEFORE spending on the treatment
 
@@ -146,13 +157,14 @@ Counted at each directory's top level (`tools/train/pr_sweep_results/pr_sweep.py
 
 ## 2. `tools/data` — corpus construction
 
-**38 converters** (`convert_*.py`), one per source corpus: ace2005, bio_ner_relations,
-biomed_ner, biored, casie, chfinann, cmnee, corefud (any CorefUD CoNLL-U corpus, e.g. GUM, LitBank), docee, docfee, docred, duee, events_biotech,
-finer_ord, gap (GAP pronoun coreference), gliclass_logic, gliner_multilingual, hf_token_ner, klue, knowledgator_gliner,
-masakhaner, masakhanews, maven, mendeley_ed, mtl_bio, nuner, paraloq_json,
-pile_ner_definition, professorbob_re, pubmed_abstracts_ner, rams, redocred,
-scientific_text, scierc, sentence_rex, stockmark_ner, text2json, wikievents.
+**55 converters** (`convert_*.py`), one per source corpus: ace2005, amwal, arbanking77, bio_ner_relations,
+biomed_ner, biored, bkee, casie, chfinann, cmnee, collection3, corefud (any CorefUD CoNLL-U corpus, e.g. GUM, LitBank), docee, docfee, docred, duee, events_biotech,
+factrueval, finer_ord, gap (GAP pronoun coreference), gliclass_logic, gliner_multilingual, hf_token_ner, hiner, indee, klue, knowledgator_gliner,
+masakhaner, masakhanews, maven, mee, mendeley_ed, mtl_bio, naamapadam, ner_uk, nerel, nuner, paraloq_json,
+phoner_covid, pile_ner_definition, professorbob_re, pubmed_abstracts_ner, rams, redocred, runne,
+scientific_text, scierc, sentence_rex, stockmark_ner, text2json, thainer, vietnamese_ecommerce_ner, wikievents, wojood, wojood_hadath.
 `run_all_converters.sh` runs every one except ACE 2005 (licence).
+`adapt_ace2005_office.py` converts the office ACE 2005 JSON into the same records.
 
 > **Converter rule.** Every record write goes through `_split.dumps_record` — NFKC plus
 > stray line-separator stripping — never raw `json.dumps`. Shared helpers: `_split.py`
@@ -161,22 +173,30 @@ scientific_text, scierc, sentence_rex, stockmark_ner, text2json, wikievents.
 **Builders** — `build_gate_corpus.py` (all text real), `build_negative_pools.py` (the labels
 a document must learn to reject), `build_role_type_map.py`, `build_turkish_pool.py`,
 `build_turkish_candidates.py`, `build_turkish_eval.py`, `build_chinese_candidates.py`, `build_zh_general_pool.py`,
-`build_english_casualty_candidates.py`, `build_duplicate_control.py`.
+`build_english_casualty_candidates.py`, `build_duplicate_control.py`,
+`build_balanced_mix.py` (label-balanced copy of a training mix, capped per language x label),
+`build_cmnee_ner_off.py` (rebuild CMNEE offset train from raw gold and the deduplicated partial NER split).
 
 **Annotators (paid, Haiku)** — `annotate_casualty.py`, `annotate_gate.py`,
 `annotate_event_type.py`, `annotate_event_entities.py`, `annotate_entities_zh.py`,
 `annotate_long_news.py`, `annotate_multitask.py`. Coreference: `annotate_coref.py` (buys entity coref clusters over NUMBERED candidate mentions, batch + recover + voted eval draws; the `*_coref_llm` corpora) and `coref_llm_pilot.py` (its pilot: can an LLM cluster news mentions well enough to train the link on).
+Russian CC-News: `annotate_ru_ccnews.py` (Grok 4.7, five tasks then coref; labels stay English).
+Shared prompt rules live in `annotation/` (`__init__.py` loads the bytes between the markers in `GUIDELINES.md`; `notice.py` is the copyright line on annotated records); `annotation_notice.py` in `train/` reads the notice cards.
 
 **Repairs** — `repair_turkish_surfaces.py` (lemmatised gold, **refusing unsafe repairs**),
 `repair_casualty_anchors.py`, `repair_contradicted_negatives.py`, `dedupe_splits.py` (`--near-dup T` also drops train docs containing a later split's doc), `add_coref_clusters.py` (adds gold `coref_clusters` IN PLACE, every other byte unchanged),
 `stamp_record_metadata.py`, `stamp_field_cardinality.py`, `interleave_splits.py`,
 `rebuild_casualty_docee.py` (v2, with the `_standalone` fix the v1 build predated),
-`merge_rams_passages.py` (one record per passage; RAMS stores one event per example).
+`merge_rams_passages.py` (one record per passage; RAMS stores one event per example),
+`restore_cmnee_coref.py` (restore CMNEE clusters in existing splits without repartitioning),
+`add_event_type_classification.py` (one document-level event-type classification per train record),
+`merge_role_entities.py` (namespaced CMNEE argument spans onto CMNEE train records).
 
 **Slices** — `build_capped_slice.py`: a seeded slice of whole documents, capped by
 event-argument gold, holding LLM-annotated data at a fixed real : synthetic ratio.
 
 **Collectors and screens** — `fetch_cc_news.py` (real English news from `vblagoje/cc_news` for annotation),
+`fetch_cc_news_ru.py` (real Russian news from Common Crawl), `split_cc_news_ru_grok47.py` (split the Grok 4.7 Russian annotation into train/val/test),
 `harvest_long_ccnews.py` (the long tail the collector threw away), `screen_ccnews_candidates.py` (free regex,
 then the extractor), `prefilter_pool.py` (the free numeric-toll regex before the GPU),
 `normalize_gate_source.py` (one `source` value per outlet for the gate corpus's balance).
@@ -201,29 +221,34 @@ every TAXONOMY corpus in `data/`, the base's spellings canonical -- what eb18/eb
 
 **Hub mirrors** — `restore_from_hf.py` rebuilds `data/` on a fresh box; `push_corpus.py`,
 `push_corpus_hf.py`, `push_dir_hf.py`, `push_repaired_corpora.py`, `push_scaling_slices.py`,
-`publish_when_ready.sh`. All repos PRIVATE.
+`publish_when_ready.sh`, `dataset_cards.py` (dataset cards for the private Hub mirrors). All repos PRIVATE.
+
+Shared helpers besides `_split.py`: `_span_clean.py` (map a source span through `clean_text` without moving its edges).
 
 ### 2.1 `tools/data/synthetic`
 
 `generate.py`, `prompts.py`, `providers.py`, `schema_spec.py`, `validate.py` (strict record
-construction), `cost.py` (token-and-price model), `ab_generation.sh`.
+construction), `cost.py` (token-and-price model), `ab_generation.sh`, `__init__.py`.
 
 ---
 
 ## 3. `tools/train` — training, probing, scoring
 
-`train.py` (2,178 lines) is the entry point. Around it: `eval.py`, `finalize_run.py`
+`train.py` (3,272 lines) is the entry point. Around it: `eval.py`, `finalize_run.py`
 (re-runs the post-training tail), `save_or_die.py` (gets a checkpoint off the machine or
-refuses to let it die quietly), `push_to_hub.py`, `model_card.py`, `backfill_schema.py`,
-`refresh_structure_metrics.py`, `update_dose_cards.py`, `precompute_guide_scores.py`,
+refuses to let it die quietly), `push_to_hub.py`, `model_card.py`, `format_metrics.py`
+(print the metrics card stored with a local `./out` folder, `best/`, or a Hub id; does not load weights),
+`backfill_schema.py`, `refresh_structure_metrics.py`, `update_dose_cards.py`, `precompute_guide_scores.py`,
 `make_nan_probe_configs.py`, `backfill_model_config.py` (adds `label_map` +
 `inference_defaults` to a checkpoint published before 2026-10-01; re-run when a sweep moves
-the threshold), `build_unified_full.py` (the label map, see section 2).
+the threshold), `build_unified_full.py` (the label map, see section 2),
+`map_pile_phrases.py` (map pile phrase labels onto v4 entity labels; writes `config/labels/pile_phrase_to_entity.py`),
+`annotation_notice.py` (annotation notices for corpora annotated in this project).
 How to run a trained checkpoint is in [`train/INFER.md`](train/INFER.md).
 
 **Common inference menus** -- `build_schema.py` (one app menu from corpora's TRAIN gold, for `infer.py --schema-json` and `score_predictions --menu app:`; reports val/test labels it does not offer; `--drop` removes poison labels; outputs in `train/config/schemas/`).
 
-**A/B config generators** (write both arms from a base so they differ only where intended) -- `make_corefB_configs.py`, `make_corefC_configs.py`, `make_rolesym_configs.py` (`negative_gold_full_roles`, the menu-poison fix), `make_relneg_configs.py` (relation negatives, NEGATIVE). **Base config generators** -- `make_eb22_config.py` (eb22 option A, a warm start; crashed, superseded), `make_eb22b_config.py` (eb22 as option B: from scratch with fastino gliner2.5-multi-v1's structural relation/span flags, TODO #40 fixes).
+**A/B config generators** (write both arms from a base so they differ only where intended) -- `make_corefB_configs.py`, `make_corefC_configs.py`, `make_rolesym_configs.py` (`negative_gold_full_roles`, the menu-poison fix), `make_relneg_configs.py` (relation negatives, NEGATIVE). **Base config generators** -- `make_eb22_config.py` (eb22 option A, a warm start; crashed, superseded), `make_eb22b_config.py` (eb22 as option B: from scratch with fastino gliner2.5-multi-v1's structural relation/span flags, TODO #40 fixes), `make_eb23a_config.py` (`base/eb23a.yaml` from `base/eb22g.yaml`: `strip_bare_space_subword`, `record_field_max_tokens: 48`, `record_field_min_pair_logit: -10.0`), `make_eb24a_config.py` (`base/eb24a.yaml` from `base/eb23a.yaml`: `expand_argument_coref: false`, `record_argument_coref_copy: none`).
 
 **Mix builders** — `build_137k_replay.py`, `build_scaling_mix.py`,
 `build_joint_scaling_mix.py`, `build_warmstart_mix.py`, `build_turkish_dose_mix.py`,
@@ -231,7 +256,7 @@ How to run a trained checkpoint is in [`train/INFER.md`](train/INFER.md).
 
 **Added 2026-10-24 to 2026-11-04 (the eb22c–eb22g era).** `per_head_thresholds.py` (**one decision threshold per decode head**, picked on VAL from the sweep, test scored once beside the global pick; `--picks` forces the splice gate), `probe_event_collapse.py` (follow each gold event through event inference, stage by stage, per checkpoint: where do events vanish?), `probe_role_candidates.py` (paired-collate role-candidate reachability and assignment probability under scheduled vs `0.0` gold injection), `decompose_pair_score.py` (split each gold trigger's pair logit into the pair scorer's additive parts), `gradient_conflict.py` (do entity and event supervision push the SHARED weights in opposite directions? per-group gradient cosines), `measure_negative_balance.py` (positive vs negative event queries a config's mix carries, after the real injector), `overfit_classification.py` (can the classification head fit a FEW records, and what does schema dropout cost it?), `check_train_files.py` (which TRAIN files a config resolves to on THIS machine, and the task counts), `run_logged.sh` (torchrun with everything captured to a timestamped log, detached). Config writers: `make_eb21_trace_configs.py`, `make_eb22c_config.py`, `make_eb22c_trace_config.py`, `make_eb22c_bisect_configs.py` (one-change arms from the bce trace base), `make_eb22d_config.py` (asserts the only divergence from the proven trace base), `make_eb22e_config.py` (`span_residual_zero_init: true`, `enable_rotary_endpoints: false`), `make_eb22f_config.py` (`record_drop_anchor_field_loss: true`), `make_eb22g_config.py` (`pair_split_reduction: true`, `hard_negative_keep_all_when_absent: false`, `remove_events_prob: 0.0`).
 
-**Instruments kept beside their papers, `tools/events_working_papers/`:** `measure_coref_dist.py` (how much of TriggerLink is its scalar distance bias, per natural group; the measurement behind `coref_link_distance: mlp`), `measure_geom_share.py` (how much of the junction is the geometry channel), `junction_heldout.py` (held-out junction read on val records), `trace_relation_gold_coverage.py` (which gold relation pairs reach the relation loss, on a real batch), `cache_cls_features.py` + `cls_head_ab.py` (classifier-head A/B on frozen eb22c features: ReLU vs GELU vs fg-GEGLU), `toy_fg_geglu.py` / `_sweep.py` / `_sweep24.py` (the fg-GEGLU toy reads behind FG_GEGLU.md), `md2pdf.py` (render a paper to PDF), `label_style/scripts/` (the label-style review helpers).
+**Instruments kept beside their papers, `tools/events_working_papers/`:** `measure_coref_dist.py` (how much of TriggerLink is its scalar distance bias, per natural group; the measurement behind `coref_link_distance: mlp`), `measure_geom_share.py` (how much of the junction is the geometry channel), `junction_heldout.py` (held-out junction read on val records), `trace_relation_gold_coverage.py` (which gold relation pairs reach the relation loss, on a real batch), `cache_cls_features.py` + `cls_head_ab.py` (classifier-head A/B on frozen eb22c features: ReLU vs GELU vs fg-GEGLU), `toy_fg_geglu.py` / `toy_fg_geglu_sweep.py` / `toy_fg_geglu_sweep24.py` (the fg-GEGLU toy reads behind FG_GEGLU.md), `md2pdf.py` (render a paper to PDF), `label_style/scripts/` (`measure.py`, `review_files.py`, `squashed.py`).
 
 Probes, sweeps, gates and measures are in [section 1](#1-instruments--the-things-that-measure).
 
@@ -276,7 +301,8 @@ on GPU against three structurally different bases.
 **Base runs and their smokes** — `eb18_smoke.sh`, `eb19_smoke.sh` + `eb19_smoke_launch.sh`
 (the recipe from scratch before the base is bought: loss health from the progress bar, the
 in-run junction gate, the label-negatives dose and in-loss negative queries, speed, memory; ANY base config:
-`CFG=tools/train/config/base/eb21.yaml bash tools/lambda/eb19_smoke_launch.sh`), `eb19_launch.sh`, `eb21_launch.sh` (the eb21 base, one box, full schedule). Launchers pin `EXPECT_COMMIT`, and
+`CFG=tools/train/config/base/eb21.yaml bash tools/lambda/eb19_smoke_launch.sh`), `eb19_launch.sh`, `eb21_launch.sh` (the eb21 base, one box, full schedule),
+`eb23a_launch.sh` and `eb24a_launch.sh` (full 5-epoch base runs, auto-scaled to effective batch 16), `eb25b_balanced_launch.sh` (ONE pass over the balanced mix, 5 step evals, H100). Launchers pin `EXPECT_COMMIT`, and
 `provision_box.sh` refuses a box at any other commit. Per-epoch checkpoints (`PUSH_EPOCHS=1`)
 are pushed AFTER `train.py` exits, not as each epoch ends -- to read an epoch mid-run, copy it
 off the box. `eb22c_launch.sh` + `scale_then_train.sh` (a 3-variant batch/checkpointing scaling check on the
@@ -286,13 +312,18 @@ never buys a box. `box_status.sh` (`NAME=<instance>`) prints one status line per
 the box's GPU, with ALERT lines for an idle billing GPU, a failure or rescue hold, and an unanswered API.
 
 **Fast A/Bs** — `fast_ab_launch.sh` (any family: `EXP=<family> ARM=<arm>`, one box per arm,
-configs `train/config/ab/<EXP>-<ARM>.yaml`), `p2fast_ab_launch.sh` (its first instance).
+configs `train/config/ab/<EXP>-<ARM>.yaml`), `p2fast_ab_launch.sh` (its first instance),
+`ev35_ab_launch.sh` (`SERIES=ev35|ev36`, one WikiEvents or Wojood arm per box),
+`roles4_launch.sh` (Option 4 cold-start pair; train file is the only difference), `eventrole_replicate_launch.sh` (CASIE and CMNEE event-type plus role replications),
+`wikievents_eventcls_launch.sh` (event-type classification treatment), `wikievents_rolecls_launch.sh` (argument-role classification, no event-type classification), `wikievents_noshuffle_launch.sh` (task-group shuffle off), `wikievents_reduction_launch.sh` (classification x `loss_reduction` grid; refuses the two cells already finished).
 
 **Menu jobs** — `menu_threshold_launch.sh` + `menu_threshold_job.sh` (re-pick each ARM's threshold under
 an app menu on val, publish per arm; `ARMS` comma-separated), `menu_probe_job.sh` (the menu-size ladder).
 `pull_epoch_det.sh` copies each `checkpoint-epoch-N` off a running base and measures its junction DET mid-run.
 
 **One-off CUDA checks** (publish nothing; results come back by scp; setup duplicated from `run_tests_cuda.sh`) -- `menu_read_box.sh` (a VAL menu read, `sweep_menu_threshold --val-only`, for several checkpoints: 13 min per model on an A10 vs hours on the laptop CPU), `overfit_box.sh` (the overfit traces above, per corpus, `SCRIPT` selects relations or events), `coref_cuda_check.sh` (entity-coref val sweep on CUDA with memory logged; same cut-off as CPU), `full_menu_timing.sh` (seconds per doc for the full-menu blind test; both runs OOMed in the relation decode, TODO #37).
+
+**Language-specific jobs** — `wojood_camel_job.sh` (install CAMeL without replacing the cu128 torch wheel, prove an Arabic split, then train), `bkee_vi_job.sh` (install underthesea the same way, prove a Vietnamese split, then train), `thainer_desc_launch.sh` + `thainer_desc_job.sh` (Thai NER v2.2, partial entity descriptions) and `thainer_desc_full_launch.sh` + `thainer_desc_full_job.sh` (a description on every label), `ccnews_ru_zeroshot_launch.sh` + `ccnews_ru_zeroshot_job.sh` (zero-shot eb23a on the Russian CC-News test split), `ccnews_ru_then_train.sh` (launch the train box only after the zero-shot instance is gone and its gold metrics are on the Hub), `ccnews_ru_train_launch.sh` (fine-tune eb23a on that split).
 
 **Operating-point jobs** — `sweep_and_rescore_eb17.sh` (record-gate sweep on validation),
 `blind_test_record_anchor.sh` (the blind test ONCE at the picked point),
@@ -310,15 +341,16 @@ directions. Needs no `$HF_TOKEN`, because it publishes nothing. Does the cu128 s
 
 ## 5. `tools/ekf_showcase` — text→tracking
 
-`run_pipeline.py` (1,301 lines) is the whole research line in one command: news feed →
+`run_pipeline.py` (1,561 lines) is the whole research line in one command: news feed →
 EKF-tracked casualty timeline. `README.md` there is the entry point.
+`event_container.py` keys casualty figures to an EVENT first and to child locations second, with conservation of the event-wide total.
 
 **Feeds and ground truth** — `build_helene_feed.py`, `build_turkey_feed.py`, `build_turkey_feed_tr.py`, `build_turkey_feed_zh.py`,
 `build_aegean_feed.py`, `harvest_helene_gt.py`, `harvest_turkey_gt.py`,
 `harvest_aegean_gt.py`, `make_demo_feed.py`, `make_docee_feed.py`,
 `build_real_comparison.py`, `turkey_truth_jsonl.py`.
 
-**Gates** — `scope_gate.py` (688 lines: is this figure the place's own toll, the national
+**Gates** — `scope_gate.py` (676 lines: is this figure the place's own toll, the national
 total, or another event's?), `scope_gate_test.py`, `gate_threshold_sweep.py`,
 `gate_perclass.py` (scored PAIRED), `language_gate.py`, `gate_turkish_fp.py`,
 `gate_turkish_heldout.py` (did it learn Turkish or TRT Haber's register?),
@@ -345,7 +377,9 @@ total, or another event's?), `scope_gate_test.py`, `gate_threshold_sweep.py`,
 
 `ffn_variants.py` (plain GELU, GeGLU, fixed partial gating), `activation_variants.py`,
 `lr_ladder.py` (does partial gating survive an LR that destabilises GeGLU?),
-`divergence.py` (classify an MLM loss trace as trained / diverged / flat).
+`divergence.py` (classify an MLM loss trace as trained / diverged / flat),
+`case_graph.py` (one graph per case after extraction),
+`plato_trigger_swap.py` (within-model trigger-state self-swap ceilings for Plato's Key on events), `plato_query_procrustes.py` (cross-model orthogonal Procrustes transfer of event `query_states`, CASIE held out of the fit).
 
 ---
 
