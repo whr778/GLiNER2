@@ -11,6 +11,7 @@ vs gold can open it, including a file the run has not finished.
 from __future__ import annotations
 
 import json
+import os
 import sys
 import threading
 import time
@@ -35,10 +36,21 @@ _ORDER: List["Job"] = []
 _CANCEL: Dict[str, threading.Event] = {}
 _STOP = threading.Event()
 _THREAD: Optional[threading.Thread] = None
+_FALLBACK_PREDICTIONS = Path("/tmp/gliner2-viewer-predictions")
+
+
+def _is_writable_dir(path: Path) -> bool:
+    if path.exists():
+        return path.is_dir() and os.access(path, os.W_OK)
+    parent = path.parent
+    while not parent.exists() and parent != parent.parent:
+        parent = parent.parent
+    return os.access(parent, os.W_OK)
 
 
 def predictions_dir() -> Path:
-    return config.predictions_root()
+    root = config.predictions_root()
+    return root if _is_writable_dir(root) else _FALLBACK_PREDICTIONS
 
 
 @dataclass
@@ -426,7 +438,13 @@ def _loop(runner: Callable[[Job], None]) -> None:
         try:
             runner(job)
         except Exception as exc:
-            if job.status == "running":
+            if job.delete_after:
+                with _LOCK:
+                    if job.id in _JOBS:
+                        _drop(job)
+            elif job.status == "stopping":
+                _mark_cancelled(job)
+            elif job.status == "running":
                 job.status = "failed"
                 job.error = getattr(exc, "detail", None) or str(exc)
                 save(job)

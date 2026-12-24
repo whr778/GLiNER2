@@ -13,6 +13,7 @@ type Props = {
   setOptions: (o: ExtractOptions) => void;
   queueing: boolean;
   schemaLoading?: boolean; // a model's schema is being fetched; block a new ticket
+  schemaError?: string | null;
   onQueue: () => void;
   source: "text" | "jsonl";
   setSource: (s: "text" | "jsonl") => void;
@@ -62,7 +63,7 @@ function CorefLine({ coref }: { coref: CorefInfo }) {
   );
 }
 
-export default function InputPanel({ text, setText, options, setOptions, queueing, schemaLoading, onQueue, source, setSource, dataset, setDataset, schemaMode, setSchemaMode, limit, setLimit, models, onManage, resultData, resultSchema, onLoadResults, coref }: Props) {
+export default function InputPanel({ text, setText, options, setOptions, queueing, schemaLoading, schemaError, onQueue, source, setSource, dataset, setDataset, schemaMode, setSchemaMode, limit, setLimit, models, onManage, resultData, resultSchema, onLoadResults, coref }: Props) {
   const [datasetQuery, setDatasetQuery] = useState("");
   const [datasets, setDatasets] = useState<DatasetFile[]>([]);
   const [datasetErr, setDatasetErr] = useState<string | null>(null);
@@ -332,7 +333,8 @@ export default function InputPanel({ text, setText, options, setOptions, queuein
             type="text"
             placeholder="segmented:*"
             value={options.word_splitter ?? ""}
-            onChange={(e) => set("word_splitter", e.target.value.trim() || null)}
+            onChange={(e) => set("word_splitter", e.target.value || null)}
+            onBlur={(e) => set("word_splitter", e.target.value.trim() || null)}
           />
         </div>
         <div className="field">
@@ -341,7 +343,8 @@ export default function InputPanel({ text, setText, options, setOptions, queuein
             type="text"
             placeholder="entities,events"
             value={options.tasks ?? ""}
-            onChange={(e) => set("tasks", e.target.value.trim() || null)}
+            onChange={(e) => set("tasks", e.target.value || null)}
+            onBlur={(e) => set("tasks", e.target.value.trim() || null)}
           />
         </div>
         <div className="field row">
@@ -621,12 +624,14 @@ export default function InputPanel({ text, setText, options, setOptions, queuein
               ? "Choose a JSONL file, then Queue job."
               : schemaLoading
                 ? "Loading this model's decode settings."
-                : "Returns a ticket. One model runs at a time."}
+                : schemaError
+                  ? "Could not read this model's config.json; choose another model or fix its path."
+                  : "Returns a ticket. One model runs at a time."}
         </span>
         <button
           className="primary"
           onClick={onQueue}
-          disabled={queueing || schemaLoading || (source === "text" ? !text.trim() : !dataset)}
+          disabled={queueing || schemaLoading || !!schemaError || (source === "text" ? !text.trim() : !dataset)}
         >
           {queueing ? "Queuing…" : "Queue job"}
         </button>

@@ -47,16 +47,23 @@ _JOBS: Dict[str, Job] = {}
 _LOCK = threading.Lock()
 
 
-def resolve_feed(feed: str) -> Path:
-    """Repo-relative (or absolute) feed path, constrained to the repo."""
-    p = Path(feed).expanduser()
+def resolve_repo_path(raw: str, kind: str = "path", must_exist: bool = True) -> Path:
+    """Repo-relative (or absolute) path, constrained to the repository."""
+    if not raw or not str(raw).strip():
+        raise ValueError(f"{kind} path is empty")
+    p = Path(raw).expanduser()
     p = p if p.is_absolute() else (REPO / p)
     p = p.resolve()
     if REPO not in p.parents and p != REPO:
-        raise ValueError(f"feed path must stay inside the repository: {feed}")
-    if not p.is_file():
-        raise ValueError(f"feed not found: {feed}")
+        raise ValueError(f"{kind} path must stay inside the repository: {raw}")
+    if must_exist and not p.is_file():
+        raise ValueError(f"{kind} not found: {raw}")
     return p
+
+
+def resolve_feed(feed: str) -> Path:
+    """Repo-relative (or absolute) feed path, constrained to the repo."""
+    return resolve_repo_path(feed, kind="feed", must_exist=True)
 
 
 def _load_extractor(name: str, device):
@@ -276,7 +283,7 @@ def _run(job: Job, params: Dict[str, Any]) -> None:
             guess = feed_path.parent.parent / "rollup.json"
             rollup_path = str(guess.relative_to(REPO)) if guess.is_file() else ""
         if rollup_path:
-            rp_file = REPO / rollup_path
+            rp_file = resolve_repo_path(rollup_path, kind="rollup", must_exist=False)
             if rp_file.is_file():
                 rollup = json.loads(rp_file.read_text(encoding="utf-8"))
                 job.log.append(f"rollup: {rollup_path}")
@@ -424,7 +431,7 @@ def _run(job: Job, params: Dict[str, Any]) -> None:
             jsonl = feed_path.with_name(feed_path.stem + ".truth.jsonl")
             gt = feed_path.parent.parent / "ground_truth.json"
             truth_path = str((jsonl if jsonl.is_file() else gt).relative_to(REPO))
-        tp = REPO / truth_path
+        tp = resolve_repo_path(truth_path, kind="truth", must_exist=False)
         if tp.is_file() and tp.suffix == ".json":
             series = _ground_truth_series(tp, grid)
             if series:

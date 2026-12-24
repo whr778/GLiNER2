@@ -30,7 +30,7 @@ export default function ModelManager({ models, setModels, onClose, onUse }: Prop
 
   useEffect(() => {
     loadCatalog().catch((e: any) => setErr(e.message || "catalog failed"));
-  }, [models]);
+  }, []);
 
   const languages = useMemo(
     () => uniqueSorted(catalog.flatMap((row) => row.languages ?? [])),

@@ -49,6 +49,11 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     cd viewer/backend && uv sync --frozen --no-dev
 COPY viewer/backend/ ./viewer/backend/
 COPY scripts/ ./scripts/
+COPY tools/infer.py ./tools/
+COPY tools/train/format_metrics.py ./tools/train/
+COPY tools/train/config/labels/role_types.json ./tools/train/config/labels/
+COPY tools/data/adapt_ace2005_office.py tools/data/_split.py ./tools/data/
+COPY tools/ekf_showcase/*.py ./tools/ekf_showcase/
 
 # --- frontend build (Next production build) ---
 COPY viewer/frontend/package.json viewer/frontend/package-lock.json ./viewer/frontend/

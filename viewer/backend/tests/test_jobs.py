@@ -143,3 +143,121 @@ def test_a_job_left_running_reloads_as_interrupted(tmp_path, monkeypatch):
 def test_dataset_search_finds_casie_off():
     hits = jobs.list_datasets("casie_off.test")
     assert any(item["path"].endswith("casie_off.test.jsonl") for item in hits)
+
+
+def test_tasks_filter_skips_records_without_matching_task_and_preserves_descriptions(tmp_path, monkeypatch):
+    import torch
+    from types import SimpleNamespace
+    import app
+    import config
+
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    ds = data_dir / "mixed.jsonl"
+    ds.write_text(
+        json.dumps({"input": "Only entity text.", "output": {"entities": {"Person": ["Ann"]}}}) + "\n"
+        + json.dumps({
+            "input": "Hackers attacked Bank.",
+            "output": {
+                "entities": {"Person": ["Hackers"]},
+                "events": [{"event_type": "Attack", "triggers": ["attacked"], "arguments": [{"role": "Target", "entity": "Bank"}]}],
+            },
+        }) + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(config, "data_root", lambda: data_dir)
+    monkeypatch.setattr(jobs, "predictions_dir", lambda: tmp_path / "preds")
+
+    seen = {"calls": 0, "word_splitter": None, "kwargs": None, "texts": []}
+
+    class DummyModel:
+        def __init__(self):
+            self.config = SimpleNamespace(boundary_head={}, label_map={"entities": {"Person": "PER"}}, label_style=None, inference_defaults=None)
+            self._param = torch.zeros(1)
+
+        def parameters(self):
+            return iter([self._param])
+
+        def batch_extract_long(self, texts, schemas, **kwargs):
+            seen["calls"] += 1
+            seen["texts"].extend(texts)
+            seen["kwargs"] = kwargs
+            return [{
+                "entities": {"Person": [{"text": "Hackers", "start": 0, "end": 7}]},
+                "event_extraction": {"Attack": [{
+                    "triggers": [{"text": "attacked", "start": 8, "end": 16}],
+                    "arguments": [{"role": "Target", "entity": {"text": "Bank", "start": 17, "end": 21}}],
+                }]},
+            } for _ in texts]
+
+    def fake_get_model(model_id, device=None, word_splitter=None):
+        seen["word_splitter"] = word_splitter
+        return DummyModel()
+
+    monkeypatch.setattr(app, "get_model", fake_get_model)
+    job = jobs.create(
+        "jsonl", None, str(ds), "gold", {},
+        {"tasks": "events", "no_label_map": True, "link_arguments": True, "include_coref": True, "word_splitter": "segmented:*"},
+        0, "unit-model",
+    )
+    app._run_inference_job(job)
+    assert job.status == "done" and job.done == 2
+    assert seen["word_splitter"] == "segmented:*"
+    assert seen["texts"] == ["Hackers attacked Bank."]
+    assert seen["kwargs"]["include_coref"] is True
+    assert job.label_map is None
+    rows = [json.loads(ln) for ln in Path(job.output_path).read_text(encoding="utf-8").splitlines()]
+    assert rows[0]["output"] == {}
+    assert rows[1]["output"]["event_extraction"]["Attack"][0]["arguments"][0]["entity_id"] == "e2"
+
+    # Companion descriptions survive _narrow_schema
+    narrowed = app._narrow_schema({
+        "entities": ["Person"],
+        "entity_attributes": {"Person": {"values": ["a"]}},
+        "events": {"Attack": ["Target"]},
+        "event_descriptions": {"Attack": "desc"},
+        "event_role_descriptions": {"Attack": {"Target": "who"}},
+    }, "events")
+    assert set(narrowed) == {"events", "event_descriptions", "event_role_descriptions"}
+
+
+def test_worker_handles_cancel_or_delete_when_runner_fails_before_execute(tmp_path, monkeypatch):
+    monkeypatch.setattr(jobs, "predictions_dir", lambda: tmp_path)
+
+    # Cancel while loading weights, then get_model raises -> ends cancelled, not stuck stopping
+    job1 = jobs.create("text", "Ann left.", None, "panel", PANEL, {}, 0, "bad-model")
+    jobs._STOP.clear()
+
+    def cancel_and_fail(j):
+        jobs.cancel(j.id)
+        jobs._STOP.set()
+        raise RuntimeError("download failed")
+
+    jobs._loop(cancel_and_fail)
+    assert job1.status == "cancelled"
+
+    # Delete while loading weights, then get_model raises -> dropped cleanly
+    jobs.clear()
+    job2 = jobs.create("text", "Ann left.", None, "panel", PANEL, {}, 0, "bad-model")
+    jobs._STOP.clear()
+
+    def delete_and_fail(j):
+        jobs.delete(j.id)
+        jobs._STOP.set()
+        raise RuntimeError("download failed")
+
+    jobs._loop(delete_and_fail)
+    assert jobs.get(job2.id) is None
+    assert not (tmp_path / "jobs" / f"{job2.id}.json").exists()
+
+
+def test_readonly_predictions_root_falls_back(tmp_path, monkeypatch):
+    import config
+
+    ro = tmp_path / "ro_preds"
+    ro.mkdir()
+    fb = tmp_path / "fallback_preds"
+    monkeypatch.setattr(config, "predictions_root", lambda: ro)
+    monkeypatch.setattr(jobs, "_FALLBACK_PREDICTIONS", fb)
+    monkeypatch.setattr(jobs, "_is_writable_dir", lambda p: False)
+    assert jobs.predictions_dir() == fb

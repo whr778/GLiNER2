@@ -14,7 +14,7 @@ import argparse
 import json
 import os
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional
 
 from huggingface_hub import HfApi, hf_hub_download, get_token
 
@@ -24,7 +24,8 @@ STORE = Path(__file__).resolve().parent / "models.json"
 def extractor_arch(repo: str, token: str):
     """The checkpoint's architecture if it is a GLiNER2 extractor, else None."""
     try:
-        cfg = json.load(open(hf_hub_download(repo, "config.json", token=token), encoding="utf-8"))
+        with open(hf_hub_download(repo, "config.json", token=token), encoding="utf-8") as fh:
+            cfg = json.load(fh)
     except Exception:  # noqa: BLE001 - a repo without a readable config is not a checkpoint
         return None
     return (cfg.get("architecture") or "span") if cfg.get("model_type") == "extractor" else None
@@ -42,10 +43,15 @@ def hub_token() -> str:
     return token
 
 
-def sync_owner(owner: str = "whr778", write: bool = False) -> Dict[str, Any]:
+def sync_owner(
+    owner: str = "whr778",
+    write: bool = False,
+    saved: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
     """Add unpublished-to-the-list Hub extractors. Existing labels are kept."""
     token = hub_token()
-    saved = json.loads(STORE.read_text(encoding="utf-8")) if STORE.exists() else []
+    if saved is None:
+        saved = json.loads(STORE.read_text(encoding="utf-8")) if STORE.exists() else []
     listed = {e["path"] for e in saved}
     on_hub = sorted(m.id for m in HfApi(token=token).list_models(author=owner))
     added, skipped = [], []

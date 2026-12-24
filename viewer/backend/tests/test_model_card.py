@@ -48,3 +48,35 @@ def test_model_card_route_uses_the_formatter(tmp_path, monkeypatch):
     assert absent["view"]["sections"] == []
     defaults = {item["key"]: item["value"] for item in absent["view"]["inference_defaults"]}
     assert defaults["threshold"] == "0.5000"
+
+
+def test_model_card_reads_local_subfolder_and_saved_hub_subfolder(tmp_path, monkeypatch):
+    import models
+
+    sub = tmp_path / "run" / "epoch_2"
+    sub.mkdir(parents=True)
+    (sub / "val_metrics.json").write_text(json.dumps({
+        "eval_entity_strict_micro_f1": 0.42,
+    }), encoding="utf-8")
+    body = app.model_card(f"{tmp_path / 'run'}@epoch_2")
+    assert body["view"]["empty"] is False
+    assert body["view"]["sections"][0]["rows"][0]["f1"] == "0.4200"
+
+    store = tmp_path / "models.json"
+    store.write_text(json.dumps([
+        {"path": "whr778/demo-repo", "label": "ep1", "subfolder": "checkpoint-epoch-1"},
+    ]), encoding="utf-8")
+    monkeypatch.setattr(models, "_STORE", store)
+    seen = {}
+
+    import format_metrics
+
+    def fake_load(spec, subfolder=None):
+        seen["spec"] = spec
+        seen["subfolder"] = subfolder
+        return f"{spec}@{subfolder}", {"val_metrics.json": {"eval_entity_strict_micro_f1": 0.5}}
+
+    monkeypatch.setattr(format_metrics, "load", fake_load)
+    res = app.model_card("whr778/demo-repo")
+    assert seen == {"spec": "whr778/demo-repo", "subfolder": "checkpoint-epoch-1"}
+    assert res["view"]["empty"] is False

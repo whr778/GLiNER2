@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -23,6 +25,23 @@ _STORE = Path(__file__).resolve().parent / "models.json"
 _FALLBACK_STORE = Path("/tmp/gliner2-viewer-models.json")
 _USAGE = Path(__file__).resolve().parent / "model_usage.json"
 _FALLBACK_USAGE = Path("/tmp/gliner2-viewer-model-usage.json")
+_STORE_LOCK = threading.Lock()
+_USAGE_LOCK = threading.Lock()
+
+
+def _atomic_write(target: Path, payload: str) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=str(target.parent), prefix=f".{target.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(payload)
+        os.replace(tmp_name, target)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 def resolve_local_checkpoint(path: str) -> str:
@@ -143,11 +162,12 @@ def hub_load_kwargs(path: str) -> Dict[str, str]:
 
 def _save(saved: List[Dict[str, str]]) -> None:
     target = _store_path()
+    payload = json.dumps(saved, ensure_ascii=False, indent=2)
     try:
-        target.write_text(json.dumps(saved, ensure_ascii=False, indent=2), encoding="utf-8")
+        _atomic_write(target, payload)
     except OSError:
         if target != _FALLBACK_STORE:
-            _FALLBACK_STORE.write_text(json.dumps(saved, ensure_ascii=False, indent=2), encoding="utf-8")
+            _atomic_write(_FALLBACK_STORE, payload)
         else:
             raise
 
@@ -185,8 +205,6 @@ def _usage_path() -> Path:
 
 def _load_usage() -> Dict[str, float]:
     path = _usage_path()
-    if not path.is_file() and _FALLBACK_USAGE.is_file():
-        path = _FALLBACK_USAGE
     if not path.is_file():
         return {}
     try:
@@ -206,10 +224,10 @@ def _save_usage(usage: Dict[str, float]) -> None:
     target = _usage_path()
     payload = json.dumps(usage, ensure_ascii=False, indent=2)
     try:
-        target.write_text(payload, encoding="utf-8")
+        _atomic_write(target, payload)
     except OSError:
         if target != _FALLBACK_USAGE:
-            _FALLBACK_USAGE.write_text(payload, encoding="utf-8")
+            _atomic_write(_FALLBACK_USAGE, payload)
         else:
             raise
 
@@ -228,9 +246,10 @@ def touch_model(model_id: str) -> None:
     key = usage_key(model_id)
     if not key:
         return
-    usage = _load_usage()
-    usage[key] = time.time()
-    _save_usage(usage)
+    with _USAGE_LOCK:
+        usage = _load_usage()
+        usage[key] = time.time()
+        _save_usage(usage)
 
 
 def list_models(default_model: str) -> List[Dict[str, str]]:
@@ -279,16 +298,18 @@ def add_model(path: str, label: Optional[str]) -> None:
             raise ValueError(
                 f"directory '{target}' does not contain config.json or model.safetensors"
             )
-    saved = _load_saved()
-    entry: Dict[str, str] = {"path": repo, "label": (label or raw).strip()}
-    if sub:
-        entry["subfolder"] = sub
-    key = entry_id(entry)
-    if not any(entry_id(m) == key for m in saved):
-        saved.append(entry)
-        _save(saved)
+    with _STORE_LOCK:
+        saved = _load_saved()
+        entry: Dict[str, str] = {"path": repo, "label": (label or raw).strip()}
+        if sub:
+            entry["subfolder"] = sub
+        key = entry_id(entry)
+        if not any(entry_id(m) == key for m in saved):
+            saved.append(entry)
+            _save(saved)
 
 
 def remove_model(path: str) -> None:
     key = path.strip()
-    _save([m for m in _load_saved() if entry_id(m) != key])
+    with _STORE_LOCK:
+        _save([m for m in _load_saved() if entry_id(m) != key])

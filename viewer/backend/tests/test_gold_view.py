@@ -330,3 +330,26 @@ def test_data_row_places_structures_and_classifications(tmp_path):
     assert r["data_row"] and not r["has_gold"] and r["diffs"] == []
     assert r["pred"]["structures"]["casualty_report"][0]["dead"] == [{"text": "6", "start": 11, "end": 12}]
     assert r["classifications"] == [{"task": "severity", "gold": ["high"], "pred": None, "match": False}]
+
+
+def test_multilabel_classification_overprediction_is_not_a_match():
+    rows = gold._classifications(
+        {"classifications": [{"task": "topic", "true_label": ["cyber"]}]},
+        {"topic": [{"label": "cyber"}, {"label": "finance"}]},
+    )
+    assert rows[0]["match"] is False
+    exact = gold._classifications(
+        {"classifications": [{"task": "topic", "true_label": ["cyber"]}]},
+        {"topic": [{"label": "cyber"}]},
+    )
+    assert exact[0]["match"] is True
+
+
+def test_negative_record_index_raises(tmp_path):
+    p = tmp_path / "one.jsonl"
+    p.write_text(json.dumps({"input": "x", "output": {}, "gold": {}}) + "\n", encoding="utf-8")
+    try:
+        gold.record(str(p), -1)
+        raise AssertionError("expected IndexError")
+    except IndexError:
+        pass

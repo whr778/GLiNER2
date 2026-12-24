@@ -9,7 +9,7 @@ import EkfPanel from "@/components/EkfPanel";
 import PredictionsPanel from "@/components/PredictionsPanel";
 import JobRail, { canCancel } from "@/components/JobRail";
 import { addModel, cancelJob, createJob, deleteJob, getJob, getModelSchema, getModels, getPresets, listJobs, markModelUsed, type InferenceJob } from "@/lib/api";
-import { matchCorpusPreset } from "@/lib/models";
+import { matchCorpusPreset, mergeModelDefaults } from "@/lib/models";
 import { MODEL_PRESET_VALUE, pruneSchema, scaffoldSchema } from "@/lib/schema";
 import {
   DEFAULT_OPTIONS,
@@ -139,6 +139,9 @@ export default function Home() {
     return () => { stop = true; };
   }, [ticket?.id, ticket?.status]);
 
+  const defaultModelRow = models.find((row) => row.source === "default");
+  const defaultModelId = defaultModelRow ? (defaultModelRow.id ?? defaultModelRow.path) : "";
+
   // Selecting a model loads the schema it was trained on so its ontology matches
   // out of the box. Prefer the schema the model SHIPS in its config
   // (default_schema); fall back to corpus-name matching for older checkpoints
@@ -152,22 +155,24 @@ export default function Home() {
     }
     if (selected === seenModel.current) return;
     seenModel.current = selected;
-    const fallback = models.find((row) => row.source === "default");
-    const id = selected || (fallback ? (fallback.id ?? fallback.path) : "");
+    const id = selected || defaultModelId;
     if (!id) return;
     markModelUsed(id).then(setModels).catch(() => {});
-  }, [options.model, models]);
+  }, [options.model, defaultModelId]);
 
   useEffect(() => {
     const selected = options.model?.trim();
-    const fallback = models.find((row) => row.source === "default");
-    const m = selected || (fallback ? (fallback.id ?? fallback.path) : "");
+    const m = selected || defaultModelId;
     if (!m) {
       setCoref(null);
       setSchemaLoading(false);
+      setSchemaError(null);
       return;
     }
-    if (m === appliedModel.current) return;
+    if (m === appliedModel.current) {
+      setSchemaError(null);
+      return;
+    }
     let cancelled = false;
     setSchemaLoading(true);
     setSchemaError(null);
@@ -177,6 +182,7 @@ export default function Home() {
         ({ schema: shipped, inferenceDefaults, recordDefaults, coref: shippedCoref } = await getModelSchema(m));
       } catch (e: any) {
         if (cancelled) return;
+        setCoref(null);
         setSchemaLoading(false);
         setSchemaError(e.message || `could not read config.json for ${m}`);
         return;
@@ -184,22 +190,8 @@ export default function Home() {
       if (cancelled) return;
       setSchemaLoading(false);
       setCoref(shippedCoref);
-      // Decode the way this model was evaluated; the user can still move the controls.
-      // Record/argument gates start at the model's own values (null = follow threshold).
-      // Merge and entity-cluster overrides stay off until the user turns them on.
-      setOptions((o) => ({
-        ...o,
-        per_head_thresholds: null,
-        ...(inferenceDefaults ?? {}),
-        record_threshold: recordDefaults?.record_threshold ?? null,
-        argument_threshold: recordDefaults?.argument_threshold ?? null,
-        merge_coreferent: null,
-        coref_threshold: null,
-        entity_coref_threshold: null,
-        argument_coref_match: null,
-        argument_coref_copy: null,
-        argument_coref_min_score: null,
-      }));
+      // Decode the way this model was evaluated; reset previous model defaults first.
+      setOptions((o) => mergeModelDefaults(o, inferenceDefaults, recordDefaults));
       if (shipped && Object.keys(shipped).length > 0) {
         // Open-vocab task types ship as an `open_vocab` marker; scaffold them into
         // empty fields the user can fill (pruned back out at extract time).
@@ -230,7 +222,7 @@ export default function Home() {
       cancelled = true;
       setSchemaLoading(false);
     };
-  }, [options.model, presets, models]);
+  }, [options.model, defaultModelId, presets]);
 
   function chooseSource(next: "text" | "jsonl") {
     setSource(next);
@@ -299,12 +291,21 @@ export default function Home() {
     text: string;
     result: Record<string, any>;
     schema?: Record<string, any>;
-    options?: ExtractOptions;
+    options?: Partial<ExtractOptions>;
   }) {
     setError(null);
+    setSchemaError(null);
     setText(snap.text);
     if (snap.schema) setSchema(snap.schema);
-    if (snap.options) setOptions(snap.options);
+    if (snap.options) {
+      const merged = { ...DEFAULT_OPTIONS, ...snap.options };
+      const snapModel = merged.model?.trim() || defaultModelId;
+      if (snapModel) {
+        appliedModel.current = snapModel;
+        seenModel.current = merged.model?.trim() || "";
+      }
+      setOptions(merged);
+    }
     setResp({ text: snap.text, result: snap.result });
     setUsedSchema(snap.schema ?? null);
   }
@@ -359,7 +360,8 @@ export default function Home() {
                 options={options}
                 setOptions={setOptions}
                 queueing={queueing}
-                schemaLoading={schemaLoading || !!schemaError}
+                schemaLoading={schemaLoading}
+                schemaError={schemaError}
                 onQueue={onQueue}
                 source={source}
                 setSource={chooseSource}

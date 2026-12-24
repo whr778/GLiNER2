@@ -11,11 +11,15 @@ from __future__ import annotations
 import json
 import os
 import sys
+import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
 _STORE = Path(__file__).resolve().parent / "catalog.json"
 _FALLBACK_STORE = Path("/tmp/gliner2-viewer-catalog.json")
+_LOCK = threading.Lock()
 
 SCHEMA_TASKS = (
     "entities",
@@ -47,10 +51,23 @@ def _store_path() -> Path:
     return _FALLBACK_STORE
 
 
+def _atomic_write(target: Path, payload: str) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=str(target.parent), prefix=f".{target.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(payload)
+        os.replace(tmp_name, target)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
 def _load() -> Dict[str, Dict[str, Any]]:
     path = _store_path()
-    if not path.is_file() and _FALLBACK_STORE.is_file():
-        path = _FALLBACK_STORE
     if not path.is_file():
         return {}
     try:
@@ -72,10 +89,10 @@ def _save(rows: Dict[str, Dict[str, Any]]) -> None:
     target = _store_path()
     payload = json.dumps(rows, ensure_ascii=False, indent=2)
     try:
-        target.write_text(payload, encoding="utf-8")
+        _atomic_write(target, payload)
     except OSError:
         if target != _FALLBACK_STORE:
-            _FALLBACK_STORE.write_text(payload, encoding="utf-8")
+            _atomic_write(_FALLBACK_STORE, payload)
         else:
             raise
 
@@ -181,7 +198,7 @@ def read_row(model_id: str, label: Optional[str] = None, source: Optional[str] =
         schema_tasks = []
     try:
         fmt = _format_metrics()
-        title, files = fmt.load(raw if "@" in raw else repo)
+        title, files = fmt.load(repo, subfolder=extra.get("subfolder"))
         row["card_title"] = title
         row["languages"] = _languages(files)
         row["tasks"] = _ordered_tasks(schema_tasks, _metric_tasks(files))
@@ -194,31 +211,37 @@ def read_row(model_id: str, label: Optional[str] = None, source: Optional[str] =
 
 
 def upsert(model_id: str, label: Optional[str] = None, source: Optional[str] = None) -> Dict[str, Any]:
-    rows = _load()
     row = read_row(model_id, label=label, source=source)
-    rows[row["id"]] = row
-    _save(rows)
+    with _LOCK:
+        rows = _load()
+        rows[row["id"]] = row
+        _save(rows)
     return row
 
 
 def drop(model_id: str) -> None:
-    rows = _load()
     key = (model_id or "").strip()
-    if key in rows:
-        del rows[key]
-        _save(rows)
+    with _LOCK:
+        rows = _load()
+        if key in rows:
+            del rows[key]
+            _save(rows)
 
 
-def refresh_listed(entries: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def refresh_listed(entries: List[Dict[str, Any]], max_workers: int = 8) -> List[Dict[str, Any]]:
     """Re-read every listed model and drop catalog rows that are no longer listed."""
-    rows: Dict[str, Dict[str, Any]] = {}
-    out = []
-    for entry in entries:
+    def _one(entry: Dict[str, Any]) -> Dict[str, Any]:
         mid = entry.get("id") or entry.get("path")
-        row = read_row(mid, label=entry.get("label"), source=entry.get("source"))
-        rows[row["id"]] = row
-        out.append(row)
-    _save(rows)
+        return read_row(mid, label=entry.get("label"), source=entry.get("source"))
+
+    if len(entries) <= 1 or max_workers <= 1:
+        out = [_one(entry) for entry in entries]
+    else:
+        with ThreadPoolExecutor(max_workers=min(max_workers, len(entries))) as pool:
+            out = list(pool.map(_one, entries))
+    rows = {row["id"]: row for row in out}
+    with _LOCK:
+        _save(rows)
     return out
 
 

@@ -35,3 +35,22 @@ def test_predictions_inside_predictions_root_open(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "models_root", lambda: tmp_path / "out")
     body = app.predictions(str(path))
     assert body["count"] == 1
+    try:
+        app.prediction_record(str(path), -1)
+        raise AssertionError("expected 404 for negative index")
+    except HTTPException as exc:
+        assert exc.status_code == 404
+
+
+def test_import_url_refuses_non_http_and_private_targets():
+    for bad in (
+        "file:///etc/passwd",
+        "http://127.0.0.1:8000/health",
+        "http://169.254.169.254/latest/meta-data/",
+        "ftp://example.com/file",
+    ):
+        try:
+            app.import_url(app.UrlRequest(url=bad))
+            raise AssertionError(f"expected 400 for {bad}")
+        except HTTPException as exc:
+            assert exc.status_code == 400

@@ -99,6 +99,8 @@ def summary(path: str) -> Dict[str, Any]:
 
 def record(path: str, i: int) -> Dict[str, Any]:
     """Record ``i`` of the file as ``record_view``; the cached row is never mutated."""
+    if i < 0:
+        raise IndexError(i)
     return dict(record_view(copy.deepcopy(rows_of(path)[i])), i=i)
 
 
@@ -421,8 +423,10 @@ def _classifications(gold: Dict[str, Any], pred: Dict[str, Any]) -> List[Dict[st
         p = p.get("label") if isinstance(p, dict) else p
         gl = c.get("true_label")
         gl = gl if isinstance(gl, list) else [gl]
+        gold_set = {g.strip() for g in gl if isinstance(g, str) and g.strip()}
+        pred_set = {lbl for t, lbl in hits if t == c["task"]}
         rows.append({"task": c["task"], "gold": gl, "pred": p,
-                     "match": all((c["task"], g.strip()) in hits for g in gl if isinstance(g, str))})
+                     "match": bool(gold_set) and pred_set == gold_set})
     return rows
 
 

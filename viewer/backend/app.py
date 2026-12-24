@@ -13,12 +13,16 @@ the default model.
 
 from __future__ import annotations
 
-import os
-import threading
-
+import ipaddress
 import logging
+import os
+import socket
+import threading
+from collections import OrderedDict
 from contextlib import asynccontextmanager
-from typing import Any, Dict, Literal, Optional
+from functools import lru_cache
+from typing import Any, Dict, List, Literal, Optional
+from urllib.parse import urlparse
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -33,8 +37,10 @@ logger = logging.getLogger("uvicorn.error")
 
 DEFAULT_MODEL = config.default_model()
 
-# Loaded models cached by id (loading torch weights is expensive).
-_models: Dict[str, Any] = {}
+# Loaded models cached by id (loading torch weights is expensive), bounded LRU.
+_models: "OrderedDict[Any, Any]" = OrderedDict()
+_MODEL_LOCK = threading.Lock()
+MAX_LOADED_MODELS = max(1, int(os.environ.get("GLINER2_MAX_LOADED_MODELS", "4")))
 
 
 def _map_location(requested: Optional[str]) -> Optional[str]:
@@ -65,20 +71,26 @@ def get_model(model_id: str, device: Optional[str] = None, word_splitter: Option
 
     map_location = _map_location(device)
     extra = hub_load_kwargs(model_id)
-    if word_splitter:
-        extra["word_splitter"] = word_splitter
+    ws = (word_splitter or "").strip()
+    if ws:
+        extra["word_splitter"] = ws
     repo = model_id.split("@", 1)[0] if "@" in model_id else model_id
     repo = resolve_local_checkpoint(repo)
     key = (repo, extra.get("subfolder", ""), extra.get("word_splitter", ""), map_location or "auto")
-    if key not in _models:
+    with _MODEL_LOCK:
+        if key in _models:
+            _models.move_to_end(key)
+            return _models[key]
         model = AutoExtractor.from_pretrained(repo, map_location=map_location, **extra)
         dev = next(model.parameters()).device
         logger.info(
             "Loaded model %s subfolder=%s on device %s (requested %s)",
             model_id, extra.get("subfolder") or "<root>", dev, device or "auto",
         )
+        while len(_models) >= MAX_LOADED_MODELS:
+            _models.popitem(last=False)
         _models[key] = model
-    return _models[key]
+        return model
 
 
 @asynccontextmanager
@@ -231,17 +243,27 @@ def _narrow_schema(schema: Dict[str, Any], tasks: Optional[str]) -> Dict[str, An
     if not tasks:
         return schema
     keep = {t.strip() for t in tasks.split(",") if t.strip()}
+    if "events" in keep:
+        keep.update({"event_descriptions", "event_role_descriptions"})
+    if "entities" in keep:
+        keep.add("entity_attributes")
     return {k: v for k, v in schema.items() if k in keep}
+
+
+@lru_cache(maxsize=1)
+def _role_types() -> Dict[str, Dict[str, List[str]]]:
+    from pathlib import Path
+    from gliner2.inference.argument_links import load_role_types
+
+    return load_role_types(str(Path(__file__).resolve().parents[2] / "tools/train/config/labels/role_types.json"))
 
 
 def _maybe_link_arguments(result: Dict[str, Any], enabled: bool) -> Dict[str, Any]:
     if not enabled:
         return result
-    from pathlib import Path
-    from gliner2.inference.argument_links import link_arguments, load_role_types
+    from gliner2.inference.argument_links import link_arguments
 
-    role_types = load_role_types(str(Path(__file__).resolve().parents[2] / "tools/train/config/labels/role_types.json"))
-    return link_arguments(result, role_types)
+    return link_arguments(result, _role_types())
 
 
 def _gate_overrides(options: "Options") -> Dict[str, Any]:
@@ -439,11 +461,16 @@ def _run_inference_job(job) -> None:
             raise RuntimeError("trigger merge link needs a checkpoint trained with record_coref_link")
 
     def predict(texts, schemas):
-        prepared = [Schema.from_dict(_declare_records(_narrow_schema(schema, opts.tasks))) for schema in schemas]
-        out = model.batch_extract_long(
-            texts,
+        narrowed = [_narrow_schema(schema, opts.tasks) for schema in schemas]
+        active = [i for i, schema in enumerate(narrowed) if schema]
+        if not active:
+            return [{} for _ in texts]
+        active_texts = [texts[i] for i in active]
+        prepared = [Schema.from_dict(_declare_records(narrowed[i])) for i in active]
+        got = model.batch_extract_long(
+            active_texts,
             prepared,
-            batch_size=len(texts),
+            batch_size=len(active),
             threshold=decode["threshold"],
             chunk_size=decode["chunk_size"],
             chunk_overlap=decode["chunk_overlap"],
@@ -455,8 +482,12 @@ def _run_inference_job(job) -> None:
             head_spans=opts.head_spans,
             include_coref=opts.include_coref,
         )
-        out = [_maybe_link_arguments(row, opts.link_arguments) for row in out]
-        return _finish_entity_coref(model, texts, out, opts)
+        got = [_maybe_link_arguments(row, opts.link_arguments) for row in got]
+        got = _finish_entity_coref(model, active_texts, got, opts)
+        out: List[Dict[str, Any]] = [{} for _ in texts]
+        for i, row in zip(active, got):
+            out[i] = row
+        return out
 
     with _GATE_LOCK:
         restore = _apply_gates(model, _gate_overrides(opts))
@@ -497,8 +528,11 @@ def extract(req: ExtractRequest) -> Dict[str, Any]:
     label_map = None if req.options.no_label_map else getattr(model.config, "label_map", None)
     label_style = None if req.options.no_label_map else getattr(model.config, "label_style", None)
     input_schema, label_map_applied = apply_label_map(req.input_schema, label_map, label_style)
+    narrowed_schema = _narrow_schema(input_schema, req.options.tasks)
+    if req.options.tasks and not narrowed_schema:
+        raise HTTPException(status_code=422, detail="tasks filter left no schema sections")
     try:
-        schema = Schema.from_dict(_declare_records(_narrow_schema(input_schema, req.options.tasks)))
+        schema = Schema.from_dict(_declare_records(narrowed_schema))
     except Exception as e:  # noqa: BLE001 - surface schema errors to the client
         raise HTTPException(status_code=422, detail=f"invalid schema: {e}") from e
     gates = _gate_overrides(req.options)
@@ -542,13 +576,30 @@ def extract(req: ExtractRequest) -> Dict[str, Any]:
             "label_map_applied": label_map_applied}
 
 
+def _validate_import_url(url: str) -> str:
+    """Allow only public http(s) URLs; refuse local, private, link-local, or non-HTTP targets."""
+    parsed = urlparse((url or "").strip())
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise HTTPException(status_code=400, detail="url must be an http or https URL with a hostname")
+    try:
+        infos = socket.getaddrinfo(parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise HTTPException(status_code=400, detail=f"could not resolve host '{parsed.hostname}': {exc}") from exc
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+            raise HTTPException(status_code=400, detail=f"refused non-public target address: {parsed.hostname}")
+    return url.strip()
+
+
 @app.post("/import-url")
 def import_url(req: UrlRequest) -> Dict[str, str]:
     import trafilatura
 
-    downloaded = trafilatura.fetch_url(req.url)
+    target = _validate_import_url(req.url)
+    downloaded = trafilatura.fetch_url(target)
     if not downloaded:
-        raise HTTPException(status_code=400, detail=f"could not fetch: {req.url}")
+        raise HTTPException(status_code=400, detail=f"could not fetch: {target}")
     text = trafilatura.extract(downloaded, include_comments=False, include_tables=False)
     if not text or not text.strip():
         raise HTTPException(status_code=422, detail="no extractable text at that url")
@@ -632,15 +683,14 @@ def model_card(model: str) -> Dict[str, Any]:
     if str(train) not in sys.path:
         sys.path.insert(0, str(train))
     import format_metrics
-    from models import resolve_local_checkpoint
+    from models import hub_load_kwargs, resolve_local_checkpoint
 
-    target = (
-        f"{resolve_local_checkpoint(model.split('@', 1)[0])}@{model.split('@', 1)[1]}"
-        if "@" in model
-        else resolve_local_checkpoint(model)
-    )
+    raw = (model or "").strip()
+    repo = raw.split("@", 1)[0] if "@" in raw else raw
+    repo = resolve_local_checkpoint(repo)
+    extra = hub_load_kwargs(raw)
     try:
-        title, files = format_metrics.load(target)
+        title, files = format_metrics.load(repo, subfolder=extra.get("subfolder"))
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return {
@@ -668,8 +718,12 @@ def create_model(entry: ModelEntry) -> Dict[str, Any]:
     repo, sep, sub = raw.partition("@")
     resolved = resolve_local_checkpoint(repo)
     key = entry_id({"path": resolved, "subfolder": sub.strip()}) if sep else resolved
-    match = next((m for m in models if m["id"] == key or m["path"] == resolved or m["id"] == raw), None)
-    upsert(match["id"] if match else raw, label=(match or {}).get("label") or entry.label, source=(match or {}).get("source"))
+    match = next((m for m in models if m["id"] == key or m["id"] == raw), None)
+    if match is None and not sep:
+        by_path = [m for m in models if m["path"] == resolved]
+        if len(by_path) == 1:
+            match = by_path[0]
+    upsert(match["id"] if match else key, label=(match or {}).get("label") or entry.label, source=(match or {}).get("source"))
     return {"models": models}
 
 
@@ -702,16 +756,16 @@ def get_catalog(q: str = "", language: str = "", task: str = "") -> Dict[str, An
 
 @app.post("/models/refresh")
 def refresh_models(req: Optional[RefreshRequest] = None) -> Dict[str, Any]:
-    req = req or RefreshRequest()
     """Re-read one model card, or the whole list. ``hub`` also syncs published Hub ids."""
+    req = req or RefreshRequest()
     from catalog import refresh_listed, upsert
-    from models import add_model, list_models
+    from models import _load_saved, add_model, list_models
 
     hub = None
     if req.hub:
         from sync_hub_models import sync_owner
         try:
-            hub = sync_owner(req.owner, write=True)
+            hub = sync_owner(req.owner, write=False, saved=_load_saved())
         except Exception as exc:  # noqa: BLE001 - surface the Hub error, keep local refresh
             raise HTTPException(status_code=502, detail=f"Hub refresh failed: {exc}") from exc
         for entry in hub.get("added") or []:
@@ -719,7 +773,11 @@ def refresh_models(req: Optional[RefreshRequest] = None) -> Dict[str, Any]:
     models = list_models(DEFAULT_MODEL)
     if req.path:
         key = req.path.strip()
-        match = next((m for m in models if (m.get("id") or m["path"]) == key or m["path"] == key), None)
+        match = next((m for m in models if (m.get("id") or m["path"]) == key), None)
+        if match is None and "@" not in key:
+            by_path = [m for m in models if m["path"] == key]
+            if len(by_path) == 1:
+                match = by_path[0]
         if match is None:
             raise HTTPException(status_code=404, detail=f"model is not registered: {key}")
         row = upsert(match.get("id") or match["path"], label=match.get("label"), source=match.get("source"))
@@ -841,8 +899,9 @@ def delete_job(job_id: str) -> Dict[str, Any]:
 
 
 def _prediction_file(path: str):
-    """A JSONL under predictions_root, data_root, or models_root. Anything else is refused."""
+    """A JSONL under predictions_root, data_root, models_root, or active jobs predictions_dir."""
     from pathlib import Path
+    import jobs
 
     if not path or not str(path).strip():
         raise HTTPException(status_code=400, detail="path is empty")
@@ -852,7 +911,7 @@ def _prediction_file(path: str):
         candidate = candidate.resolve()
     except OSError as exc:
         raise HTTPException(status_code=400, detail=f"invalid path: {path}") from exc
-    roots = [config.predictions_root(), config.data_root(), config.models_root()]
+    roots = [config.predictions_root(), jobs.predictions_dir(), config.data_root(), config.models_root()]
     allowed = False
     for root in roots:
         try:
@@ -885,8 +944,9 @@ def predictions(path: str) -> Dict[str, Any]:
 def prediction_files() -> Dict[str, Any]:
     """The infer.py output files under the configured ``predictions_root``, newest first."""
     import gold
+    import jobs
 
-    root = config.predictions_root()
+    root = jobs.predictions_dir()
     return {"root": str(root), "files": gold.list_files(str(root)) if root.is_dir() else []}
 
 
@@ -895,6 +955,8 @@ def prediction_record(path: str, i: int) -> Dict[str, Any]:
     """One record of an infer.py output file: prediction and gold, every span flagged ``match``."""
     import gold
 
+    if i < 0:
+        raise HTTPException(status_code=404, detail=f"record index {i} out of range")
     target = _prediction_file(path)
     try:
         return gold.record(str(target), i)
@@ -919,6 +981,10 @@ def ekf_track(req: EkfRequest) -> Dict[str, Any]:
 
     try:
         ekf.resolve_feed(req.feed)
+        if req.rollup:
+            ekf.resolve_repo_path(req.rollup, kind="rollup", must_exist=False)
+        if req.truth:
+            ekf.resolve_repo_path(req.truth, kind="truth", must_exist=False)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     job = ekf.start(req.model_dump())
