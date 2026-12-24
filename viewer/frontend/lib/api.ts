@@ -120,6 +120,16 @@ export async function getModelSchema(model: string): Promise<ModelInfo> {
   };
 }
 
+export async function markModelUsed(path: string): Promise<ModelEntry[]> {
+  const res = await fetch(`${API_BASE}/models/used`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path }),
+  });
+  const body = await jsonOrThrow(res);
+  return body.models ?? [];
+}
+
 export async function addModel(path: string, label?: string): Promise<ModelEntry[]> {
   const res = await fetch(`${API_BASE}/models`, {
     method: "POST",

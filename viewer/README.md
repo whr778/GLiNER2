@@ -200,7 +200,9 @@ you can point the viewer at data/models anywhere. `GLINER2_MODEL` still override
 The combobox merges three sources: the server default, anything auto-discovered
 under `models_root` (`**/best`), and a saved registry at
 `viewer/backend/models.json` (git-ignored, written by the Model Manager UI and
-by `POST /models`). Manage models can add, remove, and refresh a checkpoint.
+by `POST /models`). The list is sorted most recently used first; models never
+used keep default, then saved, then discovered. Last use is stored in
+`viewer/backend/model_usage.json`. Manage models can add, remove, and refresh a checkpoint.
 Add or Refresh reads `config.json` and the model card (no weights) and writes
 `viewer/backend/catalog.json` with the model's tasks and scored languages.
 Search that catalog by name, language, or task, then Use the row.

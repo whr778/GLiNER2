@@ -479,6 +479,8 @@ def extract(req: ExtractRequest) -> Dict[str, Any]:
     # os.path.isdir False -> gliner2 treats it as an HF id -> cryptic
     # HFValidationError on a path that otherwise looks correct).
     model_id = (req.options.model or DEFAULT_MODEL).strip()
+    from models import touch_model
+    touch_model(model_id)
     try:
         model = get_model(model_id, req.options.device, req.options.word_splitter)
     except Exception as e:  # noqa: BLE001 - surface the real load error, not a bare 500
@@ -570,6 +572,16 @@ def get_models() -> Dict[str, Any]:
     from models import list_models
 
     return {"models": list_models(DEFAULT_MODEL), "default_model": DEFAULT_MODEL}
+
+
+@app.post("/models/used")
+def mark_model_used(entry: ModelEntry) -> Dict[str, Any]:
+    from models import list_models, touch_model
+
+    if not entry.path.strip():
+        raise HTTPException(status_code=400, detail="path is empty")
+    touch_model(entry.path)
+    return {"models": list_models(DEFAULT_MODEL)}
 
 
 @app.get("/model-schema")
@@ -779,6 +791,8 @@ def create_job(req: JobRequest) -> Dict[str, Any]:
     import jobs
 
     model = (req.options.model or DEFAULT_MODEL).strip()
+    from models import touch_model
+    touch_model(model)
     try:
         job = jobs.create(
             req.kind, req.text, req.path, req.schema_mode, req.input_schema,

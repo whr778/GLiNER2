@@ -27,6 +27,7 @@ frontend/.npm-cache/
 # local registries / env
 models.json
 catalog.json
+model_usage.json
 config.yaml
 .env
 .env.local

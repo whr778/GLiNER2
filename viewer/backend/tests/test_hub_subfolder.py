@@ -19,6 +19,7 @@ def _store(tmp_path, monkeypatch):
         "subfolder": "checkpoint-epoch-1",
     }]), encoding="utf-8")
     monkeypatch.setattr(models, "_STORE", store)
+    monkeypatch.setattr(models, "_USAGE", tmp_path / "model_usage.json")
     return store
 
 
@@ -29,6 +30,7 @@ def test_two_epochs_of_one_repo_load_apart(tmp_path, monkeypatch):
         {"path": REPO, "label": "eb22d epoch 2", "subfolder": "checkpoint-epoch-2"},
     ]), encoding="utf-8")
     monkeypatch.setattr(models, "_STORE", store)
+    monkeypatch.setattr(models, "_USAGE", tmp_path / "model_usage.json")
     listed = [m for m in models.list_models("fastino/gliner2-base-v1") if m["path"] == REPO]
     assert [m["id"] for m in listed] == [
         f"{REPO}@checkpoint-epoch-1",

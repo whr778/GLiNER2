@@ -8,7 +8,7 @@ import ModelManager from "@/components/ModelManager";
 import EkfPanel from "@/components/EkfPanel";
 import PredictionsPanel from "@/components/PredictionsPanel";
 import JobRail, { canCancel } from "@/components/JobRail";
-import { addModel, cancelJob, createJob, deleteJob, getJob, getModelSchema, getModels, getPresets, listJobs, type InferenceJob } from "@/lib/api";
+import { addModel, cancelJob, createJob, deleteJob, getJob, getModelSchema, getModels, getPresets, listJobs, markModelUsed, type InferenceJob } from "@/lib/api";
 import { matchCorpusPreset } from "@/lib/models";
 import { MODEL_PRESET_VALUE, pruneSchema, scaffoldSchema } from "@/lib/schema";
 import {
@@ -113,6 +113,7 @@ export default function Home() {
   const [schemaLoading, setSchemaLoading] = useState(false);
   const [schemaError, setSchemaError] = useState<string | null>(null);
   const appliedModel = useRef<string | null>(null);
+  const seenModel = useRef<string | null>(null);
 
   useEffect(() => {
     getPresets().then(setPresets).catch(() => {});
@@ -143,6 +144,20 @@ export default function Home() {
   // (default_schema); fall back to corpus-name matching for older checkpoints
   // that predate co-located schemas. Either way the user can still pick another
   // preset or edit the JSON below.
+  useEffect(() => {
+    const selected = options.model?.trim() || "";
+    if (seenModel.current === null) {
+      seenModel.current = selected;
+      return;
+    }
+    if (selected === seenModel.current) return;
+    seenModel.current = selected;
+    const fallback = models.find((row) => row.source === "default");
+    const id = selected || (fallback ? (fallback.id ?? fallback.path) : "");
+    if (!id) return;
+    markModelUsed(id).then(setModels).catch(() => {});
+  }, [options.model, models]);
+
   useEffect(() => {
     const selected = options.model?.trim();
     const fallback = models.find((row) => row.source === "default");

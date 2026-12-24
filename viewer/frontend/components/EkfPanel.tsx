@@ -22,7 +22,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { getEkfFeeds, getEkfJob, getModels, startEkfTrack, type EkfFeed, type EkfJob } from "@/lib/api";
+import { getEkfFeeds, getEkfJob, getModels, markModelUsed, startEkfTrack, type EkfFeed, type EkfJob } from "@/lib/api";
 import type { ModelEntry } from "@/lib/types";
 
 const ROLES = ["dead", "injured", "missing"] as const;
@@ -480,7 +480,11 @@ export default function EkfPanel() {
           <div className="ekf-models">
             <div className="field">
               <label>Casualty model (stage 2)</label>
-              <select value={casualtyModel} onChange={(e) => setCasualtyModel(e.target.value)}>
+              <select value={casualtyModel} onChange={(e) => {
+                const id = e.target.value;
+                setCasualtyModel(id);
+                if (id) markModelUsed(id).then(setModels).catch(() => {});
+              }}>
                 {/* The configured model may not be in the registry (a local path, or a
                     checkpoint added since load); keep it selectable rather than silently
                     switching the run to a different model. */}
@@ -494,7 +498,11 @@ export default function EkfPanel() {
             </div>
             <div className="field">
               <label>Event model (stage 1, optional)</label>
-              <select value={eventModel} onChange={(e) => setEventModel(e.target.value)}>
+              <select value={eventModel} onChange={(e) => {
+                const id = e.target.value;
+                setEventModel(id);
+                if (id) markModelUsed(id).then(setModels).catch(() => {});
+              }}>
                 <option value="">none — skip stage 1</option>
                 {!!eventModel && !models.some((m) => (m.id ?? m.path) === eventModel) && (
                   <option value={eventModel}>{eventModel}</option>

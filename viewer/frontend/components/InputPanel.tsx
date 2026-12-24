@@ -605,7 +605,7 @@ export default function InputPanel({ text, setText, options, setOptions, queuein
               Model card
             </button>
           </div>
-          <div className="hint">Used models are remembered; local checkpoints are auto-discovered.</div>
+          <div className="hint">Most recently used first. Used models are remembered; local checkpoints are auto-discovered.</div>
         </div>
       </details>
       {cardOpen && cardModel && (

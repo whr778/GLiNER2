@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -20,6 +21,8 @@ from config import REPO, models_root
 
 _STORE = Path(__file__).resolve().parent / "models.json"
 _FALLBACK_STORE = Path("/tmp/gliner2-viewer-models.json")
+_USAGE = Path(__file__).resolve().parent / "model_usage.json"
+_FALLBACK_USAGE = Path("/tmp/gliner2-viewer-model-usage.json")
 
 
 def resolve_local_checkpoint(path: str) -> str:
@@ -171,8 +174,71 @@ def _discovered() -> List[Dict[str, str]]:
     return out
 
 
+def _usage_path() -> Path:
+    if _USAGE.exists():
+        if os.access(_USAGE, os.W_OK):
+            return _USAGE
+    elif os.access(_USAGE.parent, os.W_OK):
+        return _USAGE
+    return _FALLBACK_USAGE
+
+
+def _load_usage() -> Dict[str, float]:
+    path = _usage_path()
+    if not path.is_file() and _FALLBACK_USAGE.is_file():
+        path = _FALLBACK_USAGE
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    out: Dict[str, float] = {}
+    for key, value in data.items():
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            out[str(key)] = float(value)
+    return out
+
+
+def _save_usage(usage: Dict[str, float]) -> None:
+    target = _usage_path()
+    payload = json.dumps(usage, ensure_ascii=False, indent=2)
+    try:
+        target.write_text(payload, encoding="utf-8")
+    except OSError:
+        if target != _FALLBACK_USAGE:
+            _FALLBACK_USAGE.write_text(payload, encoding="utf-8")
+        else:
+            raise
+
+
+def usage_key(model_id: str) -> str:
+    """The list id a use of ``model_id`` should be recorded under."""
+    raw = (model_id or "").strip()
+    extra = hub_load_kwargs(raw)
+    if extra.get("subfolder") and "@" not in raw:
+        return f"{raw}@{extra['subfolder']}"
+    return raw
+
+
+def touch_model(model_id: str) -> None:
+    """Record that ``model_id`` was just used. Empty ids are ignored."""
+    key = usage_key(model_id)
+    if not key:
+        return
+    usage = _load_usage()
+    usage[key] = time.time()
+    _save_usage(usage)
+
+
 def list_models(default_model: str) -> List[Dict[str, str]]:
-    """Merged, de-duplicated model list (default -> saved -> discovered)."""
+    """Merged, de-duplicated model list, most recently used first.
+
+    Models that have never been used keep the old order: default, then saved,
+    then discovered.
+    """
     entries: List[Dict[str, str]] = [
         {"path": default_model, "label": default_model, "source": "default"}
     ]
@@ -187,6 +253,8 @@ def list_models(default_model: str) -> List[Dict[str, str]]:
             continue
         seen.add(e["id"])
         result.append(e)
+    usage = _load_usage()
+    result.sort(key=lambda e: usage.get(e["id"], 0.0), reverse=True)
     return result
 
 
