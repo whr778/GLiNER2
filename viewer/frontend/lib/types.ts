@@ -31,6 +31,22 @@ export type ModelEntry = {
   id?: string;
 };
 
+export type CatalogEntry = {
+  id: string;
+  path: string;
+  label: string;
+  source?: string | null;
+  subfolder?: string;
+  architecture?: string | null;
+  word_splitter?: string | null;
+  tasks: string[];
+  languages: string[];
+  open_vocab?: string[];
+  inference_defaults?: Record<string, any> | null;
+  card_title?: string | null;
+  error?: string | null;
+};
+
 export type ExtractOptions = {
   threshold: number;
   chunk_size: number;
@@ -56,6 +72,11 @@ export type ExtractOptions = {
   per_head_thresholds?: Record<string, number> | null;
   // Strip leading stopwords/articles from extracted spans.
   head_spans?: boolean;
+  word_splitter?: string | null;
+  include_coref?: boolean;
+  link_arguments?: boolean;
+  no_label_map?: boolean;
+  tasks?: string | null;
 };
 
 export type CorefInfo = {
@@ -88,6 +109,11 @@ export const DEFAULT_OPTIONS: ExtractOptions = {
   argument_coref_min_score: null,
   per_head_thresholds: null,
   head_spans: false,
+  word_splitter: null,
+  include_coref: false,
+  link_arguments: false,
+  no_label_map: false,
+  tasks: null,
 };
 
 export type ExtractResponse = {

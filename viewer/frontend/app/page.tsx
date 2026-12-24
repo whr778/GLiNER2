@@ -111,6 +111,7 @@ export default function Home() {
   const [modelPreset, setModelPreset] = useState<Record<string, any> | null>(null);
   const [coref, setCoref] = useState<CorefInfo | null>(null);
   const [schemaLoading, setSchemaLoading] = useState(false);
+  const [schemaError, setSchemaError] = useState<string | null>(null);
   const appliedModel = useRef<string | null>(null);
 
   useEffect(() => {
@@ -143,7 +144,9 @@ export default function Home() {
   // that predate co-located schemas. Either way the user can still pick another
   // preset or edit the JSON below.
   useEffect(() => {
-    const m = options.model?.trim();
+    const selected = options.model?.trim();
+    const fallback = models.find((row) => row.source === "default");
+    const m = selected || (fallback ? (fallback.id ?? fallback.path) : "");
     if (!m) {
       setCoref(null);
       setSchemaLoading(false);
@@ -152,8 +155,17 @@ export default function Home() {
     if (m === appliedModel.current) return;
     let cancelled = false;
     setSchemaLoading(true);
+    setSchemaError(null);
     (async () => {
-      const { schema: shipped, inferenceDefaults, recordDefaults, coref: shippedCoref } = await getModelSchema(m);
+      let shipped, inferenceDefaults, recordDefaults, shippedCoref;
+      try {
+        ({ schema: shipped, inferenceDefaults, recordDefaults, coref: shippedCoref } = await getModelSchema(m));
+      } catch (e: any) {
+        if (cancelled) return;
+        setSchemaLoading(false);
+        setSchemaError(e.message || `could not read config.json for ${m}`);
+        return;
+      }
       if (cancelled) return;
       setSchemaLoading(false);
       setCoref(shippedCoref);
@@ -203,7 +215,7 @@ export default function Home() {
       cancelled = true;
       setSchemaLoading(false);
     };
-  }, [options.model, presets]);
+  }, [options.model, presets, models]);
 
   function chooseSource(next: "text" | "jsonl") {
     setSource(next);
@@ -332,7 +344,7 @@ export default function Home() {
                 options={options}
                 setOptions={setOptions}
                 queueing={queueing}
-                schemaLoading={schemaLoading}
+                schemaLoading={schemaLoading || !!schemaError}
                 onQueue={onQueue}
                 source={source}
                 setSource={chooseSource}
@@ -360,9 +372,9 @@ export default function Home() {
               />
             </div>
             <div>
-              {error && (
+              {(error || schemaError) && (
                 <div className="card">
-                  <div className="error">{error}</div>
+                  <div className="error">{error || schemaError}</div>
                 </div>
               )}
               {resp ? (
@@ -385,7 +397,15 @@ export default function Home() {
       )}
 
       {showModels && (
-        <ModelManager models={models} setModels={setModels} onClose={() => setShowModels(false)} />
+        <ModelManager
+          models={models}
+          setModels={setModels}
+          onClose={() => setShowModels(false)}
+          onUse={(id) => {
+            setOptions((o) => ({ ...o, model: id }));
+            setShowModels(false);
+          }}
+        />
       )}
     </div>
   );

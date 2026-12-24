@@ -8,10 +8,22 @@ dependencies = [
     "uvicorn[standard]>=0.29",
     "trafilatura>=1.8",
     "pyyaml>=6",
-    "gliner2[local]",
+    "gliner2[local,segment]",
 ]
 
 # Resolve gliner2 from the repo root (editable) so the backend runs the local
 # library + its torch/transformers extra without a separate install.
 [tool.uv.sources]
 gliner2 = { path = "../..", editable = true }
+
+# pyidaungsu declares `fasttext`, which has no wheel and does not build.
+# Same rewrite as the repo root: fasttext-numpy2 provides `import fasttext`.
+[[tool.uv.dependency-metadata]]
+name = "pyidaungsu"
+requires-dist = ["numpy", "python-crfsuite", "emoji", "pybind11", "fasttext-numpy2"]
+
+[dependency-groups]
+dev = [
+    "pytest>=7.0",
+    "pytest-timeout>=2.1",
+]

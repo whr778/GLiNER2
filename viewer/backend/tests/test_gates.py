@@ -108,7 +108,7 @@ def test_post_pass_keeps_clusters_the_engine_already_wrote(monkeypatch):
     calls = []
     monkeypatch.setattr(app, "_attach_entity_coref", lambda *a, **k: calls.append(k) or a[2])
     monkeypatch.setattr(app, "_apply_gates", lambda model, gates: {})
-    monkeypatch.setattr(app, "get_model", lambda model_id, device=None: _dummy_extractor(
+    monkeypatch.setattr(app, "get_model", lambda model_id, device=None, word_splitter=None: _dummy_extractor(
         {"entities": {}, "coref_clusters": [[{"text": "Ann", "start": 0, "end": 3}]]}
     ))
     res = app.extract(app.ExtractRequest(
@@ -130,7 +130,7 @@ def test_post_pass_uses_the_request_when_decode_left_clusters_off(monkeypatch):
 
     monkeypatch.setattr(app, "_attach_entity_coref", fake_attach)
     monkeypatch.setattr(app, "_apply_gates", lambda model, gates: {})
-    monkeypatch.setattr(app, "get_model", lambda model_id, device=None: _dummy_extractor({"entities": {}}))
+    monkeypatch.setattr(app, "get_model", lambda model_id, device=None, word_splitter=None: _dummy_extractor({"entities": {}}))
     res = app.extract(app.ExtractRequest(
         text="Ann said she left.",
         schema={"entities": ["Person"]},
@@ -155,7 +155,7 @@ def test_copy_override_uses_the_checkpoint_cutoff_when_decode_left_clusters_off(
 
     monkeypatch.setattr(app, "_attach_entity_coref", fake_attach)
     monkeypatch.setattr(app, "_apply_gates", lambda model, gates: {})
-    monkeypatch.setattr(app, "get_model", lambda model_id, device=None: _dummy_extractor({"entities": {}}))
+    monkeypatch.setattr(app, "get_model", lambda model_id, device=None, word_splitter=None: _dummy_extractor({"entities": {}}))
     app.extract(app.ExtractRequest(
         text="Ann said she left.",
         schema={"entities": ["Person"]},
@@ -168,7 +168,7 @@ def test_no_coref_override_does_not_add_a_second_pass(monkeypatch):
     calls = []
     monkeypatch.setattr(app, "_attach_entity_coref", lambda *a, **k: calls.append(1))
     monkeypatch.setattr(app, "_apply_gates", lambda model, gates: {})
-    monkeypatch.setattr(app, "get_model", lambda model_id, device=None: _dummy_extractor({"entities": {}}))
+    monkeypatch.setattr(app, "get_model", lambda model_id, device=None, word_splitter=None: _dummy_extractor({"entities": {}}))
     res = app.extract(app.ExtractRequest(
         text="Ann said she left.",
         schema={"entities": ["Person"]},
@@ -217,7 +217,7 @@ def test_extract_forwards_per_head_thresholds_and_head_spans(monkeypatch):
             captured.update(kwargs)
             return [{"entities": {"Person": [{"text": "hackers", "start": 4, "end": 11}]}}]
 
-    monkeypatch.setattr(app, "get_model", lambda model_id, device=None: DummyModel())
+    monkeypatch.setattr(app, "get_model", lambda model_id, device=None, word_splitter=None: DummyModel())
     req = app.ExtractRequest(
         text="The hackers attacked.",
         schema={"entities": ["Person"]},

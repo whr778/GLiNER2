@@ -39,7 +39,7 @@ RUN dnf install -y --setopt=install_weak_deps=False \
 # uv (copied from its published image -- no build-time network crypto here).
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
 
-# --- backend deps (installs the local gliner2[local] -> torch/transformers) ---
+# --- backend deps (installs the local gliner2[local,segment] -> torch/transformers + segmenters) ---
 # The gliner2 editable build reads pyproject (version attr in __init__, LICENSE,
 # README), so copy those + the package before `uv sync`.
 COPY pyproject.toml README.md LICENSE ./

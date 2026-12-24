@@ -14,8 +14,9 @@ import argparse
 import json
 import os
 from pathlib import Path
+from typing import Any, Dict
 
-from huggingface_hub import HfApi, hf_hub_download
+from huggingface_hub import HfApi, hf_hub_download, get_token
 
 STORE = Path(__file__).resolve().parent / "models.json"
 
@@ -34,36 +35,58 @@ def label_for(repo: str, arch: str) -> str:
     return f"{arch}: {name.removeprefix('gliner2-')}"
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--owner", default="whr778")
-    ap.add_argument("--write", action="store_true")
-    args = ap.parse_args()
-    token = os.environ["HF_TOKEN"]
+def hub_token() -> str:
+    token = os.environ.get("HF_TOKEN") or get_token() or ""
+    if not token:
+        raise RuntimeError("HF_TOKEN is empty; Hub refresh needs a read token")
+    return token
 
+
+def sync_owner(owner: str = "whr778", write: bool = False) -> Dict[str, Any]:
+    """Add unpublished-to-the-list Hub extractors. Existing labels are kept."""
+    token = hub_token()
     saved = json.loads(STORE.read_text(encoding="utf-8")) if STORE.exists() else []
     listed = {e["path"] for e in saved}
-    on_hub = sorted(m.id for m in HfApi(token=token).list_models(author=args.owner))
+    on_hub = sorted(m.id for m in HfApi(token=token).list_models(author=owner))
     added, skipped = [], []
     for repo in on_hub:
         if repo in listed:
             continue
         arch = extractor_arch(repo, token)
         (added.append({"path": repo, "label": label_for(repo, arch)}) if arch else skipped.append(repo))
-    gone = sorted(p for p in listed if p.startswith(f"{args.owner}/") and p not in set(on_hub))
-
-    print(f"[sync] {len(on_hub)} {args.owner}/ models on the Hub; {len(listed)} listed; "
-          f"{len(added)} to add; {len(skipped)} not GLiNER2 extractors; {len(gone)} listed but gone")
-    for e in added:
-        print(f"  + {e['path']}  ({e['label']})")
-    for r in skipped:
-        print(f"  skip {r}")
-    for p in gone:
-        print(f"  GONE {p}  (kept; remove by hand if intended)")
-    if args.write and added:
+    gone = sorted(p for p in listed if p.startswith(f"{owner}/") and p not in set(on_hub))
+    if write and added:
         merged = sorted(saved + added, key=lambda e: e["path"].lower())
         STORE.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
-        print(f"[sync] wrote {STORE} ({len(merged)} entries)")
+    return {
+        "owner": owner,
+        "on_hub": len(on_hub),
+        "listed": len(listed),
+        "added": added,
+        "skipped": skipped,
+        "gone": gone,
+        "wrote": bool(write and added),
+    }
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--owner", default="whr778")
+    ap.add_argument("--write", action="store_true")
+    args = ap.parse_args()
+    result = sync_owner(args.owner, write=args.write)
+    print(f"[sync] {result['on_hub']} {args.owner}/ models on the Hub; {result['listed']} listed; "
+          f"{len(result['added'])} to add; {len(result['skipped'])} not GLiNER2 extractors; "
+          f"{len(result['gone'])} listed but gone")
+    for e in result["added"]:
+        print(f"  + {e['path']}  ({e['label']})")
+    for r in result["skipped"]:
+        print(f"  skip {r}")
+    for p in result["gone"]:
+        print(f"  GONE {p}  (kept; remove by hand if intended)")
+    if result["wrote"]:
+        saved = json.loads(STORE.read_text(encoding="utf-8"))
+        print(f"[sync] wrote {STORE} ({len(saved)} entries)")
 
 
 if __name__ == "__main__":

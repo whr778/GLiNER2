@@ -76,6 +76,10 @@
     "label": "base-v1: synthetic-haiku5k"
   },
   {
+    "path": "whr778/gliner2-casie-eb23a",
+    "label": "boundary: casie-eb23a"
+  },
+  {
     "path": "whr778/gliner2-casualty-events-boundary",
     "label": "boundary: casualty events"
   },
@@ -84,8 +88,80 @@
     "label": "casualty: multilingual (en/tr/zh, real news) -- CURRENT DEFAULT, run_pipeline.py"
   },
   {
+    "path": "whr778/gliner2-cmnee-eb23a-control",
+    "label": "boundary: cmnee-eb23a-control"
+  },
+  {
+    "path": "whr778/gliner2-eb23a",
+    "label": "boundary: eb23a"
+  },
+  {
+    "path": "whr778/gliner2-eb24a",
+    "label": "boundary: eb24a"
+  },
+  {
+    "path": "whr778/gliner2-eb25a",
+    "label": "boundary: eb25a"
+  },
+  {
+    "path": "whr778/gliner2-eb25b",
+    "label": "boundary: eb25b"
+  },
+  {
+    "path": "whr778/gliner2-eb25b-balanced",
+    "label": "boundary: eb25b-balanced"
+  },
+  {
+    "path": "whr778/gliner2-eb26a",
+    "label": "boundary: eb26a"
+  },
+  {
+    "path": "whr778/gliner2-eb26a-balanced",
+    "label": "boundary: eb26a-balanced"
+  },
+  {
     "path": "whr778/gliner2-ekf-frontend-mmbert",
     "label": "boundary: ekf-frontend (mmbert)"
+  },
+  {
+    "path": "whr778/gliner2-ev35-wiki-control",
+    "label": "boundary: ev35-wiki-control"
+  },
+  {
+    "path": "whr778/gliner2-ev35-wiki-desc",
+    "label": "boundary: ev35-wiki-desc"
+  },
+  {
+    "path": "whr778/gliner2-ev35-wiki-entrole",
+    "label": "boundary: ev35-wiki-entrole"
+  },
+  {
+    "path": "whr778/gliner2-ev35-wiki-spanbetween",
+    "label": "boundary: ev35-wiki-spanbetween"
+  },
+  {
+    "path": "whr778/gliner2-ev35-wiki-spancontent",
+    "label": "boundary: ev35-wiki-spancontent"
+  },
+  {
+    "path": "whr778/gliner2-ev35-wiki-structgeom",
+    "label": "boundary: ev35-wiki-structgeom"
+  },
+  {
+    "path": "whr778/gliner2-ev35-wojood-control",
+    "label": "boundary: ev35-wojood-control"
+  },
+  {
+    "path": "whr778/gliner2-ev35-wojood-structgeom",
+    "label": "boundary: ev35-wojood-structgeom"
+  },
+  {
+    "path": "whr778/gliner2-ev36-wiki-combo",
+    "label": "boundary: ev36-wiki-combo"
+  },
+  {
+    "path": "whr778/gliner2-ev36-wiki-control",
+    "label": "boundary: ev36-wiki-control"
   },
   {
     "path": "whr778/gliner2-gate2-mmbert-real",
@@ -262,6 +338,18 @@
   {
     "path": "whr778/gliner2-warmstart-natural-seed43-clean",
     "label": "warmstart: warmstart-natural-seed43-clean"
+  },
+  {
+    "path": "whr778/gliner2-wikievents-eb23a",
+    "label": "boundary: wikievents-eb23a"
+  },
+  {
+    "path": "whr778/gliner2-wojood-hadath-eb23a",
+    "label": "boundary: wojood-hadath-eb23a"
+  },
+  {
+    "path": "whr778/gliner2-wojood-hadath-eb23a-segmented",
+    "label": "boundary: wojood-hadath-eb23a-segmented"
   },
   {
     "path": "whr778/gliner2-zh-multitask-mmbert",

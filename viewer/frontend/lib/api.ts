@@ -1,4 +1,4 @@
-import type { CorefInfo, ExtractOptions, ExtractResponse, ModelEntry, Preset } from "./types";
+import type { CatalogEntry, CorefInfo, ExtractOptions, ExtractResponse, ModelEntry, Preset } from "./types";
 
 // Same-origin by default: "/api/*" is proxied to the backend by Next (see
 // next.config.mjs), so the browser only talks to the page's own origin -- no
@@ -110,19 +110,14 @@ export async function getModelCard(model: string): Promise<ModelCardView> {
 }
 
 export async function getModelSchema(model: string): Promise<ModelInfo> {
-  try {
-    const res = await fetch(`${API_BASE}/model-schema?model=${encodeURIComponent(model)}`);
-    if (!res.ok) return { schema: null, inferenceDefaults: null, recordDefaults: null, coref: null };
-    const body = await res.json();
-    return {
-      schema: body.schema ?? null,
-      inferenceDefaults: body.inference_defaults ?? null,
-      recordDefaults: body.record_defaults ?? null,
-      coref: body.coref ?? null,
-    };
-  } catch {
-    return { schema: null, inferenceDefaults: null, recordDefaults: null, coref: null };
-  }
+  const res = await fetch(`${API_BASE}/model-schema?model=${encodeURIComponent(model)}`);
+  const body = await jsonOrThrow(res);
+  return {
+    schema: body.schema ?? null,
+    inferenceDefaults: body.inference_defaults ?? null,
+    recordDefaults: body.record_defaults ?? null,
+    coref: body.coref ?? null,
+  };
 }
 
 export async function addModel(path: string, label?: string): Promise<ModelEntry[]> {
@@ -141,6 +136,30 @@ export async function removeModel(path: string): Promise<ModelEntry[]> {
   });
   const body = await jsonOrThrow(res);
   return body.models ?? [];
+}
+
+export async function getCatalog(q = "", language = "", task = ""): Promise<CatalogEntry[]> {
+  const params = new URLSearchParams();
+  if (q) params.set("q", q);
+  if (language) params.set("language", language);
+  if (task) params.set("task", task);
+  const suffix = params.toString() ? `?${params}` : "";
+  const res = await fetch(`${API_BASE}/catalog${suffix}`);
+  const body = await jsonOrThrow(res);
+  return body.models ?? [];
+}
+
+export async function refreshModels(path?: string, hub = false): Promise<{
+  models: ModelEntry[];
+  catalog: CatalogEntry[];
+  hub: { added?: { path: string }[]; gone?: string[] } | null;
+}> {
+  const res = await fetch(`${API_BASE}/models/refresh`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path: path || null, hub }),
+  });
+  return jsonOrThrow(res);
 }
 
 // --- EKF tracking -----------------------------------------------------------

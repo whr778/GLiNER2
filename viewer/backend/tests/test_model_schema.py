@@ -90,6 +90,8 @@ def test_local_checkpoint_variants_and_missing_paths(tmp_path, monkeypatch):
     monkeypatch.setattr(models, "REPO", tmp_path)
     monkeypatch.setattr(models, "models_root", lambda: out_dir)
     monkeypatch.setattr(models, "_STORE", tmp_path / "models.json")
+    import catalog
+    monkeypatch.setattr(catalog, "_STORE", tmp_path / "catalog.json")
 
     for variant in (
         "out/my_run/best",

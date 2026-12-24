@@ -19,10 +19,23 @@ from typing import Any, Dict, List, Tuple
 import diffs
 from gliner2.inference.argument_coref import attach_argument_clusters
 from gliner2.inference.argument_links import link_arguments, load_role_types
-from gliner2.processing.word_splitter import WhitespaceTokenSplitter
+from gliner2.processing.word_splitter import WhitespaceTokenSplitter, resolve_word_splitter
 from gliner2.training import eval_metrics as M
 
-_split = WhitespaceTokenSplitter()
+
+def _gold_splitter():
+    """Place gold with the same unspaced-script cuts newer checkpoints train with.
+
+    ``segmented:*`` keeps Latin tokens identical to whitespace and dictionary-cuts
+    Thai, Lao, Khmer, and Myanmar. If those segmenters are missing, fall back.
+    """
+    try:
+        return resolve_word_splitter("segmented:*")
+    except Exception:  # noqa: BLE001 - a missing segment extra must not break English gold
+        return WhitespaceTokenSplitter()
+
+
+_split = _gold_splitter()
 _ROLE_TYPES = load_role_types(str(Path(__file__).resolve().parents[2] / "tools/train/config/labels/role_types.json"))
 
 

@@ -74,6 +74,10 @@ export default function InputPanel({ text, setText, options, setOptions, queuein
   const [importErr, setImportErr] = useState<string | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [cardOpen, setCardOpen] = useState(false);
+  const cardModel = options.model?.trim()
+    || models.find((m) => m.source === "default")?.id
+    || models.find((m) => m.source === "default")?.path
+    || "";
 
   useEffect(() => {
     if (source !== "jsonl") return;
@@ -303,7 +307,7 @@ export default function InputPanel({ text, setText, options, setOptions, queuein
           <input
             type="range" min={0} max={1} step={0.05}
             value={options.threshold}
-            onChange={(e) => set("threshold", parseFloat(e.target.value))}
+            onChange={(e) => setOptions({ ...options, threshold: parseFloat(e.target.value), per_head_thresholds: null })}
           />
           {options.per_head_thresholds && Object.keys(options.per_head_thresholds).length > 0 && (
             <div className="hint" style={{ marginTop: 4 }}>
@@ -321,6 +325,57 @@ export default function InputPanel({ text, setText, options, setOptions, queuein
               </label>
             </div>
           )}
+        </div>
+        <div className="field">
+          <label>Word splitter override (blank = checkpoint)</label>
+          <input
+            type="text"
+            placeholder="segmented:*"
+            value={options.word_splitter ?? ""}
+            onChange={(e) => set("word_splitter", e.target.value.trim() || null)}
+          />
+        </div>
+        <div className="field">
+          <label>Tasks filter (blank = the schema on this screen)</label>
+          <input
+            type="text"
+            placeholder="entities,events"
+            value={options.tasks ?? ""}
+            onChange={(e) => set("tasks", e.target.value.trim() || null)}
+          />
+        </div>
+        <div className="field row">
+          <input
+            id="include-coref" type="checkbox"
+            style={{ width: "auto" }}
+            checked={Boolean(options.include_coref)}
+            onChange={(e) => set("include_coref", e.target.checked)}
+          />
+          <label htmlFor="include-coref" style={{ margin: 0 }}>
+            Include in-engine coref clusters
+          </label>
+        </div>
+        <div className="field row">
+          <input
+            id="link-arguments" type="checkbox"
+            style={{ width: "auto" }}
+            checked={Boolean(options.link_arguments)}
+            onChange={(e) => set("link_arguments", e.target.checked)}
+          />
+          <label htmlFor="link-arguments" style={{ margin: 0 }}>
+            Link event arguments to entities
+          </label>
+        </div>
+        <div className="field row">
+          <input
+            id="no-label-map" type="checkbox"
+            style={{ width: "auto" }}
+            checked={Boolean(options.no_label_map)}
+            onChange={(e) => set("no_label_map", e.target.checked)}
+          />
+          <label htmlFor="no-label-map" style={{ margin: 0 }}>
+            Send labels as typed (skip the checkpoint label map)
+          </label>
         </div>
         <div className="field row">
           <input
@@ -544,7 +599,7 @@ export default function InputPanel({ text, setText, options, setOptions, queuein
             <button
               type="button"
               onClick={() => setCardOpen(true)}
-              disabled={!options.model?.trim()}
+              disabled={!cardModel}
               title="Metrics stored with this checkpoint"
             >
               Model card
@@ -553,8 +608,8 @@ export default function InputPanel({ text, setText, options, setOptions, queuein
           <div className="hint">Used models are remembered; local checkpoints are auto-discovered.</div>
         </div>
       </details>
-      {cardOpen && options.model?.trim() && (
-        <ModelCard model={options.model.trim()} onClose={() => setCardOpen(false)} />
+      {cardOpen && cardModel && (
+        <ModelCard model={cardModel} onClose={() => setCardOpen(false)} />
       )}
 
       {coref && <CorefLine coref={coref} />}

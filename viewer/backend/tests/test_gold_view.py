@@ -30,6 +30,11 @@ def view():
     return gold.record_view(json.loads(json.dumps(ROW)))
 
 
+def test_thai_gold_surface_is_placed_when_the_sentence_has_no_spaces():
+    text = "กรุงเทพเกิดแผ่นดินไหวทำให้มีผู้เสียชีวิตสามคน"
+    assert gold.locate(text, "กรุงเทพ") == [(0, 7)]
+
+
 def test_gold_is_placed_like_training_every_occurrence_and_not_inside_a_hyphenated_word():
     v = view()
     assert [(s["start"], s["end"]) for s in v["gold"]["entities"]["Person"]] == [(0, 8), (3, 8), (53, 58)]

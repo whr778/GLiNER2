@@ -17,7 +17,12 @@ Browser ─▶ NextJS (:3000) ─fetch─▶ FastAPI (:8000) ─▶ GLiNER2 mode
 ## Run locally
 
 One-time setup (installs frontend deps): `cd viewer/frontend && npm install`.
-The backend's Python env (torch + the model) is set up on its first start.
+The backend env is `cd viewer/backend && uv sync --group dev`. That install
+includes `gliner2[local,segment]`, so `segmented:*` checkpoints decode with the
+same splitters they trained with.
+
+Backend tests: `cd viewer/backend && uv run pytest tests -q`.
+Frontend tests: `cd viewer/frontend && npm test`.
 
 Then start and stop **both** services with a single script:
 
@@ -195,12 +200,15 @@ you can point the viewer at data/models anywhere. `GLINER2_MODEL` still override
 The combobox merges three sources: the server default, anything auto-discovered
 under `models_root` (`**/best`), and a saved registry at
 `viewer/backend/models.json` (git-ignored, written by the Model Manager UI and
-by `POST /models`). `uv run python sync_hub_models.py --write` (in `viewer/backend/`) adds every
-GLiNER2 checkpoint published under an owner (default `whr778`), keeping existing labels.
+by `POST /models`). Manage models can add, remove, and refresh a checkpoint.
+Add or Refresh reads `config.json` and the model card (no weights) and writes
+`viewer/backend/catalog.json` with the model's tasks and scored languages.
+Search that catalog by name, language, or task, then Use the row.
+**Refresh from Hub** is the UI form of `uv run python sync_hub_models.py --write`.
 
-`viewer/backend/models.example.json` holds the **76 published checkpoints** —
-every `whr778/*` model on the Hub plus the Fastino bases. Copy it to seed the
-registry:
+`viewer/backend/models.example.json` is the shipped seed, including the eb23a
+through eb26a bases and the EV35/EV36 WikiEvents and Wojood arms. Copy it to
+seed the registry:
 
 ```bash
 cp viewer/backend/models.example.json viewer/backend/models.json
@@ -450,8 +458,10 @@ have no offsets, so only gold is drawn (as missed); run infer.py with `--include
 | `POST /import-url` | `{url}` | `{text}` (article text via trafilatura) |
 | `GET /presets` | — | `{presets: [{name, schema, source}]}` |
 | `GET /models` | — | `{models: [{path, label, source}]}` — default, saved, discovered |
-| `POST /models` | `{path, label}` | adds a saved model entry |
+| `POST /models` | `{path, label}` | adds a saved model entry and reads its card into the catalog |
 | `DELETE /models` | `{path}` | removes a saved entry (saved only) |
+| `POST /models/refresh` | `{path?, hub?}` | re-reads one card, or the list; `hub` also syncs published ids |
+| `GET /catalog` | `?q=&language=&task=` | searchable catalog rows |
 | `GET /model-schema` | `?model=` | the ontology a checkpoint expects |
 | `GET /ekf-feeds` | — | `{feeds: [{path, articles, truth}]}` |
 | `POST /ekf-track` | `EkfRequest` | `{job_id, ...}` — starts an async run |
