@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { addModel, getCatalog, refreshModels, removeModel } from "@/lib/api";
 import { filterCatalog, uniqueSorted } from "@/lib/catalog";
+import { lineageTree, warmStarted, type LineageNode } from "@/lib/lineage";
 import { managedModelId } from "@/lib/models";
 import type { CatalogEntry, ModelEntry } from "@/lib/types";
 
@@ -22,6 +23,8 @@ export default function ModelManager({ models, setModels, onClose, onUse }: Prop
   const [query, setQuery] = useState("");
   const [language, setLanguage] = useState("");
   const [task, setTask] = useState("");
+  const [warmOnly, setWarmOnly] = useState(false);
+  const [view, setView] = useState<"tree" | "list">("tree");
   const [note, setNote] = useState<string | null>(null);
 
   async function loadCatalog() {
@@ -40,7 +43,10 @@ export default function ModelManager({ models, setModels, onClose, onUse }: Prop
     () => uniqueSorted(catalog.flatMap((row) => row.tasks ?? [])),
     [catalog],
   );
-  const shown = filterCatalog(catalog, query, language, task);
+  const shown = warmOnly
+    ? warmStarted(filterCatalog(catalog, query, language, task))
+    : filterCatalog(catalog, query, language, task);
+  const tree = lineageTree(shown);
 
   async function add() {
     if (!path.trim()) return;
@@ -138,8 +144,19 @@ export default function ModelManager({ models, setModels, onClose, onUse }: Prop
             <button onClick={() => refresh(undefined, false)} disabled={busy}>Refresh catalog</button>
             <button onClick={() => refresh(undefined, true)} disabled={busy}>Refresh from Hub</button>
           </div>
+          <div className="row" style={{ marginTop: 6 }}>
+            <div className="toggle">
+              <button type="button" className={view === "tree" ? "active" : ""} onClick={() => setView("tree")}>Lineage</button>
+              <button type="button" className={view === "list" ? "active" : ""} onClick={() => setView("list")}>List</button>
+            </div>
+            <label className="hint" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <input type="checkbox" checked={warmOnly} onChange={(e) => setWarmOnly(e.target.checked)} />
+              warm-started only
+            </label>
+          </div>
           <div className="hint" style={{ marginTop: 6 }}>
             Languages are the codes stored on the scored split. Tasks come from the shipped schema and the model card.
+            Parent is the model card <span className="mono">base_model</span>. Refresh catalog to read it.
           </div>
           {err && <div className="error">{err}</div>}
           {note && <div className="hint">{note}</div>}
@@ -147,6 +164,23 @@ export default function ModelManager({ models, setModels, onClose, onUse }: Prop
 
         <div className="field">
           <label>Registered models ({shown.length})</label>
+          {view === "tree" ? (
+            <div className="lineage">
+              {tree.map((node) => (
+                <LineageBranch
+                  key={node.id}
+                  node={node}
+                  depth={0}
+                  models={models}
+                  busy={busy}
+                  onUse={onUse}
+                  onRefresh={refresh}
+                  onRemove={remove}
+                />
+              ))}
+              {tree.length === 0 && <div className="empty">No models match.</div>}
+            </div>
+          ) : (
           <table>
             <tbody>
               {shown.map((row) => {
@@ -164,6 +198,7 @@ export default function ModelManager({ models, setModels, onClose, onUse }: Prop
                         {" · "}
                         {(row.languages ?? []).join(", ") || "languages unknown"}
                         {row.architecture ? ` · ${row.architecture}` : ""}
+                        {row.parent ? ` · from ${row.parent}` : ""}
                       </div>
                       {row.error && <div className="hint">{row.error}</div>}
                     </td>
@@ -184,6 +219,7 @@ export default function ModelManager({ models, setModels, onClose, onUse }: Prop
               )}
             </tbody>
           </table>
+          )}
           <div className="hint" style={{ marginTop: 6 }}>
             <strong>default</strong>/<strong>discovered</strong> (local <span className="mono">out/**/best</span>) are always offered;
             only <strong>saved</strong> entries can be removed. Add or Refresh reads the model card and updates this catalog.
@@ -191,5 +227,76 @@ export default function ModelManager({ models, setModels, onClose, onUse }: Prop
         </div>
       </div>
     </>
+  );
+}
+
+function LineageBranch({
+  node,
+  depth,
+  models,
+  busy,
+  onUse,
+  onRefresh,
+  onRemove,
+}: {
+  node: LineageNode;
+  depth: number;
+  models: ModelEntry[];
+  busy: boolean;
+  onUse?: (id: string) => void;
+  onRefresh: (one?: string) => void;
+  onRemove: (id: string) => void;
+}) {
+  const row = node.row;
+  const source = row
+    ? models.find((m) => managedModelId(m) === row.id)?.source ?? row.source
+    : null;
+  return (
+    <div className="lineage-node" style={{ marginLeft: depth * 16 }}>
+      <div className="row between" style={{ alignItems: "flex-start", gap: 8 }}>
+        <div>
+          <strong>{node.label}</strong>
+          {row?.warm_start && <span className="hint"> · warm start</span>}
+          {!node.registered && <span className="hint"> · parent</span>}
+          {row && (
+            <>
+              <div className="hint mono" style={{ wordBreak: "break-all" }}>
+                {row.subfolder ? `${row.path} / ${row.subfolder}` : row.path}
+              </div>
+              <div className="hint">
+                {(row.tasks ?? []).join(", ") || "tasks unknown"}
+                {" · "}
+                {(row.languages ?? []).join(", ") || "languages unknown"}
+                {row.architecture ? ` · ${row.architecture}` : ""}
+              </div>
+              {row.error && <div className="hint">{row.error}</div>}
+            </>
+          )}
+        </div>
+        {row && (
+          <div style={{ whiteSpace: "nowrap" }}>
+            <button onClick={() => onUse?.(row.id)} disabled={busy || !onUse}>Use</button>{" "}
+            <button onClick={() => onRefresh(row.id)} disabled={busy}>Refresh</button>{" "}
+            {source === "saved" ? (
+              <button onClick={() => onRemove(row.id)} disabled={busy}>Remove</button>
+            ) : (
+              <span className="hint">built-in</span>
+            )}
+          </div>
+        )}
+      </div>
+      {node.children.map((child) => (
+        <LineageBranch
+          key={child.id}
+          node={child}
+          depth={depth + 1}
+          models={models}
+          busy={busy}
+          onUse={onUse}
+          onRefresh={onRefresh}
+          onRemove={onRemove}
+        />
+      ))}
+    </div>
   );
 }

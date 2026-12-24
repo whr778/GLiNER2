@@ -538,18 +538,21 @@ def main(argv: List[str] = None) -> None:
                   f"linked={totals['linked']} ambiguous={totals['ambiguous']} none={totals['none']}", flush=True)
         return out
 
-    if not args.output:
-        print(json.dumps(predict(records, schemas), ensure_ascii=False, indent=2))
-        return
-    step = max(1, args.docs_per_write)
-    with open(args.output, "w", encoding="utf-8") as f:
-        for start in range(0, len(records), step):
-            chunk = records[start:start + step]
-            for i, (rec, pred) in enumerate(zip(chunk, predict(chunk, schemas[start:start + step]))):
-                mapped = gold_mapped[start + i] if gold_mapped is not None else _OMIT
-                f.write(json.dumps(prediction_row(rec, pred, mapped), ensure_ascii=False) + "\n")
-            f.flush()
-            print(f"[infer] {min(start + step, len(records))}/{len(records)} records -> {args.output}", flush=True)
+    try:
+        if not args.output:
+            print(json.dumps(predict(records, schemas), ensure_ascii=False, indent=2))
+            return
+        step = max(1, args.docs_per_write)
+        with open(args.output, "w", encoding="utf-8") as f:
+            for start in range(0, len(records), step):
+                chunk = records[start:start + step]
+                for i, (rec, pred) in enumerate(zip(chunk, predict(chunk, schemas[start:start + step]))):
+                    mapped = gold_mapped[start + i] if gold_mapped is not None else _OMIT
+                    f.write(json.dumps(prediction_row(rec, pred, mapped), ensure_ascii=False) + "\n")
+                f.flush()
+                print(f"[infer] {min(start + step, len(records))}/{len(records)} records -> {args.output}", flush=True)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
 
 
 if __name__ == "__main__":

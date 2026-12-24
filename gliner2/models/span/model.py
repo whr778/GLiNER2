@@ -337,6 +337,7 @@ class SpanExtractorModel(BaseExtractorModel):
             - all_schema_embs: List of schema embeddings per sample
         """
         # Forward through encoder
+        self.check_input_length(batch)
         with self._encoder_autocast():
             outputs = self.encoder(
                 input_ids=batch.input_ids,

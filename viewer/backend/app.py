@@ -657,7 +657,21 @@ def model_schema(model: str) -> Dict[str, Any]:
             detail=f"could not read config.json for '{model}' (resolved '{repo}'): {exc}",
         ) from exc
     bh = getattr(cfg, "boundary_head", None) or {}
-    return {"model": model, "schema": getattr(cfg, "default_schema", None),
+    shipped = getattr(cfg, "default_schema", None)
+    runnable, fit = shipped, {"max_len": getattr(cfg, "max_len", None), "schema_tokens": None, "fits": True, "dropped": []}
+    if shipped:
+        from gliner2.inference.schema_fit import fit_schema
+        scaffolded = dict(shipped)
+        open_vocab = list(scaffolded.pop("open_vocab", None) or [])
+        if "entities" in open_vocab and "entities" not in scaffolded:
+            scaffolded["entities"] = ["*"]
+        runnable, fit = fit_schema(cfg, scaffolded, repo, hub_load_kwargs(model))
+        if open_vocab:
+            runnable = dict(runnable or {})
+            runnable["open_vocab"] = open_vocab
+    return {"model": model, "schema": shipped,
+            "runnable_schema": runnable,
+            "schema_fit": fit,
             # The model's own gates; None means "follows the span threshold".
             "record_defaults": {
                 "record_threshold": bh.get("record_anchor_threshold") if bh.get("record_anchor_threshold_wins") else None,

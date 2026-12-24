@@ -20,6 +20,26 @@ def _write(path: Path, boundary_head: dict | None) -> None:
     (path / "config.json").write_text(json.dumps(body), encoding="utf-8")
 
 
+def test_model_schema_returns_runnable_schema_and_fit(tmp_path):
+    folder = tmp_path / "schema"
+    folder.mkdir()
+    (folder / "config.json").write_text(json.dumps({
+        "model_type": "extractor",
+        "architecture": "boundary",
+        "model_name": "bert-base-uncased",
+        "max_len": 8192,
+        "default_schema": {
+            "events": {"Attack": ["Target"]},
+            "open_vocab": ["entities"],
+        },
+    }), encoding="utf-8")
+    body = app.model_schema(str(folder))
+    assert body["schema"]["events"] == {"Attack": ["Target"]}
+    assert body["runnable_schema"]["events"] == {"Attack": ["Target"]}
+    assert body["runnable_schema"]["open_vocab"] == ["entities"]
+    assert "dropped" in body["schema_fit"]
+
+
 def test_absent_coref_keys_read_as_off(tmp_path):
     folder = tmp_path / "bare"
     _write(folder, None)

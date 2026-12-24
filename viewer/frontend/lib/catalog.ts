@@ -7,6 +7,8 @@ export function catalogHaystack(row: CatalogEntry): string {
     row.path,
     row.architecture,
     row.word_splitter,
+    row.parent,
+    row.encoder,
     ...(row.tasks ?? []),
     ...(row.languages ?? []),
   ]

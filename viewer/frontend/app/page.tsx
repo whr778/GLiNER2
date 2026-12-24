@@ -177,9 +177,9 @@ export default function Home() {
     setSchemaLoading(true);
     setSchemaError(null);
     (async () => {
-      let shipped, inferenceDefaults, recordDefaults, shippedCoref;
+      let shipped, runnable, schemaFit, inferenceDefaults, recordDefaults, shippedCoref;
       try {
-        ({ schema: shipped, inferenceDefaults, recordDefaults, coref: shippedCoref } = await getModelSchema(m));
+        ({ schema: shipped, runnableSchema: runnable, schemaFit, inferenceDefaults, recordDefaults, coref: shippedCoref } = await getModelSchema(m));
       } catch (e: any) {
         if (cancelled) return;
         setCoref(null);
@@ -195,15 +195,23 @@ export default function Home() {
       if (shipped && Object.keys(shipped).length > 0) {
         // Open-vocab task types ship as an `open_vocab` marker; scaffold them into
         // empty fields the user can fill (pruned back out at extract time).
-        const ov: string[] = shipped.open_vocab || [];
-        const scaffolded = scaffoldSchema(shipped);
+        const chosen = runnable && Object.keys(runnable).length > 0 ? runnable : shipped;
+        const ov: string[] = chosen.open_vocab || shipped.open_vocab || [];
+        const scaffolded = scaffoldSchema(chosen);
         setSchema(scaffolded);
         setModelPreset(scaffolded); // selectable "this model's schema" dropdown entry
         setPresetName(MODEL_PRESET_VALUE); // reflect it as the active selection
+        const dropped = schemaFit?.dropped ?? [];
+        const overflow = schemaFit && schemaFit.fits === false
+          ? ` The shipped schema is ${schemaFit.schema_tokens} tokens, past max_len ${schemaFit.max_len}.`
+          : dropped.length
+            ? ` The shipped schema is too long for max_len ${schemaFit?.max_len}; dropped ${dropped.join(", ")}.`
+            : "";
         setSchemaNote(
-          ov.length
+          (ov.length
             ? `Loaded the schema shipped with this model. It is open-vocabulary for ${ov.join(", ")} (entities: ["*"] expands to the 125-type general taxonomy, or replace with your own labels). You can still pick another below.`
-            : "Loaded the schema shipped with this model. You can still pick another below.",
+            : "Loaded the schema shipped with this model. You can still pick another below.")
+          + overflow,
         );
         appliedModel.current = m;
         return;

@@ -181,6 +181,9 @@ def read_row(model_id: str, label: Optional[str] = None, source: Optional[str] =
         "open_vocab": [],
         "inference_defaults": None,
         "card_title": None,
+        "parent": None,
+        "encoder": None,
+        "warm_start": False,
         "error": None,
     }
     if extra.get("subfolder"):
@@ -192,6 +195,7 @@ def read_row(model_id: str, label: Optional[str] = None, source: Optional[str] =
         row["word_splitter"] = getattr(cfg, "word_splitter", None)
         row["open_vocab"] = list(schema.get("open_vocab") or []) if isinstance(schema, dict) else []
         row["inference_defaults"] = getattr(cfg, "inference_defaults", None)
+        row["encoder"] = getattr(cfg, "model_name", None)
         schema_tasks = _schema_tasks(schema)
     except Exception as exc:  # noqa: BLE001 - catalog keeps the row and records the read error
         row["error"] = f"config.json: {exc}"
@@ -207,7 +211,69 @@ def read_row(model_id: str, label: Optional[str] = None, source: Optional[str] =
     except Exception as exc:  # noqa: BLE001
         row["tasks"] = _ordered_tasks(schema_tasks)
         row["error"] = row["error"] or f"model card: {exc}"
+    row["parent"] = _card_parent(repo, extra)
+    encoder = row.get("encoder")
+    row["warm_start"] = bool(row["parent"] and encoder and row["parent"] != encoder)
     return row
+
+
+def _card_parent(repo: str, extra: Dict[str, Any]) -> Optional[str]:
+    """``base_model`` from the checkpoint model card, or ``None`` if unread."""
+    text = _card_text(repo, extra)
+    if not text:
+        return None
+    parent = _frontmatter_value(text, "base_model")
+    if parent:
+        return parent
+    marker = "fine-tuned from `"
+    start = text.find(marker)
+    if start < 0:
+        return None
+    start += len(marker)
+    end = text.find("`", start)
+    return text[start:end].strip() or None if end > start else None
+
+
+def _frontmatter_value(text: str, key: str) -> Optional[str]:
+    if not text.startswith("---"):
+        return None
+    end = text.find("\n---", 3)
+    if end < 0:
+        return None
+    prefix = f"{key}:"
+    for line in text[3:end].splitlines():
+        if line.startswith(prefix):
+            value = line[len(prefix):].strip().strip("'\"")
+            return value or None
+    return None
+
+
+def _card_text(repo: str, extra: Dict[str, Any]) -> Optional[str]:
+    local = Path(repo)
+    if local.is_dir():
+        for name in ("MODEL_CARD.md", "README.md"):
+            path = local / name
+            if path.is_file():
+                return path.read_text(encoding="utf-8")
+        return None
+    try:
+        from huggingface_hub import hf_hub_download
+        sub = extra.get("subfolder")
+        names = ("README.md", "MODEL_CARD.md")
+        for name in names:
+            try:
+                path = hf_hub_download(repo, name, subfolder=sub) if sub else hf_hub_download(repo, name)
+                return Path(path).read_text(encoding="utf-8")
+            except Exception:
+                if sub:
+                    try:
+                        path = hf_hub_download(repo, name)
+                        return Path(path).read_text(encoding="utf-8")
+                    except Exception:
+                        continue
+        return None
+    except Exception:
+        return None
 
 
 def upsert(model_id: str, label: Optional[str] = None, source: Optional[str] = None) -> Dict[str, Any]:
@@ -265,6 +331,9 @@ def listed(entries: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 "open_vocab": [],
                 "inference_defaults": None,
                 "card_title": None,
+                "parent": None,
+                "encoder": None,
+                "warm_start": False,
                 "error": "not refreshed",
             }
             if entry.get("subfolder"):
@@ -300,6 +369,8 @@ def search(
                 str(row.get("path") or ""),
                 str(row.get("architecture") or ""),
                 str(row.get("word_splitter") or ""),
+                str(row.get("parent") or ""),
+                str(row.get("encoder") or ""),
                 " ".join(str(x) for x in row.get("tasks") or []),
                 " ".join(str(x) for x in row.get("languages") or []),
             ]).lower()

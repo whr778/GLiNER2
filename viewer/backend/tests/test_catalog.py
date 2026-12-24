@@ -42,7 +42,47 @@ def test_catalog_row_reads_schema_tasks_metric_tasks_and_languages(tmp_path, mon
     assert row["tasks"] == ["entities", "relations", "events", "classifications", "structures"]
     assert row["languages"] == ["eng", "zho", "tur"]
     assert row["open_vocab"] == ["entities"]
+    assert row["encoder"] == "bert-base-uncased"
+    assert row["parent"] is None
+    assert row["warm_start"] is False
     assert row["error"] is None
+
+
+def test_catalog_row_reads_parent_from_model_card(tmp_path, monkeypatch):
+    monkeypatch.setattr(catalog, "_STORE", tmp_path / "catalog.json")
+    folder = _ckpt(tmp_path)
+    (folder / "MODEL_CARD.md").write_text(
+        "---\nbase_model: org/parent-extractor\n---\n\n# demo\n",
+        encoding="utf-8",
+    )
+    row = catalog.upsert(str(folder), label="demo", source="saved")
+    assert row["parent"] == "org/parent-extractor"
+    assert row["encoder"] == "bert-base-uncased"
+    assert row["warm_start"] is True
+
+
+def test_catalog_parent_falls_back_to_card_body(tmp_path, monkeypatch):
+    monkeypatch.setattr(catalog, "_STORE", tmp_path / "catalog.json")
+    folder = _ckpt(tmp_path)
+    (folder / "MODEL_CARD.md").write_text(
+        "# demo\n\nA model fine-tuned from `./out/parent/best`.\n",
+        encoding="utf-8",
+    )
+    row = catalog.read_row(str(folder))
+    assert row["parent"] == "./out/parent/best"
+    assert row["warm_start"] is True
+
+
+def test_encoder_parent_is_not_a_warm_start(tmp_path, monkeypatch):
+    monkeypatch.setattr(catalog, "_STORE", tmp_path / "catalog.json")
+    folder = _ckpt(tmp_path)
+    (folder / "MODEL_CARD.md").write_text(
+        "---\nbase_model: bert-base-uncased\n---\n",
+        encoding="utf-8",
+    )
+    row = catalog.read_row(str(folder))
+    assert row["parent"] == "bert-base-uncased"
+    assert row["warm_start"] is False
 
 
 def test_catalog_search_filters_language_and_task(tmp_path, monkeypatch):
@@ -54,6 +94,9 @@ def test_catalog_search_filters_language_and_task(tmp_path, monkeypatch):
     assert catalog.search(entries, language="spa") == []
     assert catalog.search(entries, task="structures")[0]["id"] == str(folder)
     assert catalog.search(entries, q="demo")[0]["label"] == "demo"
+    (folder / "MODEL_CARD.md").write_text("---\nbase_model: org/parent-extractor\n---\n", encoding="utf-8")
+    catalog.upsert(str(folder), label="demo", source="saved")
+    assert catalog.search(entries, q="parent-extractor")[0]["id"] == str(folder)
 
 
 def test_unrefreshed_model_is_listed_with_empty_tasks(tmp_path, monkeypatch):

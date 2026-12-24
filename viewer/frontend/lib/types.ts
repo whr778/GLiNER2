@@ -44,6 +44,9 @@ export type CatalogEntry = {
   open_vocab?: string[];
   inference_defaults?: Record<string, any> | null;
   card_title?: string | null;
+  parent?: string | null;
+  encoder?: string | null;
+  warm_start?: boolean;
   error?: string | null;
 };
 

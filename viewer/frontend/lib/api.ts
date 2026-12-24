@@ -59,8 +59,18 @@ export async function getModels(): Promise<ModelEntry[]> {
 // What a model ships in its config: the schema it trained on (default_schema) and
 // the decode settings it was evaluated with (inference_defaults). Nulls on failure
 // by design: the caller falls back to corpus-name matching and the current options.
+export type SchemaFit = {
+  max_len: number | null;
+  schema_tokens: number | null;
+  fits: boolean;
+  dropped: string[];
+  error?: string;
+};
+
 export type ModelInfo = {
   schema: Record<string, any> | null;
+  runnableSchema: Record<string, any> | null;
+  schemaFit: SchemaFit | null;
   inferenceDefaults: Partial<ExtractOptions> | null;
   recordDefaults: { record_threshold: number | null; argument_threshold: number | null; boundary: boolean } | null;
   coref: CorefInfo | null;
@@ -114,6 +124,8 @@ export async function getModelSchema(model: string): Promise<ModelInfo> {
   const body = await jsonOrThrow(res);
   return {
     schema: body.schema ?? null,
+    runnableSchema: body.runnable_schema ?? body.schema ?? null,
+    schemaFit: body.schema_fit ?? null,
     inferenceDefaults: body.inference_defaults ?? null,
     recordDefaults: body.record_defaults ?? null,
     coref: body.coref ?? null,

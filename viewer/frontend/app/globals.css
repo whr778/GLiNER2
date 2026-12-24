@@ -169,6 +169,8 @@ button.job .meta { color: var(--muted); font-size: 12px; display: block; }
   overflow: auto;
 }
 .modal.wide { width: min(920px, calc(100vw - 32px)); }
+.lineage { display: grid; gap: 8px; }
+.lineage-node { border-left: 2px solid var(--border); padding: 4px 0 4px 10px; }
 
 .model-card-head { align-items: flex-start; }
 .model-card-id { min-width: 0; flex: 1; }

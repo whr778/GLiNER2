@@ -963,6 +963,38 @@ class BaseExtractorModel(PreTrainedModel):
             return contextlib.nullcontext()
         return torch.amp.autocast(device_type="cuda", dtype=torch.bfloat16)
 
+    def sequence_limit(self) -> Optional[int]:
+        """Encoder token cap. ``config.max_len`` wins; else the encoder's position limit."""
+        limit = getattr(self.config, "max_len", None)
+        if limit:
+            return int(limit)
+        encoder = getattr(self, "encoder", None)
+        cfg = getattr(encoder, "config", None)
+        limit = getattr(cfg, "max_position_embeddings", None)
+        return int(limit) if limit else None
+
+    def check_input_length(self, batch) -> None:
+        """Refuse an inference sequence longer than the encoder cap.
+
+        ``max_len`` truncates text words only. The schema prefix is kept in full,
+        so a large menu can build a sequence far past the cap and allocate
+        attention matrices of tens of gigabytes. Training is left alone: a
+        training step that overflowed would already have failed on its own.
+        """
+        if getattr(self, "training", False):
+            return
+        limit = self.sequence_limit()
+        ids = getattr(batch, "input_ids", None)
+        if not limit or ids is None or ids.ndim != 2:
+            return
+        seq = int(ids.shape[1])
+        if seq > limit:
+            raise ValueError(
+                f"sequence length {seq} exceeds model max_len {limit}. "
+                "The schema prefix is included; max_len truncates text words only. "
+                "Narrow the schema."
+            )
+
     def encode_tokens(
         self,
         batch,
@@ -986,6 +1018,7 @@ class BaseExtractorModel(PreTrainedModel):
             ValueError: If ``hidden_states`` does not match the batch, or the
                 model has no encoder and ``hidden_states`` is ``None``.
         """
+        self.check_input_length(batch)
         if hidden_states is None:
             if getattr(self, "encoder", None) is None:
                 raise ValueError(

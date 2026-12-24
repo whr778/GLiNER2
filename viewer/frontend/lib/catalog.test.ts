@@ -17,6 +17,9 @@ const rows: CatalogEntry[] = [
     label: "casie events",
     tasks: ["events"],
     languages: ["eng"],
+    parent: "org/parent-extractor",
+    encoder: "jhu-clsp/mmBERT-base",
+    warm_start: true,
   },
 ];
 
@@ -30,4 +33,9 @@ test("catalog search filters by task and language together", () => {
   assert.equal(hit.length, 2);
   const onlyCasie = filterCatalog(rows, "casie", "eng", "events");
   assert.deepEqual(onlyCasie.map((row) => row.id), ["whr778/gliner2-casie-eb23a"]);
+});
+
+test("catalog search matches the model-card parent", () => {
+  const hit = filterCatalog(rows, "parent-extractor", "", "");
+  assert.deepEqual(hit.map((row) => row.id), ["whr778/gliner2-casie-eb23a"]);
 });
