@@ -21,7 +21,7 @@ import pickle
 
 import pytest
 
-from gliner2.processor import SchemaTransformer
+from gliner2.processor import SchemaTransformer, _TokenizeCache
 
 
 @pytest.fixture(scope="module")
@@ -39,14 +39,19 @@ def test_processor_pickles(processor):
 
 
 def test_the_lru_cache_is_dropped_not_serialised(processor):
-    """It is the one attribute that cannot be pickled; it must not be in the state."""
-    assert isinstance(processor._tokenize_cached, functools._lru_cache_wrapper)
-    assert "_tokenize_cached" not in processor.__getstate__()
+    """The token cache wraps an unpicklable lru_cache; neither reference may be in state."""
+    assert isinstance(processor._tokenize_cached, _TokenizeCache)
+    assert isinstance(processor._tokenize_cached._pair_cache, functools._lru_cache_wrapper)
+    state = processor.__getstate__()
+    assert "_tokenize_cached" not in state
+    assert "_default_tokenize_cached" not in state
 
 
 def test_the_cache_is_rebuilt_on_unpickle(processor):
     back = pickle.loads(pickle.dumps(processor))
-    assert isinstance(back._tokenize_cached, functools._lru_cache_wrapper)
+    assert isinstance(back._tokenize_cached, _TokenizeCache)
+    assert back._tokenize_cached is back._default_tokenize_cached
+    assert isinstance(back._tokenize_cached._pair_cache, functools._lru_cache_wrapper)
 
 
 def test_tokenisation_is_byte_exact_after_a_roundtrip(processor):

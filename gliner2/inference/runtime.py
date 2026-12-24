@@ -25,6 +25,7 @@ import torch
 
 logger = logging.getLogger(__name__)
 
+from gliner2._native import FAST_CORE
 from gliner2.inference.schema import (  # noqa: F401 - compatibility exports
     AttributeGroup,
     RegexValidator,
@@ -389,25 +390,59 @@ class ExtractorRuntimeMixin:
 
         dataset = list(zip(texts, schema_dicts))
 
-        from torch.utils.data import DataLoader
-
-        # Lazy: trainer.py imports peft, which serving images do not install.
-        from gliner2.training.trainer import ExtractorCollator
-
-        if max_len is None:
-            if getattr(self, "_inference_collator", None) is None:
-                self._inference_collator = ExtractorCollator(
-                    self.processor, is_training=False, architecture=self.architecture,
-                    event_records=self._event_records())
-            collator = self._inference_collator
+        if hidden_states is not None:
+            batches = [
+                self.processor.collate_fn_inference(
+                    dataset,
+                    max_len=max_len,
+                    architecture=self.architecture,
+                    event_records=self._event_records(),
+                )
+            ]
+        elif num_workers == 0:
+            if len(dataset) <= batch_size:
+                batches = [
+                    self.processor.collate_fn_inference(
+                        dataset,
+                        max_len=max_len,
+                        architecture=self.architecture,
+                        event_records=self._event_records(),
+                    )
+                ]
+            else:
+                batches = (
+                    self.processor.collate_fn_inference(
+                        dataset[start : start + batch_size],
+                        max_len=max_len,
+                        architecture=self.architecture,
+                        event_records=self._event_records(),
+                    )
+                    for start in range(0, len(dataset), batch_size)
+                )
         else:
-            collator = ExtractorCollator(
-                self.processor, is_training=False, max_len=max_len,
-                architecture=self.architecture, event_records=self._event_records())
+            from torch.utils.data import DataLoader
 
-        if hidden_states is not None or (len(dataset) <= batch_size and num_workers == 0):
-            batches = [collator(dataset)]
-        else:
+            # Lazy: trainer.py imports peft/torch.optim, which inference-only
+            # workloads should not pay to import when num_workers == 0.
+            from gliner2.training.trainer import ExtractorCollator
+
+            if max_len is None:
+                if getattr(self, "_inference_collator", None) is None:
+                    self._inference_collator = ExtractorCollator(
+                        self.processor,
+                        is_training=False,
+                        architecture=self.architecture,
+                        event_records=self._event_records(),
+                    )
+                collator = self._inference_collator
+            else:
+                collator = ExtractorCollator(
+                    self.processor,
+                    is_training=False,
+                    max_len=max_len,
+                    architecture=self.architecture,
+                    event_records=self._event_records(),
+                )
             batches = DataLoader(
                 dataset,
                 batch_size=batch_size,
@@ -2298,11 +2333,35 @@ class ExtractorRuntimeMixin:
         end_map: List[int],
     ) -> List[Tuple[str, float, int, int]]:
         """Find valid spans above threshold. Returns (text, confidence, char_start, char_end)."""
+        if (
+            FAST_CORE is not None
+            and scores.device.type == "cpu"
+            and scores.ndim == 2
+            and scores.dtype in (torch.float32, torch.float16)
+        ):
+            starts_l, ends_l, confs_l = FAST_CORE.find_spans_2d(
+                scores.detach().numpy(), float(threshold), int(text_len)
+            )
+            spans = []
+            map_len = len(start_map)
+            end_map_len = len(end_map)
+            for start, end, conf in zip(starts_l, ends_l, confs_l):
+                if start < map_len and end - 1 < end_map_len:
+                    char_start = start_map[start]
+                    char_end = end_map[end - 1]
+                    text_span = text[char_start:char_end].strip()
+                    if text_span:
+                        spans.append((text_span, conf, char_start, char_end))
+            return spans
+
         valid = torch.where(scores >= threshold)
         starts, widths = valid
+        if starts.numel() == 0:
+            return []
 
+        confs = scores[starts, widths].tolist()
         spans = []
-        for start, width in zip(starts.tolist(), widths.tolist()):
+        for start, width, conf in zip(starts.tolist(), widths.tolist(), confs):
             end = start + width + 1
             if 0 <= start < text_len and end <= text_len:
                 try:
@@ -2313,7 +2372,6 @@ class ExtractorRuntimeMixin:
                     continue
 
                 if text_span:
-                    conf = scores[start, width].item()
                     spans.append((text_span, conf, char_start, char_end))
 
         return spans

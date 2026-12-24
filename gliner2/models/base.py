@@ -740,12 +740,18 @@ class BaseExtractorModel(PreTrainedModel):
         encoder_config: Optional[PretrainedConfig] = None,
         attn_implementation: Optional[str] = "sdpa",
         use_flashdeberta: Optional[bool] = None,
+        trust_remote_code: bool = False,
     ) -> nn.Module:
-        """Load a shared optimized encoder with a safe eager fallback."""
+        """Load a shared optimized encoder with a safe eager fallback.
+
+        ``trust_remote_code`` is off by default: an encoder config's
+        ``auto_map`` names Python modules that Transformers would download and
+        import, so only enable it for checkpoints whose code you trust.
+        """
         config = encoder_config
         if config is None:
             config = AutoConfig.from_pretrained(
-                model_name, trust_remote_code=True
+                model_name, trust_remote_code=trust_remote_code
             )
 
         if use_flashdeberta is None:
@@ -778,7 +784,7 @@ class BaseExtractorModel(PreTrainedModel):
             # otherwise loads a checkpoint in its stored dtype (e.g. deberta-v3 ships
             # fp16), which then mismatches the fp32 heads at F.linear. Reduced-precision
             # training is applied at runtime via autocast, not the loaded weights.
-            kwargs = {"trust_remote_code": True, "dtype": torch.float32}
+            kwargs = {"trust_remote_code": trust_remote_code, "dtype": torch.float32}
             if implementation:
                 kwargs["attn_implementation"] = implementation
             with warnings.catch_warnings():

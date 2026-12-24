@@ -40,12 +40,15 @@ from gliner2.models.base import (
 from gliner2.processing.word_splitter import configured_word_splitter
 from gliner2.models.loading import (
     apply_post_load_options,
+    can_use_meta_init,
     checkpoint_file,
     load_checkpoint_state_dict,
+    materialize_meta_buffers,
     tokenizer_load_target,
     pop_attention_backend,
     pop_disentangled_flash_options,
     reconcile_encoder_embeddings,
+    resolve_safetensors_device,
     split_load_kwargs,
 )
 from gliner2.models.boundary.mention_link import MentionLink, batch_loss
@@ -1804,6 +1807,7 @@ class BoundaryExtractorModel(BaseExtractorModel):
         tokenizer=None,
         use_flashdeberta: Optional[bool] = None,
         word_splitter=None,
+        trust_remote_code: bool = False,
         load_encoder: bool = True,
     ):
         """Build the boundary model.
@@ -1859,6 +1863,7 @@ class BoundaryExtractorModel(BaseExtractorModel):
                 encoder_config,
                 getattr(config, "attn_implementation", "sdpa"),
                 use_flashdeberta=use_flashdeberta,
+                trust_remote_code=trust_remote_code,
             )
             self.encoder.resize_token_embeddings(len(self.processor.tokenizer), mean_resizing=True)
             # Re-tie embeddings after the resize for models with tied input/output
@@ -3283,6 +3288,7 @@ class BoundaryExtractorModel(BaseExtractorModel):
         )
         disentangled_flash_options = pop_disentangled_flash_options(model_options)
         word_splitter = model_options.pop("word_splitter", None)
+        trust_remote_code = bool(model_options.pop("trust_remote_code", False))
 
         if config is None:
             config = cls.config_class.from_pretrained(
@@ -3296,37 +3302,75 @@ class BoundaryExtractorModel(BaseExtractorModel):
         )
         tokenizer_source, tokenizer_kwargs = tokenizer_load_target(repo_or_dir, hub_kwargs)
         tokenizer = load_extractor_tokenizer(tokenizer_source, **tokenizer_kwargs)
-        model = cls(
-            config,
-            encoder_config=encoder_config,
-            tokenizer=tokenizer,
-            use_flashdeberta=use_flashdeberta,
-            word_splitter=word_splitter,
-        )
+        load_device = resolve_safetensors_device(map_location)
+        if load_device != "cpu":
+            try:
+                state_dict = load_checkpoint_state_dict(
+                    repo_or_dir, hub_kwargs, device=load_device
+                )
+            except TypeError:
+                state_dict = load_checkpoint_state_dict(repo_or_dir, hub_kwargs)
+        else:
+            state_dict = load_checkpoint_state_dict(repo_or_dir, hub_kwargs)
 
-        state_dict = load_checkpoint_state_dict(repo_or_dir, hub_kwargs)
-        reconcile_encoder_embeddings(model, state_dict)
-        try:
-            model.load_state_dict(state_dict)
-        except RuntimeError as exc:
-            raise RuntimeError(
-                f"Checkpoint at {repo_or_dir!r} does not match this model's "
-                "boundary-head configuration. Parameter-changing flags such as "
-                "enable_span_content, enable_rotary_endpoints, "
-                "boundary_attention_layers, query_conditioned_inside_weight, "
-                "endpoint_difference_features, multihead_pair_compat_heads, "
-                # NOT candidate_pool. It changes no tensor (measured 2026-09-17:
-                # 340 keys both ways, none reshaped), so it can never raise the
-                # error this list is explaining -- naming it here only sends the
-                # next investigation after the wrong flag. pool_boundary_top_k and
-                # pool_size, which SIZE this same module, do belong.
-                "pool_boundary_top_k, pool_size, "
-                "candidate_attention_layers, candidate_attention_heads, "
-                "query_attention_layers, "
-                "enable_abstention, enable_count_head, enable_records, and "
-                "enable_relations must match the training configuration. "
-                f"Original error:\n{exc}"
-            ) from exc
+        used_meta = False
+        if can_use_meta_init(state_dict, encoder_config, tokenizer):
+            try:
+                with torch.device("meta"):
+                    model = cls(
+                        config,
+                        encoder_config=encoder_config,
+                        tokenizer=tokenizer,
+                        use_flashdeberta=use_flashdeberta,
+                        word_splitter=word_splitter,
+                        trust_remote_code=trust_remote_code,
+                    )
+                if len(model.processor.tokenizer) == state_dict[
+                    next(
+                        k
+                        for k in state_dict
+                        if k.startswith("encoder.")
+                        and k.endswith("word_embeddings.weight")
+                    )
+                ].shape[0]:
+                    model.load_state_dict(state_dict, assign=True)
+                    target_dev = next(iter(state_dict.values())).device
+                    if materialize_meta_buffers(model, target_dev):
+                        used_meta = True
+            except Exception:
+                used_meta = False
+
+        if not used_meta:
+            model = cls(
+                config,
+                encoder_config=encoder_config,
+                tokenizer=tokenizer,
+                use_flashdeberta=use_flashdeberta,
+                word_splitter=word_splitter,
+                trust_remote_code=trust_remote_code,
+            )
+            reconcile_encoder_embeddings(model, state_dict)
+            try:
+                model.load_state_dict(state_dict)
+            except RuntimeError as exc:
+                raise RuntimeError(
+                    f"Checkpoint at {repo_or_dir!r} does not match this model's "
+                    "boundary-head configuration. Parameter-changing flags such as "
+                    "enable_span_content, enable_rotary_endpoints, "
+                    "boundary_attention_layers, query_conditioned_inside_weight, "
+                    "endpoint_difference_features, multihead_pair_compat_heads, "
+                    # NOT candidate_pool. It changes no tensor (measured 2026-09-17:
+                    # 340 keys both ways, none reshaped), so it can never raise the
+                    # error this list is explaining -- naming it here only sends the
+                    # next investigation after the wrong flag. pool_boundary_top_k and
+                    # pool_size, which SIZE this same module, do belong.
+                    "pool_boundary_top_k, pool_size, "
+                    "candidate_attention_layers, candidate_attention_heads, "
+                    "query_attention_layers, "
+                    "enable_abstention, enable_count_head, enable_records, and "
+                    "enable_relations must match the training configuration. "
+                    f"Original error:\n{exc}"
+                ) from exc
 
         model.config._name_or_path = repo_or_dir
         model.name_or_path = repo_or_dir
