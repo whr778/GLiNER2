@@ -6,8 +6,8 @@ Checkpoint measures stay in their own commands. Surface alignment needs the mode
 
 | dataset | split | records | unique inputs | entities | relations | classifications | structures | event triggers | event arguments |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| mee_hindi | train | 1,195 | 1,195 | 14,978 | 0 | 0 | 0 | 1,374 | 1,674 |
-| mee_hindi | val | 149 | 149 | 1,894 | 0 | 0 | 0 | 171 | 202 |
+| mee_hindi | train | 1,195 | 1,195 | 14,975 | 0 | 0 | 0 | 1,362 | 1,666 |
+| mee_hindi | val | 149 | 149 | 1,893 | 0 | 0 | 0 | 171 | 202 |
 | mee_hindi | test | 150 | 150 | 1,925 | 0 | 0 | 0 | 167 | 208 |
 
 ## mee_hindi
@@ -18,8 +18,8 @@ Lengths are whitespace tokens (`WhitespaceTokenSplitter`), the same count as the
 
 | split | records | unique inputs | tokens median | tokens p90 | tokens max | entities | relations | classifications | structures | event triggers | event arguments |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| train | 1,195 | 1,195 | 77 | 129 | 341 | 14,978 | 0 | 0 | 0 | 1,374 | 1,674 |
-| val | 149 | 149 | 79 | 138 | 240 | 1,894 | 0 | 0 | 0 | 171 | 202 |
+| train | 1,195 | 1,195 | 77 | 129 | 341 | 14,975 | 0 | 0 | 0 | 1,362 | 1,666 |
+| val | 149 | 149 | 79 | 138 | 240 | 1,893 | 0 | 0 | 0 | 171 | 202 |
 | test | 150 | 150 | 78 | 141 | 271 | 1,925 | 0 | 0 | 0 | 167 | 208 |
 ### Labels
 
@@ -29,8 +29,8 @@ Every split summed. The per-split tables below keep the same counts split by spl
 
 | label | count | share |
 | --- | --- | --- |
-| PERSON | 9,409 | 50.06% |
-| GEO | 4,992 | 26.56% |
+| PERSON | 9,408 | 50.06% |
+| GEO | 4,989 | 26.55% |
 | ORGANIZATION | 2,690 | 14.31% |
 | FACILITY | 993 | 5.28% |
 
@@ -45,55 +45,55 @@ None.
 
 | label | count | share |
 | --- | --- | --- |
-| Life_Be-Born | 379 | 20.94% |
-| Movement_Transport | 277 | 15.30% |
-| Conflict_Attack | 226 | 12.49% |
-| Life_Die | 186 | 10.28% |
-| Personnel_Start-Position | 179 | 9.89% |
-| Business_START-ORG | 94 | 5.19% |
-| Personnel_End-Position | 79 | 4.36% |
-| Life_Marry | 67 | 3.70% |
-| Contact_Meet | 67 | 3.70% |
-| Conflict_Demonstrate | 60 | 3.31% |
-| Transaction_Transfer-Ownership | 52 | 2.87% |
-| Transaction_Transfer-Money | 40 | 2.21% |
-| Contact_Phone-Write | 38 | 2.10% |
+| Life_Be-Born | 377 | 20.96% |
+| Movement_Transport | 276 | 15.34% |
+| Conflict_Attack | 225 | 12.51% |
+| Life_Die | 185 | 10.28% |
+| Personnel_Start-Position | 179 | 9.95% |
+| Business_START-ORG | 93 | 5.17% |
+| Personnel_End-Position | 78 | 4.34% |
+| Contact_Meet | 67 | 3.72% |
+| Life_Marry | 66 | 3.67% |
+| Conflict_Demonstrate | 59 | 3.28% |
+| Transaction_Transfer-Ownership | 51 | 2.83% |
+| Transaction_Transfer-Money | 39 | 2.17% |
+| Contact_Phone-Write | 38 | 2.11% |
 
-3 further labels cover the remaining 66 (3.65%). The table keeps the most common labels until they cover 95%, and at most 100.
+3 further labels cover the remaining 66 (3.67%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 #### Event roles
 
 | label | count | share |
 | --- | --- | --- |
-| Life_Be-Born / Person | 504 | 23.81% |
-| Life_Be-Born / Place | 264 | 12.47% |
-| Movement_Transport / Destination | 143 | 6.75% |
-| Conflict_Attack / Attacker | 117 | 5.53% |
-| Personnel_Start-Position / Person | 115 | 5.43% |
-| Life_Die / Agent | 108 | 5.10% |
-| Life_Marry / Person | 77 | 3.64% |
-| Personnel_End-Position / Person | 71 | 3.35% |
-| Conflict_Attack / Place | 70 | 3.31% |
-| Personnel_Start-Position / Entity | 67 | 3.16% |
-| Life_Die / Victim | 62 | 2.93% |
-| Movement_Transport / Agent | 57 | 2.69% |
-| Conflict_Attack / Target | 54 | 2.55% |
-| Business_START-ORG / Agent | 42 | 1.98% |
-| Business_START-ORG / Organization | 36 | 1.70% |
-| Personnel_Start-Position / Place | 31 | 1.46% |
-| Business_START-ORG / Place | 31 | 1.46% |
-| Personnel_End-Position / Place | 24 | 1.13% |
-| Contact_Meet / Entity | 24 | 1.13% |
+| Life_Be-Born / Person | 501 | 23.76% |
+| Life_Be-Born / Place | 262 | 12.42% |
+| Movement_Transport / Destination | 143 | 6.78% |
+| Conflict_Attack / Attacker | 117 | 5.55% |
+| Personnel_Start-Position / Person | 115 | 5.45% |
+| Life_Die / Agent | 108 | 5.12% |
+| Life_Marry / Person | 77 | 3.65% |
+| Conflict_Attack / Place | 70 | 3.32% |
+| Personnel_End-Position / Person | 69 | 3.27% |
+| Personnel_Start-Position / Entity | 67 | 3.18% |
+| Life_Die / Victim | 62 | 2.94% |
+| Movement_Transport / Agent | 57 | 2.70% |
+| Conflict_Attack / Target | 54 | 2.56% |
+| Business_START-ORG / Agent | 42 | 1.99% |
+| Business_START-ORG / Organization | 36 | 1.71% |
+| Personnel_Start-Position / Place | 31 | 1.47% |
+| Business_START-ORG / Place | 31 | 1.47% |
+| Personnel_End-Position / Place | 24 | 1.14% |
+| Contact_Meet / Entity | 24 | 1.14% |
 | Personnel_End-Position / Entity | 23 | 1.09% |
-| Conflict_Demonstrate / Place | 17 | 0.80% |
+| Conflict_Demonstrate / Place | 17 | 0.81% |
 | Life_Die / Place | 16 | 0.76% |
 | Conflict_Demonstrate / Entity | 16 | 0.76% |
 | Movement_Transport / Origin | 15 | 0.71% |
 | Contact_Phone-Write / Entity | 12 | 0.57% |
-| Transaction_Transfer-Ownership / Seller | 11 | 0.52% |
 | Transaction_Transfer-Ownership / Place | 11 | 0.52% |
+| Transaction_Transfer-Ownership / Seller | 10 | 0.47% |
 
-18 further labels cover the remaining 99 (4.68%). The table keeps the most common labels until they cover 95%, and at most 100.
+18 further labels cover the remaining 99 (4.69%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 #### Classifications
 
@@ -138,14 +138,14 @@ TVD is total variation distance, `0.5 * sum |p - q|` over one category's label m
 
 | category | splits | TVD | support | largest movers |
 | --- | --- | --- | --- | --- |
-| entities (per mention) | train / val | 0.0171 | 14,978 / 1,894 | LOCATION 3%→5%, ORGANIZATION 14%→13%, PERSON 51%→51%, VEHICLE 0%→1%, GEO 26%→26% |
-| entities (per mention) | train / test | 0.0740 | 14,978 / 1,925 | PERSON 51%→44%, GEO 26%→29%, FACILITY 5%→7%, ORGANIZATION 14%→16%, LOCATION 3%→4% |
-| entities (per mention) | val / test | 0.0827 | 1,894 / 1,925 | PERSON 51%→44%, ORGANIZATION 13%→16%, GEO 26%→29%, FACILITY 5%→7%, LOCATION 5%→4% |
-| event types (per trigger mention) | train / val | 0.1748 WARN | 1,456 / 173 | Movement_Transport 14%→25%, Business_START-ORG 6%→2%, Life_Be-Born 20%→24%, Conflict_Demonstrate 4%→1%, Life_Die 10%→8% |
-| event types (per trigger mention) | train / test | 0.1339 | 1,456 / 181 | Contact_Phone-Write 2%→6%, Life_Marry 4%→1%, Conflict_Attack 13%→10%, Contact_Meet 4%→1%, Personnel_Start-Position 10%→12% |
-| event types (per trigger mention) | val / test | 0.2321 WARN | 173 / 181 | Movement_Transport 25%→16%, Contact_Phone-Write 0%→6%, Life_Marry 6%→1%, Personnel_Start-Position 8%→12%, Life_Die 8%→12% |
-| event roles (per argument) | train / val | 0.0824 | 1,702 / 202 | Destination 6%→13%, Place 23%→21%, Agent 11%→9%, Person 37%→38%, Beneficiary 1%→0% |
-| event roles (per argument) | train / test | 0.0685 | 1,702 / 213 | Agent 11%→7%, Place 23%→26%, Origin 0%→3%, Organization 2%→1%, Entity 7%→8% |
+| entities (per mention) | train / val | 0.0168 | 14,975 / 1,893 | LOCATION 3%→5%, ORGANIZATION 14%→13%, PERSON 51%→51%, VEHICLE 0%→1%, GEO 26%→26% |
+| entities (per mention) | train / test | 0.0740 | 14,975 / 1,925 | PERSON 51%→44%, GEO 26%→29%, FACILITY 5%→7%, ORGANIZATION 14%→16%, LOCATION 3%→4% |
+| entities (per mention) | val / test | 0.0830 | 1,893 / 1,925 | PERSON 51%→44%, ORGANIZATION 13%→16%, GEO 26%→29%, FACILITY 5%→7%, LOCATION 5%→4% |
+| event types (per trigger mention) | train / val | 0.1742 WARN | 1,445 / 173 | Movement_Transport 14%→25%, Business_START-ORG 6%→2%, Life_Be-Born 20%→24%, Conflict_Demonstrate 3%→1%, Life_Die 10%→8% |
+| event types (per trigger mention) | train / test | 0.1327 | 1,445 / 181 | Contact_Phone-Write 2%→6%, Life_Marry 4%→1%, Conflict_Attack 13%→10%, Contact_Meet 4%→1%, Personnel_Start-Position 10%→12% |
+| event types (per trigger mention) | val / test | 0.2321 WARN | 173 / 181 | Movement_Transport 25%→16%, Contact_Phone-Write 0%→6%, Life_Marry 6%→1%, Life_Die 8%→12%, Personnel_Start-Position 8%→12% |
+| event roles (per argument) | train / val | 0.0833 | 1,694 / 202 | Destination 6%→13%, Place 23%→21%, Agent 11%→9%, Person 37%→38%, Attacker 6%→5% |
+| event roles (per argument) | train / test | 0.0700 | 1,694 / 213 | Agent 11%→7%, Place 23%→26%, Origin 0%→3%, Organization 2%→1%, Entity 7%→8% |
 | event roles (per argument) | val / test | 0.1034 | 202 / 213 | Destination 13%→6%, Place 21%→26%, Agent 9%→7%, Origin 1%→3%, Entity 6%→8% |
 
 Thin support in val, entities (per mention): 1 label(s) under 10 gold. WEAPON ×1.
@@ -157,27 +157,27 @@ Thin support in test, event roles (per argument): 8 label(s) under 10 gold. Buye
 
 ### Events
 
-**train.** 1,456 instances in 957 records, 0 triggerless. Trigger gold 1,374. Argument gold 1,674. Arguments per instance, mean 1.17. Trigger length in whitespace tokens, mean 1.10, single-token share 95.1%.
+**train.** 1,445 instances in 955 records, 0 triggerless. Trigger gold 1,362. Argument gold 1,666. Arguments per instance, mean 1.17. Trigger length in whitespace tokens, mean 1.09, single-token share 95.6%.
 
 #### train event types
 
 | label | count | share |
 | --- | --- | --- |
-| Life_Be-Born | 298 | 20.47% |
-| Movement_Transport | 205 | 14.08% |
-| Conflict_Attack | 187 | 12.84% |
-| Life_Die | 150 | 10.30% |
-| Personnel_Start-Position | 143 | 9.82% |
-| Business_START-ORG | 81 | 5.56% |
-| Personnel_End-Position | 66 | 4.53% |
-| Contact_Meet | 58 | 3.98% |
-| Life_Marry | 56 | 3.85% |
-| Conflict_Demonstrate | 51 | 3.50% |
-| Transaction_Transfer-Ownership | 44 | 3.02% |
-| Transaction_Transfer-Money | 35 | 2.40% |
-| Contact_Phone-Write | 28 | 1.92% |
+| Life_Be-Born | 296 | 20.48% |
+| Movement_Transport | 204 | 14.12% |
+| Conflict_Attack | 186 | 12.87% |
+| Life_Die | 149 | 10.31% |
+| Personnel_Start-Position | 143 | 9.90% |
+| Business_START-ORG | 80 | 5.54% |
+| Personnel_End-Position | 65 | 4.50% |
+| Contact_Meet | 58 | 4.01% |
+| Life_Marry | 55 | 3.81% |
+| Conflict_Demonstrate | 50 | 3.46% |
+| Transaction_Transfer-Ownership | 43 | 2.98% |
+| Transaction_Transfer-Money | 34 | 2.35% |
+| Contact_Phone-Write | 28 | 1.94% |
 
-3 further labels cover the remaining 54 (3.71%). The table keeps the most common labels until they cover 95%, and at most 100.
+3 further labels cover the remaining 54 (3.74%). The table keeps the most common labels until they cover 95%, and at most 100.
 
 **val.** 173 instances in 117 records, 0 triggerless. Trigger gold 171. Argument gold 202. Arguments per instance, mean 1.17. Trigger length in whitespace tokens, mean 1.08, single-token share 94.2%.
 
@@ -225,7 +225,7 @@ An argument is inside when it and a trigger of the same event both carry charact
 
 | split | inside | placed | inside share | equal | nested inside | trigger inside argument | partial overlap | disjoint | unmeasured |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| train | 1 | 1,702 | 0.06% | 0 | 1 | 2 | 2 | 1,697 | 0 |
+| train | 1 | 1,694 | 0.06% | 0 | 1 | 1 | 1 | 1,691 | 0 |
 | val | 0 | 202 | 0.00% | 0 | 0 | 1 | 1 | 200 | 0 |
 | test | 0 | 213 | 0.00% | 0 | 0 | 0 | 0 | 213 | 0 |
 
@@ -235,8 +235,8 @@ Equal and nested inside sum to inside. Trigger-inside-argument, partial overlap,
 
 | role | inside | placed | inside share | unmeasured |
 | --- | --- | --- | --- | --- |
-| Person | 0 | 625 | 0.00% | 0 |
-| Place | 0 | 393 | 0.00% | 0 |
+| Person | 0 | 620 | 0.00% | 0 |
+| Place | 0 | 391 | 0.00% | 0 |
 | Agent | 1 | 184 | 0.54% | 0 |
 | Entity | 0 | 113 | 0.00% | 0 |
 | Destination | 0 | 104 | 0.00% | 0 |
@@ -245,8 +245,8 @@ Equal and nested inside sum to inside. Trigger-inside-argument, partial overlap,
 | Target | 0 | 44 | 0.00% | 0 |
 | Organization | 0 | 31 | 0.00% | 0 |
 | Beneficiary | 0 | 12 | 0.00% | 0 |
-| Seller | 0 | 9 | 0.00% | 0 |
 | Recipient | 0 | 8 | 0.00% | 0 |
+| Seller | 0 | 8 | 0.00% | 0 |
 | Buyer | 0 | 7 | 0.00% | 0 |
 | Origin | 0 | 7 | 0.00% | 0 |
 | Vehicle | 0 | 6 | 0.00% | 0 |
@@ -294,9 +294,9 @@ How many places a gold surface lands when placement is a lowercased whitespace-t
 
 | split | trigger mean occ | trigger share > 1 | argument mean occ | argument share > 1 | unplaced share | offset arguments | string arguments | offset triggers | string triggers |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| train | 1.29 | 21.45% | 1.47 | 29.67% | 1.96% | 1,702 | 0 | 1,456 | 0 |
-| val | 1.14 | 12.65% | 1.46 | 30.20% | 1.87% | 202 | 0 | 173 | 0 |
-| test | 1.37 | 23.43% | 1.37 | 23.00% | 1.52% | 213 | 0 | 181 | 0 |
+| train | 1.28 | 20.97% | 1.47 | 29.69% | 0.00% | 1,694 | 0 | 1,445 | 0 |
+| val | 1.15 | 13.87% | 1.46 | 30.20% | 0.00% | 202 | 0 | 173 | 0 |
+| test | 1.35 | 22.65% | 1.37 | 23.00% | 0.00% | 213 | 0 | 181 | 0 |
 
 ### Event identity
 
@@ -304,7 +304,7 @@ The multi-trigger share is events whose trigger list has more than one surface. 
 
 | split | events | share > 1 trigger | same-type pairs | share an argument | share role + argument | nested | identical | docs with a shared argument |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| train | 1,456 | 0.00% | 298 | 7.38% | 6.71% | 5.70% | 5.03% | 2.30% |
+| train | 1,445 | 0.00% | 296 | 7.43% | 6.76% | 5.74% | 5.07% | 2.30% |
 | val | 173 | 0.00% | 14 | 0.00% | 0.00% | 0.00% | 0.00% | 0.00% |
 | test | 181 | 0.00% | 39 | 5.13% | 5.13% | 5.13% | 5.13% | 1.63% |
 
@@ -318,7 +318,7 @@ No `coref_clusters`.
 
 | split | events with > 1 trigger | positive pairs | same-type pairs across events |
 | --- | --- | --- | --- |
-| train | 0 | 0 | 298 |
+| train | 0 | 0 | 296 |
 | val | 0 | 0 | 14 |
 | test | 0 | 0 | 39 |
 
@@ -336,10 +336,10 @@ No `coref_clusters`.
 
 | label | count | share |
 | --- | --- | --- |
-| PERSON | 7,611 | 50.81% |
-| GEO | 3,935 | 26.27% |
+| PERSON | 7,610 | 50.82% |
+| GEO | 3,933 | 26.26% |
 | ORGANIZATION | 2,130 | 14.22% |
-| FACILITY | 757 | 5.05% |
+| FACILITY | 757 | 5.06% |
 
 3 further labels cover the remaining 545 (3.64%). The table keeps the most common labels until they cover 95%, and at most 100.
 
@@ -347,10 +347,10 @@ No `coref_clusters`.
 
 | label | count | share |
 | --- | --- | --- |
-| PERSON | 957 | 50.53% |
-| GEO | 501 | 26.45% |
+| PERSON | 957 | 50.55% |
+| GEO | 500 | 26.41% |
 | ORGANIZATION | 245 | 12.94% |
-| FACILITY | 94 | 4.96% |
+| FACILITY | 94 | 4.97% |
 | LOCATION | 86 | 4.54% |
 
 2 further labels cover the remaining 11 (0.58%). The table keeps the most common labels until they cover 95%, and at most 100.

@@ -12,6 +12,15 @@ after spacing is ignored. The stored text is the slice. A span that cannot
 be placed is dropped. A trigger that cannot be placed drops the event. An
 argument whose entity cannot be placed is dropped.
 
+After placement, spans are repaired onto ``segmented:*`` token edges: edge
+spaces are trimmed, a near-complete partial word is expanded onto its covering
+tokens, and a Japanese particle or space trigger is moved onto the next
+content word when that word is a known trigger of the same event type, or when
+the gold is a particle and the next word is at least two characters. A
+Japanese fragment whose compact form ends with a prefix of the covering
+lexicon word is moved onto that word. A span that still misses a token edge
+is dropped.
+
 The official zip URL timed out. The converter tries that URL, then the
 Internet Archive copy of the same zip. The zip has no LICENSE file. The
 converted splits are mirrored privately at ``whr778/mee``.
@@ -34,6 +43,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _mee_repair import repair_records  # noqa: E402
 from _span_clean import assert_slices, assign_held_out, clean_with_index, place_span  # noqa: E402
 from _split import dumps_record  # noqa: E402
 
@@ -353,13 +363,18 @@ def _read_split(path: Path) -> List[Dict[str, Any]]:
 
 
 def convert_language(root: Path, lang: str, out_base: Path) -> Counter:
+    from gliner2.processing.word_splitter import resolve_word_splitter
+
     stats: Counter = Counter()
     converted: Dict[str, List[Dict[str, Any]]] = {}
+    splitter = resolve_word_splitter("segmented:*")
     for src_split, split in SOURCE_SPLITS.items():
         path = root / lang / f"{src_split}.jsonl"
         rows = _read_split(path)
         stats[f"source_{split}"] = len(rows)
-        converted[split] = [rec for row in rows if (rec := convert_row(row, stats))]
+        placed = [rec for row in rows if (rec := convert_row(row, stats))]
+        converted[split] = repair_records(placed, splitter, japanese=(lang == "japanese"))
+        stats[f"repaired_{split}"] = len(converted[split])
         for rec in converted[split]:
             assert_slices(rec)
     kept, dropped = assign_held_out(converted)

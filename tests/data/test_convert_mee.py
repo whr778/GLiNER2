@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "data"))
 
 from convert_mee import convert_row, place_mention  # noqa: E402
+from _mee_repair import repair_records  # noqa: E402
 
 
 def _row(tokens, entities=None, triggers=None, arguments=None):
@@ -91,3 +92,76 @@ def test_a_reordered_surface_is_not_stored():
     ), stats)
     assert rec is None
     assert stats["span_dropped"] == 1
+
+
+def _splitter():
+    from gliner2.processing.word_splitter import resolve_word_splitter
+    return resolve_word_splitter("segmented:*")
+
+
+def test_an_off_by_one_english_trigger_expands_onto_born():
+    stats = Counter()
+    rec = convert_row(_row(
+        ["(", "born", "January", "25", ")"],
+        triggers={"T1": {"type": "Life_Be-Born", "start": "1", "end": "5", "text": " bor"}},
+    ), stats)
+    repaired = repair_records([rec], _splitter())[0]
+    trig = repaired["output"]["events"][0]["triggers"][0]
+    assert repaired["input"][trig["start"]:trig["end"]] == trig["text"] == "born"
+
+
+def test_a_japanese_particle_trigger_moves_onto_the_next_word():
+    stats = Counter()
+    rec = convert_row(_row(
+        ["途中", "で", "中退", "し", "た", "。"],
+        triggers={"T1": {"type": "Personnel_End-Position", "start": "3", "end": "5", "text": "で "}},
+    ), stats)
+    repaired = repair_records([rec], _splitter(), japanese=True)[0]
+    trig = repaired["output"]["events"][0]["triggers"][0]
+    assert repaired["input"][trig["start"]:trig["end"]] == trig["text"] == "中退"
+
+
+def test_a_partial_function_word_is_not_expanded_onto_the_war():
+    stats = Counter()
+    rec = convert_row(_row(
+        ["the", "war", "ended"],
+        triggers={"T1": {"type": "Conflict_Attack", "start": "2", "end": "5", "text": "e w"}},
+    ), stats)
+    repaired = repair_records([rec], _splitter())
+    assert repaired == [] or not repaired[0]["output"].get("events")
+
+
+def test_a_japanese_birth_fragment_moves_onto_umare():
+    stats = Counter()
+    lexicon = convert_row(_row(
+        ["東京", "生まれ", "。"],
+        triggers={"T1": {"type": "Life_Be-Born", "start": "3", "end": "6", "text": "生まれ"}},
+    ), stats)
+    broken = convert_row(_row(
+        ["リガ", "に", "生まれ", "、"],
+        triggers={"T1": {"type": "Life_Be-Born", "start": "3", "end": "6", "text": "に 生"}},
+    ), stats)
+    repaired = repair_records([lexicon, broken], _splitter(), japanese=True)
+    trig = repaired[1]["output"]["events"][0]["triggers"][0]
+    assert repaired[1]["input"][trig["start"]:trig["end"]] == trig["text"] == "生まれ"
+
+
+def test_a_japanese_year_fragment_is_not_expanded_onto_2015():
+    stats = Counter()
+    rec = convert_row(_row(
+        ["から", "2015", "年"],
+        triggers={"T1": {"type": "Transaction_Transfer-Money", "start": "0", "end": "4", "text": "から 2"}},
+    ), stats)
+    repaired = repair_records([rec], _splitter(), japanese=True)
+    assert repaired == [] or not repaired[0]["output"].get("events")
+
+
+def test_a_leading_space_korean_trigger_is_trimmed():
+    stats = Counter()
+    rec = convert_row(_row(
+        ["이미", "사망", "한"],
+        triggers={"T1": {"type": "Life_Die", "start": "2", "end": "5", "text": " 사망"}},
+    ), stats)
+    repaired = repair_records([rec], _splitter())[0]
+    trig = repaired["output"]["events"][0]["triggers"][0]
+    assert repaired["input"][trig["start"]:trig["end"]] == trig["text"] == "사망"

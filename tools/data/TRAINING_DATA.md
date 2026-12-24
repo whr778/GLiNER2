@@ -839,7 +839,7 @@ professorbob_re's `no relation` (37% of its gold), dropped in `labels/unified-fu
 | MEE Spanish | NER + events (es) | 2,614 | 327 | 327 | see source | [Archive](https://web.archive.org/web/20231117062854/http://nlp.uoregon.edu/download/MEE/MEE.zip) | [census](docs/mee_spanish.md) |
 | MEE Portuguese | NER + events (pt) | 1,196 | 150 | 148 | see source | [Archive](https://web.archive.org/web/20231117062854/http://nlp.uoregon.edu/download/MEE/MEE.zip) | [census](docs/mee_portuguese.md) |
 | MEE Polish | NER + events (pl) | 3,574 | 446 | 447 | see source | [Archive](https://web.archive.org/web/20231117062854/http://nlp.uoregon.edu/download/MEE/MEE.zip) | [census](docs/mee_polish.md) |
-| MEE Turkish | NER + events (tr) | 3,581 | 448 | 448 | see source | [Archive](https://web.archive.org/web/20231117062854/http://nlp.uoregon.edu/download/MEE/MEE.zip) | [census](docs/mee_turkish.md) |
+| MEE Turkish | NER + events (tr) | 3,580 | 448 | 448 | see source | [Archive](https://web.archive.org/web/20231117062854/http://nlp.uoregon.edu/download/MEE/MEE.zip) | [census](docs/mee_turkish.md) |
 | MEE Hindi | NER + events (hi) | 1,195 | 149 | 150 | see source | [Archive](https://web.archive.org/web/20231117062854/http://nlp.uoregon.edu/download/MEE/MEE.zip) | [census](docs/mee_hindi.md) |
 | MEE Japanese | NER + events (ja) | 1,177 | 147 | 147 | see source | [Archive](https://web.archive.org/web/20231117062854/http://nlp.uoregon.edu/download/MEE/MEE.zip) | [census](docs/mee_japanese.md) |
 | MEE Korean | NER + events (ko) | 1,186 | 148 | 150 | see source | [Archive](https://web.archive.org/web/20231117062854/http://nlp.uoregon.edu/download/MEE/MEE.zip) | [census](docs/mee_korean.md) |
@@ -1253,9 +1253,11 @@ Japanese is 1,473 against 1,500, and Korean is 1,499 against 1,500.
 Mention counts in the files match the paper: 415,975 entities, 50,011
 triggers, 38,748 arguments. Official train/dev/test are kept. Dev is
 written as val. 48 sentences with no entity and no trigger are dropped.
-One Turkish train sentence is duplicated; the first copy stays. No text
-crosses splits inside a language, and no text is shared across languages.
-Written records: 24,917 train, 3,115 val, 3,117 test.
+One Turkish train sentence is duplicated; the first copy stays. After span
+repair, one Turkish train sentence whose only trigger could not be placed
+on a token edge is dropped. No text crosses splits inside a language, and
+no text is shared across languages. Written records: 24,916 train, 3,115
+val, 3,117 test.
 
 The input is the space-joined tokens, including Japanese and Korean, which
 are already space-tokenized. A span is stored only when a slice of that
@@ -1264,10 +1266,14 @@ input can be trusted. 20 English entities have a reordered surface, such as
 entities sit equally far from two copies of the same surface and are
 dropped. 12 entity mentions collapse onto a span already stored. 68
 arguments repeat a role and a span already stored on that event and are
-dropped. Written mentions: 415,933 entities, 50,006 triggers, 38,680
-arguments. Every stored span is a slice of that record's input. Some
-source triggers are themselves off by one character (` bor` for born);
-those stay, because the annotated surface is that slice.
+dropped. Spans are then repaired onto `segmented:*` token edges: edge
+spaces are trimmed, a near-complete partial word is expanded onto its
+covering tokens, a Japanese particle trigger is moved onto the next content
+word, and a Japanese fragment whose compact form ends with a prefix of the
+covering lexicon word is moved onto that word. A span that still misses a
+token edge is dropped. Written mentions: 414,922 entities, 49,715 triggers,
+38,306 arguments. Every stored span is a slice of that record's input and
+lands on `segmented:*` token edges.
 
 `GEO` is mapped to `GPE`. Its surfaces include Burgundy, Croatia, and
 Venice. `LOCATION` stays `Location`; its surfaces include landscapes and
@@ -1279,14 +1285,14 @@ mapped onto the dotted ACE spellings already in the label file, such as
 
 | corpus | train | val | test | entities | triggers | arguments |
 |---|--:|--:|--:|--:|--:|--:|
-| mee_english | 10,394 | 1,300 | 1,300 | 190,571 | 17,642 | 13,533 |
-| mee_spanish | 2,614 | 327 | 327 | 48,001 | 6,064 | 802 |
-| mee_portuguese | 1,196 | 150 | 148 | 25,463 | 1,953 | 12,283 |
-| mee_polish | 3,574 | 446 | 447 | 62,970 | 10,875 | 3,393 |
-| mee_turkish | 3,581 | 448 | 448 | 38,459 | 8,385 | 1,416 |
-| mee_hindi | 1,195 | 149 | 150 | 18,797 | 1,810 | 2,117 |
-| mee_japanese | 1,177 | 147 | 147 | 19,166 | 2,152 | 3,394 |
-| mee_korean | 1,186 | 148 | 150 | 12,506 | 1,125 | 1,742 |
+| mee_english | 10,394 | 1,300 | 1,300 | 190,519 | 17,568 | 13,507 |
+| mee_spanish | 2,614 | 327 | 327 | 48,001 | 6,046 | 802 |
+| mee_portuguese | 1,196 | 150 | 148 | 25,374 | 1,928 | 12,090 |
+| mee_polish | 3,574 | 446 | 447 | 62,109 | 10,859 | 3,374 |
+| mee_turkish | 3,580 | 448 | 448 | 38,458 | 8,348 | 1,409 |
+| mee_hindi | 1,195 | 149 | 150 | 18,793 | 1,799 | 2,109 |
+| mee_japanese | 1,177 | 147 | 147 | 19,164 | 2,043 | 3,274 |
+| mee_korean | 1,186 | 148 | 150 | 12,504 | 1,124 | 1,741 |
 
 The detector calls 12,962 English records `eng` (99.75%), 3,263 Spanish
 records `spa` (99.85%), 1,493 Portuguese records `por` (99.93%), 4,464
