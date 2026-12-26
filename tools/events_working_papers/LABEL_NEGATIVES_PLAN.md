@@ -1,5 +1,7 @@
 # Label negatives: implementation plan
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 **Status: BUILT, RUN, MEASURED — and the 2026-09-18 verdict is CONFOUNDED AND REOPENED.**
 
 **Status update 2026-10-24:** the reopened question was answered: `absneg2` (3rd attempt, the first legal comparison, 2026-09-21) gives event_argument strict **+0.0376** at classification **-0.1977**, unshippable; `absneg4-roles` (pool scoped to event roles, 2026-09-22) is NEGATIVE and worse than the null. What shipped instead is the menu DOSE: the dose A/B (dose 20 vs 1, 2026-10-07, [[MENU_SPEC]] s8) is POSITIVE with no gold-menu cost, eb21 and the eb22 series train at dose 20 per dimension with `negative_pools: auto`, and the role-list leak in those negatives (menu poison, s5g here) is fixed by `negative_gold_full_roles` (rolesym A/B POSITIVE 2026-10-18).

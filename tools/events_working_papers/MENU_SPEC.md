@@ -1,5 +1,7 @@
 # Menus: score, calibrate and train against the question production asks
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 **Status:** STEP 1 BUILT and STEP 3 (dose A/B) RUN 2026-10-07 -- POSITIVE (section 8). Step 2 skipped by the user (the control arm is the baseline). Was SPEC 2026-10-07. Decisions so far are the user's (section 3). This is
 TODO #23 (full menu over-fires) turned into a plan. The plan is cheapest-first: step 2 is free,
 and the GPU A/B (step 3) runs only if step 2 shows a material gap.

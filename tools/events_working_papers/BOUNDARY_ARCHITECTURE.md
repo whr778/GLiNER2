@@ -1,5 +1,7 @@
 # The Boundary Architecture — How It Works, End to End
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 Status: reference (implementation-verified 2026-09-08 against `merge/main-20260805`;
 counts, §6 cardinality, §11 decode result and §13 items 10-11 re-checked against the code
 that day — every number in §12 was recounted rather than carried forward).

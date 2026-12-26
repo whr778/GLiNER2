@@ -1,5 +1,7 @@
 # LDC datasets
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 LDC corpora are usable for research only under an LDC license. They are not
 redistributed, not mirrored to the Hub, and not downloaded by
 `run_all_converters.sh`. Convert from a licensed copy already on disk.

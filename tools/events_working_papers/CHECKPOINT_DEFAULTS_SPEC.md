@@ -1,5 +1,7 @@
 # Checkpoint defaults: the library applies what config.json already stores
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 **Status:** SPEC 2026-10-05, not built. Fixes the library side of 63eb320, which taught only the viewer.
 
 ## 1. The gap (measured)

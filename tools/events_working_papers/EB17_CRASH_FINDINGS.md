@@ -1,5 +1,7 @@
 # eb17-best crash -- diagnosis state 2026-09-21
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 ## What happened
 - Crashed 22:03:18 UTC, rc=1, at optimizer step 6,930/63,270 (epoch 0.50), ~1h32m in.
 - `ValueError: record 'record' declares anchor 'type' but no matching field query was

@@ -1,5 +1,7 @@
 # One label style: Title_Snake for every training label
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 **Status:** BUILT 2026-10-07 (section 8): `labels/unified-full-v3.yaml` is generated, reviewed and gated; no config uses it yet. Was SPEC 2026-10-07. Decisions so far are the user's (section 3); the four review
 files in `label_style/` are awaiting the user's `decision` column. Labels are an INPUT to GLiNER2, so
 this changes what the model reads: it needs a new label file (v3) and a NEW BASE. No warm start from

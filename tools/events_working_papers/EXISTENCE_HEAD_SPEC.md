@@ -1,5 +1,7 @@
 # Existence head for natural-mode event records: specification
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 **Status:** spec only, 2026-10-04. Nothing built. **Build after the p3arg result** (see Prerequisite).
 
 **Status update 2026-10-24:** the prerequisite FAILED: on eb18 + p3arg-hard, wrong-trigger attachments are dominated by FALSE TRIGGERS and arguments do not vouch for their trigger after the hard role loss ([[EXPERIMENT_CATALOG]] 2026-10-04, "existence-head precondition fails"). Decode-time pooling of boundary variants was built instead. Not built, not planned.

@@ -1,5 +1,7 @@
 # Arguments inside the trigger
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 **Status:** measured 2026-11-20. A count of gold spans, so the same file reprints the same fraction. ACE 2005 is not on this machine, and its inside share is not in the table.
 
 This is the record for annotation guidelines. The inside share of a corpus is fixed by how that corpus defines the trigger. A training mix that never says which definition it used is mixing two tasks under one role label.

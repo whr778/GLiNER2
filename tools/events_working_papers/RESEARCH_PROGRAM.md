@@ -6,10 +6,12 @@
 
 ¹ Project author and maintainer  ·  ² AI assistant (Google, Gemini) — diagnosis, architecture, experiments, and drafting  ·  ³ AI assistant (Anthropic, Claude Opus 5) — design, implementation, and drafting
 
-*Programme map, revision of 2026-11-05. States the unifying thesis, the four papers it
-decomposes into, what is established (including the September–November 2026 document-level
-event and coreference line, `eb17` through `eb22g`), and what is still open. Numbers quoted
-here are summaries; each one's primary record is the working paper cited beside it.*
+*Programme map, revision of 2026-12-26. States the unifying thesis, the papers it
+decomposes into, what is established (including the September–December 2026 document-level
+event and coreference line, `eb17` through `eb23a` / EV36, with `eb25b` and `eb26a`
+unpublished), and what is still open. The events synthesis is `WHITE_PAPER_EVENTS.md`.
+Numbers quoted here are summaries; each one's primary record is the working paper cited
+beside it.*
 
 ---
 
@@ -109,7 +111,7 @@ halving the abstention weight — and neither moved it.
 precision figure from a schema-driven task is uninterpretable without stating what the model
 was offered.
 
-### 2g. Document-level event extraction with coreferent clusters (`eb17` → `eb22g`, 2026-09-15 to 2026-11-05)
+### 2g. Document-level event extraction with coreferent clusters (`eb17` → `eb23a` / EV36, 2026-09-15 to 2026-12-26)
 
 **Established.** Between September and November 2026, the programme traced and solved four
 compounding bottlenecks that had held `event_argument` strict micro-F1 near `0.06–0.10`
@@ -173,6 +175,17 @@ even when relaxed argument micro-F1 reached `0.50–0.59` (`PAPER_3_DOCUMENT_EVE
    fair **`0.5920`**), **`0.3256`** on `relation` (relaxed **`0.4351`**), **`0.7072`** on
    `classification`, **`0.2953`** on `structure` (relaxed **`0.3286`**), **`0.5644`**
    `overall` (relaxed **`0.6323`**), and **`0.2953`** `head_min`.
+
+**After `eb22g` (2026-11-09 to 2026-12-26).** `eb23a` added `strip_bare_space_subword`,
+record-field width 48, pair-logit −10, and in-engine coref. Published
+`whr778/gliner2-eb23a` is the warm start since 2026-11-16. Same 20,602-document
+per-head blind test: `event_argument` strict micro-F1 **`0.4561`** (support 26,768),
+inside ±0.02 of `eb22g`. `expand_argument_coref: true` collapsed ACE argument F1;
+turning it off lifted a held-out read **`0.1346 → 0.4103`**. EV35/EV36 then showed
+zero-init span content, between-span context, and entity-to-role compatibility clear
+±0.02 on WikiEvents validation; the EV36 stack reached `model_schema` argument F1
+**`0.2646`**. `eb25b` and `eb26a` are unpublished. Placeholders:
+`WHITE_PAPER_EVENTS.md` §8.
 
 ## 3. What is not established
 
@@ -307,8 +320,9 @@ contrastive column loss (`record_link_mode: junction`), multi-mention trigger ow
 learned trigger/entity coreference (`TriggerLink`, `EntityCorefLink`, validation-calibrated
 cluster merging), occurrence-grouped coreferent argument compilation, and balanced
 positive-negative supervision (`pair_split_reduction`, split `_list_field_bce`, withheld
-unresolved roles) across the `eb17` → `eb22g` progression. Design and results:
-`PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`.
+unresolved roles) across the `eb17` → `eb22g` progression, then `eb23a` and EV35/EV36.
+Design and results: `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`. The single events synthesis,
+including the temporal research-line summary, is `WHITE_PAPER_EVENTS.md`.
 
 Papers 1, 2, and 3 share the framing in §1 and cross-cite.
 
@@ -356,7 +370,8 @@ The working papers are the primary record; this map is a summary of them.
 |---|---|
 | `PAPER_0_FOUNDATION.md` | Paper 0 — substrate, head-init finding, data-integrity audit |
 | `JOINT_IE_SCALING.md` | Paper 2 — joint decoding, 137K scaling curve, 30% replay, the three silent defects |
-| `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md` | Paper 3 — document-level events with coreferent clusters, relational junction scoring, and balanced positive-negative supervision (`eb17` → `eb22g`) |
+| `WHITE_PAPER_EVENTS.md` | Events white paper — temporal research-line summary, mechanisms, comparable mixed-test table, `eb25b`/`eb26a` placeholders |
+| `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md` | Paper 3 — document-level events with coreferent clusters, relational junction scoring, and balanced positive-negative supervision (`eb17` → `eb23a` / EV36) |
 | `JOINT_IE_DESIGN_RECORD.md` | Paper 2's build record — decisions, wiring map, cost model |
 | `EVENT_LINE.md` | **line 3** — full event support on the record head: incumbent, risk register, and diagnostic trail |
 | `JUNCTION_LAYER_SPEC.md` | gated bilinear + geometry trigger×argument junction layer and contrastive column loss |

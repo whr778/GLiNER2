@@ -1,5 +1,7 @@
 # Coreferent triggers: every mention of an event owns its arguments
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 **Status:** 3a BUILT + traced 2026-10-06 (opt-in `record_coreferent_ownership`); 3b-i BUILT, traced NEGATIVE, left off; 3b-ii BUILT (`COREFERENT_LINK_SPEC.md`). eb20 trains 3a + 3b-ii, merge off until its threshold is picked. See section 7. Priority: before the English v2 annotations, or with them
 (`ENGLISH_ANNOTATION_SPEC.md`). Those annotations list every coreferent trigger per event.
 

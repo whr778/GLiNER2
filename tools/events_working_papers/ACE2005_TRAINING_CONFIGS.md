@@ -1,5 +1,7 @@
 # ACE 2005 Training Configs: Architecture, Diffs, and Execution Order
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work. Later-base ACE recipes live beside this file: `ace2005-eb25{a,b}-*` and `ace2005-eb26a-*` (mention-level and document `coref_clusters` enable/ignore). `eb26a` inherits EV35/EV36 flags from the checkpoint.
+
 **Status:** prepared 2026-11-23 alongside the six configs in `tools/train/config/ace2005/`. Every setting below was verified against the live training/loss/eval code (`tools/train/train.py`, `gliner2/configuration.py`, `gliner2/training/trainer.py`, `gliner2/models/boundary/{model,records}.py`) and traced against `whr778/gliner2-eb23a/config.json`.
 
 **Standing measurement rules:**

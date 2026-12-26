@@ -1,5 +1,7 @@
 # Event arguments and mention-coreference clusters
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 **Status:** as built on `merge/upstream-20261014`, 2026-12-03. This describes the code that joins an event argument to an entity-mention cluster. It is the mention path. `TriggerLink` scores pairs of triggers of one event type and is specified in `COREFERENT_LINK_SPEC.md`. `event_cluster_argument` strict micro-F1 grades those trigger clusters. It does not grade this link.
 
 Two steps run, and they do not share a decision. Training can copy a gold cluster's other mentions onto a role. At inference, `MentionLink` clusters predicted mentions and a later span match writes `coref_cluster` onto each predicted argument. The junction that assigns a span to a role never reads that id.

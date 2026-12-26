@@ -1,5 +1,7 @@
 # Option 2 — typed constraints on event role edges
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 **Status: STEPS 1-4 BUILT, RUN AND MEASURED 2026-09-20. Step 5 (the trained A/B) is the
 remaining question.** Written 2026-09-19 as a plan; the gating on option 4 was overtaken when
 option 4 measured NEGATIVE but for a regime reason (see [[OPTION_4_ROLE_TO_ENTITY]]).

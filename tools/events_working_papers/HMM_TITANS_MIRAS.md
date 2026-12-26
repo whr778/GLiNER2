@@ -1,5 +1,7 @@
 # HMM x Titans/MIRAS, assessed against what we measured
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 *Parts 1-2 of this note were pasted third-party output describing the idea. They were
 retired 2026-09-07 into `PROJECT_HISTORY.md`; the assessment below is this project's own
 and rebuts their premise. See the history for what was removed and why.*

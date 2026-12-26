@@ -1,5 +1,7 @@
 # Outcome-supervised RL for event training
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 **Status:** proposal, 2026-12-23. Nothing in this paper has been built, and no RL arm has been scored. Figures quoted from earlier runs keep their original metric names. The EventRL numbers below are the source paper's ACE05 results, not measurements on this fork.
 
 Companion to [[PAPER_3_DOCUMENT_EVENTS_AND_COREF]] (document-level event records), [[EVENT_ARGUMENT_DIAGNOSIS]] (strict argument F1 and the trigger link), [[MENU_SPEC]] (full-menu over-fire), and [[LIFE_OF_A_SAMPLE]] (the training path a sample actually takes). Source paper: Gao et al., [EventRL: Enhancing Event Extraction with Outcome Supervision for Large Language Models](https://huggingface.co/papers/2402.11430), arXiv:2402.11430. Open item: [[TODO]] row 52.

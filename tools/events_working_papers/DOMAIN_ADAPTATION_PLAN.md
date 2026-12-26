@@ -1,5 +1,7 @@
 # Domain-adapting mmBERT: plan, constraints, and what would make it worth doing
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 **Status: NOT STARTED. Still deliberately held — but the stated gate has now PASSED, so the
 hold is a choice rather than a dependency.** *(Still not started as of 2026-10-24; the event line went to the eb21/eb22 bases and the eb22c autopsy instead -- [[EXPERIMENT_CATALOG]].)* The gate was the `casualty_ml` run finishing and
 the EKF gates being re-tested against it: `casualty_ml` completed 2026-09-03 and gates 3+4

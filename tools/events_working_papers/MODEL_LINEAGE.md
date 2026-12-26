@@ -11,7 +11,7 @@
 > the record of what was measured and believed at the time; do not compare new results
 > against them.
 
-Status: index. Date: 2026-08-17; Stage 6 extended **2026-11-06** through **`eb22g`** (`PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`). `tools/train/config/` holds 251 YAML files (66 under `base/`); the stages below cover the ones that are links in a lineage.
+Status: index. Date: 2026-08-17; Stage 6 extended **2026-12-26** through **`eb26a`** (`WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`). `eb25b` and `eb26a` are unpublished.
 
 Every model we trained is a chain: some base checkpoint, then one or more training stages,
 each stage a YAML in `tools/train/config/`. This document walks those stages in the order
@@ -61,7 +61,7 @@ two are not interchangeable — warm-starting across them raises `ArchitectureMi
                                                      |
                                                      +--[Stage 4]--> {maven,casie}-tier2-{control,eventrecords}
 
-  D. mmBERT event-record + junction + coref line (Paper 3 — the eb17..eb22g spine)
+  D. mmBERT event-record + junction + coref line (Paper 3 — the eb17..eb26a spine)
      jhu-clsp/mmBERT-base
         --[Stage 6]--> eb17-best --> eb18-balanced --> eb19 (junction) --> eb21 (negatives k=20, coref links)
                                                                              |
@@ -69,17 +69,21 @@ two are not interchangeable — warm-starting across them raises `ArchitectureMi
                                                                              |
                                                                              +--> eb22b --> eb22c (offset gold)
                                                                                               |
-                                                                                              +--> eb22d (coref MLP 64, bce)
-                                                                                                     |
-                                                                                                     +--> eb22e (zero-init span residuals)
-                                                                                                            |
-                                                                                                            +--> eb22f (split role BCE + withhold)
-                                                                                                                   |
-                                                                                                                   +--> eb22g (pair_split_reduction + occurrence/coref grouping)
+                                                                                              +--> eb22d --> eb22e --> eb22f --> eb22g
+                                                                                                                              |
+                                                                                                                              +--> eb23a (bare-space strip, width 48)
+                                                                                                                                     |
+                                                                                                                                     +--> eb24a (expand_argument_coref false; unpublished)
+                                                                                                                                            |
+                                                                                                                                            +--> eb25a (segmented:*, multilingual; unpublished)
+                                                                                                                                                   |
+                                                                                                                                                   +--> eb25b (nuner_full train_only; unpublished)
+                                                                                                                                                          |
+                                                                                                                                                          +--> eb26a (EV35/EV36 #1a+#1b+#2; unpublished)
 ```
 
 Chain C is the 137K scaling spine (`JOINT_IE_SCALING.md`); Chain D is the document-level
-event and coreference spine (`PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`), culminating in `eb22g`.
+event and coreference spine (`WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`).
 
 ---
 
@@ -279,7 +283,7 @@ instead (see its own row).
 | eb18-balanced | English event supervision, reach, capacity, global_decode; best epoch 4 of 5 | provisional: under-trained (the LR ran out with the metric still rising) |
 | eb19 | the junction, hard role negatives, identity proposal gold; hand-stopped at epoch 7; warm-start base of the 2026-10 menu A/Bs | **judged broken** (2026-10-14); not a baseline to beat |
 | eb20 | — | **skipped** after a critical discovery |
-| **eb21** | from scratch: label negatives at dose 20 (MENU_SPEC s8-9), unified-full-v3 labels (Title_Snake), the news55 app menu for eval, the entity-shuffle fix (be581a1), on the fastino v2.1.0 merge (`merge/upstream-20261014`; contained-span dedupe on) | **the base going forward**: the most likely usable events architecture |
+| **eb21** | from scratch: label negatives at dose 20 (MENU_SPEC s8-9), unified-full-v3 labels (Title_Snake), the news55 app menu for eval, the entity-shuffle fix (be581a1), on the fastino v2.1.0 merge (`merge/upstream-20261014`; contained-span dedupe on) | superseded by `eb22g` / `eb23a` |
 | corefC-control / -treatment / -treatment-free | warm eb21, 2 epochs: 34% exact replay + the bought LLM news coref; entity-coref link weight 0 / 0.3 / 0.3 + GUM/LitBank/GAP ([[COREF_DATA_SOURCES]]) | **DONE 2026-10-16**: treatment link learns news pronouns (AUC 0.811 vs 0.685); eb21 heads inside the floor; GUM/LitBank/GAP dropped |
 | rolesym-control / -treatment | warm eb21, 2 epochs: exact eb21 replay without casie/rams_merged/wikievents + those three in full; ONLY `negative_gold_full_roles` differs ([[MENU_SPEC]] s10, [[LABEL_NEGATIVES_PLAN]] s5g) | **DONE 2026-10-18, POSITIVE**: news55 event_type F1 0.153 -> 0.541, poison gone on CASIE (2 -> 72 hits), heads inside the floor |
 | eb22 (option A) | warm eb21 = rolesym-treatment + corefC-treatment | **CRASHED** at step 5,779 (coref clusters matched by text; fixed 590d038); not restarted |
@@ -290,7 +294,13 @@ instead (see its own row).
 | `life-mdeberta-wikievents` | `microsoft/mdeberta-v3-base` (`512` window) with the `eb22d` boundary/record head on `wikievents_off`, 30 epochs (`trace/life-mdeberta-wikievents.yaml`) | **DONE 2026-10-28** (`whr778/gliner2-life-mdeberta-wikievents`): val @0.1 strict micro F1 entity 0.3746, event_type 0.1825, trigger 0.1487, argument 0.0107 |
 | **eb22e** | eb22d + `span_residual_zero_init: true` + `enable_rotary_endpoints: false` (`make_eb22e_config.py`) | **DONE (epoch 1)** on 1x H100 (`whr778/gliner2-eb22e-epoch`): entity 0.4262 (+0.064 vs eb22d), structure 0.2231 (+0.054), trigger 0.1608, argument 0.0755 at threshold 0.1. Paired role-candidate probe (`probe_role_candidates.py`): 97.1% of gold role fillers are candidates under scheduled injection 0.9559 (median assignment P 0.0155), dropping to 38.3% with injection off |
 | **eb22f** | eb22e + split role-loss mean (`_list_field_bce`), withhold unresolved gold roles, mask overlapping partial-match candidates, `record_drop_anchor_field_loss: true`, assignment-score format gate (`make_eb22f_config.py`) | **DONE (epoch 1)** on 4x H100 (`whr778/gliner2-eb22f-epoch`), preceded by A10 64-doc overfit (`overfit-events-eb22e`, argument F1 @0.5 +0.055 on CASIE, +0.266 on CMNEE; median gold role P 0.032 -> 0.554 CASIE, 0.508 -> 0.920 CMNEE). Full mix epoch 1: entity 0.4679 (+0.042 vs eb22e), relation 0.1665 (+0.034), trigger 0.1619, argument 0.0767 at 0.1 (confirmed proposal reachability was the remaining bottleneck) |
-| **eb22g** | eb22f + `pair_split_reduction: true`, `hard_negative_keep_all_when_absent: false`, `remove_events_prob: 0.0`, occurrence/coref target grouping in `RecordFieldTarget.values` (`make_eb22g_config.py`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`) | **DONE (`bcfe500c`, `whr778/gliner2-eb22g` + `checkpoint-epoch-1..5` + `whr778/gliner2-eb22g-final`)**: preceded by A100 64-doc overfit (`overfit-events-eb22g`, lifting @0.5 strict micro F1 to `0.5210` trigger / `0.4319` argument on CASIE and `0.9394` trigger / `0.8005` argument on CMNEE). Full-mix Epoch 5 val @0.5 strict micro F1: `event_argument` **0.3038** (`0.3046` Ep 4; relaxed **0.5342**, fair **0.5221**; 4.85x `eb22d` Ep 2), `event_trigger` **0.5720** (R=0.7399, fair **0.5980**), `event` **0.6314** (relaxed **0.6858**), `event_cluster` **0.5735**, `event_cluster_argument` **0.2614** (`0.2655` Ep 4), `entity` **0.3703** (relaxed **0.4466**), `relation` **0.2443** (relaxed **0.3130**), `structure` **0.2712**, `classification` **0.7210**, `overall` **0.4178**, `head_min` **0.2443**. **20,602-record blind test** (per-head thresholds `entity=0.9, relation=0.3, classification=0.9, structure=0.7, event=0.7`): `event_type` **0.9414**, `event_trigger` **0.6994** (`0.7227` @0.9, relaxed **0.7167**, fair **0.7222**, OneIE `trigi` **0.7835**), `event_argument` **0.4637** (relaxed **0.5985**, fair **0.5901**, OneIE `argi` **0.5385** / `argc` **0.5297**), `event_cluster` **0.6753** (`0.7044` @0.9), `event_cluster_argument` **0.3699**, `entity` **0.5337** (relaxed **0.6063**), `relation` **0.3256** (relaxed **0.4351**), `classification` **0.7072**, `structure` **0.2953** (relaxed **0.3286**), `overall` **0.5644** (relaxed **0.6323**), `head_min` **0.2953**. **New base for downstream EKF models** |
+| **eb22g** | eb22f + `pair_split_reduction: true`, `hard_negative_keep_all_when_absent: false`, `remove_events_prob: 0.0`, occurrence/coref target grouping in `RecordFieldTarget.values` (`make_eb22g_config.py`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`) | **DONE (`bcfe500c`, `whr778/gliner2-eb22g`)**: 20,602-record blind test per-head `event_argument` strict micro-F1 **0.4637** (relaxed **0.5985**, fair **0.5901**), `event_trigger` **0.6994**. Superseded as warm start by `eb23a` on 2026-11-16 |
+| **eb23a** | eb22g + `strip_bare_space_subword`, `record_field_max_tokens: 48`, `record_field_min_pair_logit: -10.0`, in-engine coref (`make_eb23a_config.py`) | **DONE** (`whr778/gliner2-eb23a`, 2026-11-15). Same-support per-head argument F1 **0.4561** (inside ±0.02 of eb22g). Warm start for every event fine-tune since 2026-11-16 |
+| **eb24a** | eb23a + `expand_argument_coref: false`, decode coref copy `none`, boost `0.0` | generated, unpublished, not on the Hub |
+| **eb25a** | eb24a + `segmented:*` and the language corpora; val/test grow | unpublished. Not comparable to eb24a |
+| **eb25b** | eb25a train mix + `nuner_full` train_only; val/test = eb24a; events loss weight 2.0 | unpublished. Author: better than eb25a. Metrics: `WHITE_PAPER_EVENTS.md` §8.1 |
+| **eb25b-balanced** | one-pass label-balanced probe of the eb25b mix | **DONE** (`whr778/gliner2-eb25b-balanced`, 2026-12-22). Gold-menu `@0.9` argument F1 `0.0579` (support 20,827). Not the full-mix eb25b |
+| **eb26a** | eb25b + EV35/EV36 `#1a+#1b+#2`; `#5` and `#3` held out | unpublished. Author: better than anything previous. Metrics: `WHITE_PAPER_EVENTS.md` §8.2 |
 
 Entity and classification scores do not compare across eb21 and earlier bases. eb21's training data differs by
 the entity position fix, the classification gold-as-negative fix (22.6% of views) and the contained-span dedupe
@@ -335,6 +345,8 @@ Given a checkpoint, walk up:
 | `whr778/gliner2-eb22e-epoch` | `base/eb22e.yaml` | `jhu-clsp/mmBERT-base` (raw, epoch 1) |
 | `whr778/gliner2-eb22f-epoch` | `base/eb22f.yaml` | `jhu-clsp/mmBERT-base` (raw, epoch 1, 4x H100) |
 | `whr778/gliner2-eb22g` | `base/eb22g.yaml` | `jhu-clsp/mmBERT-base` (raw, 5 epochs) |
+| `whr778/gliner2-eb23a` | `base/eb23a.yaml` | `jhu-clsp/mmBERT-base` (raw, 5 epochs) |
+| `whr778/gliner2-eb25b-balanced` | `base/eb25b-balanced.yaml` | `jhu-clsp/mmBERT-base` (raw, one pass) |
 
 **A config is not a permanent record of the run that used it.** `pretrained:` gets re-pointed
 between arms and the previous value leaves no trace in git if the edit was never committed —
@@ -364,7 +376,8 @@ number in a table is not a substitute, and re-measuring the incumbent costs one 
 ## Related
 
 - [[RESEARCH_PROGRAM]] — which working paper feeds which of the four papers
-- [[PAPER_3_DOCUMENT_EVENTS_AND_COREF]] — Paper 3, synthesizing the `eb17` → `eb22g` event and coreference line
+- [[WHITE_PAPER_EVENTS]] — events white paper, temporal research-line summary
+- [[PAPER_3_DOCUMENT_EVENTS_AND_COREF]] — Paper 3, synthesizing the `eb17` → `eb23a` / EV36 event and coreference line
 - [[PIPELINES]] — the inference path these models are deployed into
 - [[BOUNDARY_ARCHITECTURE]] — what the boundary head actually does with these configs
 - [[PROJECT_HISTORY]] — chronological record, including the decisions later overturned

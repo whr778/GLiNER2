@@ -1,5 +1,7 @@
 # Flipped-gate GEGLU (fg-GEGLU): spec, math, and a toy read
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 2026-10-23. Status: module built and tested (`gliner2/models/boundary/flipped_gate.py`), **not wired to any head**;
 toy evidence only. This note exists so the idea is not re-run from the wrong inference rule and dropped (which is what
 the first toy run would have concluded).

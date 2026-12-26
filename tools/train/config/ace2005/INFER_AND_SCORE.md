@@ -4,7 +4,7 @@ Concise reference for running `tools/infer.py`, `tools/train/score_predictions.p
 
 ## Choose the gold format before decoding
 
-- **Document runs** (`ace2005-eb25{a,b}-doc-coref-{enable,ignore}.yaml`): use `data/ace2005_doc_{eng,ara,zho}.val.jsonl` rebuilt with `convert_ace2005.py --offsets --merge-event-mentions`. One ACE event ID owns all its triggers. Document checkpoints reject Office side lists and mention-level gold. Both arms train TriggerLink (weight `0.3`) and decode with `record_merge_coreferent: link` at a fixed sigmoid probability of `0.5`. Do not override it or use `eval.coref_calibration` to reread raw splits. Full-document validation scores the assembled predictions; links are predicted within each encoder window.
+- **Document runs** (`ace2005-eb25{a,b}-doc-coref-{enable,ignore}.yaml` and `ace2005-eb26a-doc-coref-{enable,ignore}.yaml`): use `data/ace2005_doc_{eng,ara,zho}.val.jsonl` rebuilt with `convert_ace2005.py --offsets --merge-event-mentions`. One ACE event ID owns all its triggers. Document checkpoints reject Office side lists and mention-level gold. Both arms train TriggerLink (weight `0.3`) and decode with `record_merge_coreferent: link` at a fixed sigmoid probability of `0.5`. Do not override it or use `eval.coref_calibration` to reread raw splits. Full-document validation scores the assembled predictions; links are predicted within each encoder window.
 - **Mention runs** (the other examples below): use single-trigger gold, e.g. `data/ace2005_eng.val.jsonl`. Do not pass `--merge-coreferent link`; merged events do not match these targets.
 - **Entity coreference** is separate from trigger merging. For `enable`, `--include-coref` requests MentionLink on the same encoded states as validation, using the checkpoint's logit threshold. Document checkpoints with a non-null `entity_coref_threshold` request it automatically. For `ignore`, omit the flag: the saved threshold is null. Do not use `--entity-coref FLOAT` for this comparison; it re-encodes the text separately.
 
@@ -106,7 +106,7 @@ for arm in enable ignore; do
 done
 ```
 
-Repeat with `eb25b` or the other languages using distinct output paths. Verify `coreferent merge link` in both logs and `'include_coref': True` only on `enable`. Inspect event cluster F1 and event cluster argument F1 alongside strict event argument F1. Compare only identical document splits; reserve blind test for the final score.
+Repeat with `eb25b`, `eb26a`, or the other languages using distinct output paths. Verify `coreferent merge link` in both logs and `'include_coref': True` only on `enable`. Inspect event cluster F1 and event cluster argument F1 alongside strict event argument F1. Compare only identical document splits; reserve blind test for the final score.
 
 ## Shared decode flags
 

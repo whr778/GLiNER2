@@ -5,16 +5,16 @@
 ¹ Project author and maintainer  ·  ² AI assistant (Google, Gemini) — diagnosis, architecture, experiments, and drafting  ·  ³ AI assistant (Anthropic, Claude Opus 5) — design, implementation, and drafting
 
 **Paper 3 of the research programme stated in `RESEARCH_PROGRAM.md`.** Drafted 2026-11-05,
-updated 2026-11-10 (`bcfe500c` / `5022650`, `whr778/gliner2-eb22g`) and **2026-12-23** (`0dc46b33` / `17d1c1d2`,
-`EV35` 8-arm parallel A100 attribution + `EV36` combined confirmation on `whr778/gliner2-eb23a`:
-zero-init entity-to-role seeding + compatibility `+0.0295` val F1, prefix-sum interior + between-span
+updated 2026-11-10 (`bcfe500c` / `5022650`, `whr778/gliner2-eb22g`), **2026-12-23** (EV35/EV36),
+and **2026-12-26** (`whr778/gliner2-eb23a` published blind test written back: same-support
+per-head `event_argument` strict micro-F1 **`0.4561`**, inside ±0.02 of `eb22g` **`0.4637`**;
+`eb25b` / `eb26a` placeholders in `WHITE_PAPER_EVENTS.md` §8). EV35/EV36: zero-init
+entity-to-role seeding + compatibility `+0.0295` val F1, prefix-sum interior + between-span
 context `+0.0265` val F1 / `+0.0312` `gold_menu` test F1, interior span content `+0.0256` val F1,
 structural containment/IoU/sentence geometry `+0.0172` val F1 / `+0.0181` `model_schema` test F1 vs
-shared `ev35-wiki-control` ±0.02 F1 floor, and combined `ev36-wiki-combo` `#5+#1ab+#2` with
-checkpointed junction/coref `-98.45%` autograd memory reaching `+0.0322` val F1 / `+0.0249`
-17-point calibrated val F1 and **`0.2646`** `model_schema` blind-test F1 vs `0.2507` matched
-`ev36-wiki-control`, sub-additively; KAIROS ontology prompt descriptions null on argument F1 and
-`-0.0414` on trigger F1; full numbers in `EXPERIMENT_CATALOG.md` 2026-12-23).
+shared `ev35-wiki-control` ±0.02 F1 floor, and combined `ev36-wiki-combo` `#5+#1ab+#2` reaching
+**`0.2646`** `model_schema` blind-test F1 vs `0.2507` matched control. The single events
+synthesis is `WHITE_PAPER_EVENTS.md`.
 
 *Companion to `PAPER_0_FOUNDATION.md` (the GLiNER2 substrate and head-initialisation
 curve), `JOINT_IE_SCALING.md` (Paper 2 — the boundary-head data-scaling curve and
@@ -704,6 +704,21 @@ and its BPE merge table forbids merging `'▁'` with digits (`0`–`9`). Because
   `len(subs) > 1 and subs[0] in ("▁", "Ġ")`, eliminating 100% of bare `'▁'` pooling on
   numbers and CJK characters and shortening CJK subword sequences by ~19%.
 
+### 6.5 `eb23a` published blind test, coref-expansion repair, and the unpublished later bases (2026-12-26)
+
+`whr778/gliner2-eb23a` (Hub lastModified 2026-11-15) scored the same 20,602-document
+gold-menu blind test as `eb22g`. Per-head thresholds `entity=0.9, relation=0.3,
+classification=0.9, structure=0.9, event=0.7`: `event_type` strict micro-F1 **`0.9259`**,
+`event_trigger` **`0.6766`**, `event_argument` **`0.4561`** (relaxed **`0.5909`**, fair
+**`0.5825`**, support 26,768). Deltas vs `eb22g`: argument `-0.0076` (inside ±0.02),
+trigger `-0.0228`, type `-0.0155`. The card's global `@0.9` argument F1 `0.3197` is a
+different operating point.
+
+`expand_argument_coref: true` on records that carry `coref_clusters` inflated WikiEvents
+gold and collapsed ACE argument F1. Turning expansion off lifted a held-out argument F1
+**`0.1346 → 0.4103`**. `eb24a` onward set the flag false. `eb25b` and `eb26a` are
+unpublished; fill `WHITE_PAPER_EVENTS.md` §8 when they finish.
+
 ---
 
 ## 7. Downstream Connection: Providing the Event Substrate for EKF/MHT
@@ -725,7 +740,8 @@ coreferent trigger/argument clustering, balanced positive-negative proposal and 
 supervision, candidate width/pair-logit filtering (`record_field_max_tokens: 48`,
 `record_field_min_pair_logit: -10.0`), and quantifier-preserving `head_spans` normalization,
 the event extraction front-end now meets the structural contract required for the EKF/MHT
-multi-event tracking pipeline (`PIPELINES.md` §5.3).
+multi-event tracking pipeline (`PIPELINES.md` §5.3). `whr778/gliner2-eb23a` is the warm
+start since 2026-11-16. `gate4` and `casualty-ml` remain untrained on that checkpoint.
 
 ---
 
@@ -781,9 +797,11 @@ multi-event tracking pipeline (`PIPELINES.md` §5.3).
 ### Datasets
 
 - Satyapanich, T., Ferraro, F., Finin, T. (2020). *CASIE: Extracting
-  Cybersecurity Event Information from Text.* AAAI.
-- Zhu, M., et al. (2024). *CMNEE: A Large-Scale Document-Level Event Extraction
-  Dataset based on Open-Source Chinese Military News.* LREC-COLING.
+  Cybersecurity Event Information from Text.* AAAI, 34(05), 8749–8757.
+  https://doi.org/10.1609/aaai.v34i05.6401
+- Zhu, M., Xu, Z., Zeng, K., Xiao, K., Wang, M., Ke, W., Huang, H. (2024).
+  *CMNEE: A Large-Scale Document-Level Event Extraction Dataset based on
+  Open-Source Chinese Military News.* LREC-COLING.
   https://aclanthology.org/2024.lrec-main.299/
 - Li, S., Ji, H., Han, J. (2021). *Document-Level Event Argument Extraction by
   Conditional Generation* (WikiEvents). NAACL.
@@ -791,13 +809,17 @@ multi-event tracking pipeline (`PIPELINES.md` §5.3).
 - Ebner, S., Xia, P., Culkin, R., Rawlins, K., Van Durme, B. (2020).
   *Multi-Sentence Argument Linking* (RAMS). ACL.
   https://aclanthology.org/2020.acl-main.718/
-- Wang, X., et al. (2020). *MAVEN: A Massive General Domain Event Detection
+- Wang, X., Wang, Z., Han, X., Jiang, W., Han, R., Liu, Z., Li, J., Li, P.,
+  Lin, Y., Zhou, J. (2020). *MAVEN: A Massive General Domain Event Detection
   Dataset.* EMNLP. https://aclanthology.org/2020.emnlp-main.129/
-- Tong, M., et al. (2022). *DocEE: A Large-Scale and Fine-grained Benchmark for
+- Tong, M., Xu, B., Wang, S., Han, M., Cao, Y., Zhu, J., Chen, S., Hou, L.,
+  Li, J. (2022). *DocEE: A Large-Scale and Fine-grained Benchmark for
   Document-level Event Extraction.* NAACL.
   https://aclanthology.org/2022.naacl-main.291/
-- Li, X., et al. (2020). *DuEE: A Large-Scale Dataset for Chinese Event
-  Extraction in Real-World Scenarios.* NLPCC.
+- Li, X., Li, F., Pan, L., Chen, Y., Peng, W., Wang, Q., Lyu, Y., Zhu, Y.
+  (2020). *DuEE: A Large-Scale Dataset for Chinese Event Extraction in
+  Real-World Scenarios.* NLPCC, LNCS 12431, 534–545.
+  https://doi.org/10.1007/978-3-030-60457-8_44
 - Zheng, S., Cao, W., Xu, W., Bian, J. (2019). *Doc2EDAG: An End-to-End
   Document-level Framework for Chinese Financial Event Extraction* (ChFinAnn).
   EMNLP-IJCNLP. https://aclanthology.org/D19-1032/
@@ -809,8 +831,31 @@ multi-event tracking pipeline (`PIPELINES.md` §5.3).
 - Luan, Y., He, L., Ostendorf, M., Hajishirzi, H. (2018). *Multi-Task
   Identification of Entities, Relations, and Coreference for Scientific
   Knowledge Graph Construction* (SciERC). EMNLP.
-- Luo, L., et al. (2022). *BioRED: A Rich Biomedical Relation Extraction
-  Dataset.* Briefings in Bioinformatics.
+  https://aclanthology.org/D18-1360/
+- Luo, L., Lai, P.-T., Wei, C.-H., Arighi, C. N., Lu, Z. (2022). *BioRED: A
+  Rich Biomedical Relation Extraction Dataset.* Briefings in Bioinformatics,
+  23(5), bbac282. https://doi.org/10.1093/bib/bbac282
+- Chen, Y., Zhou, T., Li, S., Zhao, J. (2025). *A dataset for document level Chinese
+  financial event extraction* (DocFEE). Scientific Data.
+  https://doi.org/10.1038/s41597-025-05083-9
+- Jarrar, M., Khalilia, M., Ghanem, S. (2022). *Wojood: Nested Arabic Named Entity
+  Corpus and Recognition using BERT.* LREC. https://aclanthology.org/2022.lrec-1.387/
+- Aljabari, A., Duaibes, L., Jarrar, M., Khalilia, M. (2024). *Event-Arguments
+  Extraction Corpus and Modeling using BERT for Arabic* (Wojood Hadath). ArabicNLP.
+  https://aclanthology.org/2024.arabicnlp-1.26/
+- Nguyen, T.-N., Tran, T.-B., Luu, T.-N., Nguyen, T. H., Nguyen, K.-H. (2024).
+  *BKEE: Pioneering Event Extraction in the Vietnamese Language.* LREC-COLING.
+  https://aclanthology.org/2024.lrec-main.217/
+- Bogdanov, S., Constantin, A., Bernard, T., Crabbé, B., Bernard, E. (2024).
+  *NuNER: Entity Recognition Encoder Pre-training via LLM-Annotated Data.* EMNLP.
+  https://aclanthology.org/2024.emnlp-main.660/
+- Gao, J., Zhao, H., Wang, W., Yu, C., Xu, R. (2024). *EventRL: Enhancing Event
+  Extraction with Outcome Supervision for Large Language Models.* arXiv:2402.11430.
+  https://arxiv.org/abs/2402.11430. The arm is unbuilt.
+- Carion, N., et al. (2020). *End-to-End Object Detection with Transformers.* ECCV.
+- Kalman, R. E. (1960). *A New Approach to Linear Filtering and Prediction Problems.*
+  Journal of Basic Engineering, 82(1), 35–45.
+- `WHITE_PAPER_EVENTS.md` — programme events synthesis, 2026-12-26.
 
 ---
 

@@ -1,5 +1,7 @@
 # Pre-registration: the 2020 Aegean Sea earthquake as the third event
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 Written 2026-08-25, BEFORE building the feed, so the result can falsify the hypothesis
 rather than be fitted to it.
 

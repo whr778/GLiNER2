@@ -1,5 +1,7 @@
 # Event forecasting: a pipeline proposal
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 **Status:** proposal, 2026-12-23. Nothing in this paper has been built as a forecast stage, and no forecast has been scored. Tracking numbers quoted below are the latest recorded EKF results; they measure how well the pipeline follows a reported quantity up to now.
 
 Companion to [[PIPELINES]] (as-built extraction and EKF maps), [[EKF_MHT_DESIGN]] (Paper 1, tracking and association), and [[PAPER_3_DOCUMENT_EVENTS_AND_COREF]] (document-level event records). Open item: [[TODO]] row 51.

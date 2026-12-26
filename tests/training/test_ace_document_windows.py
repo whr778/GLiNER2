@@ -26,7 +26,7 @@ def test_document_contract_applies_before_office_adaptation(tmp_path, document):
     path = tmp_path / "ace2005_doc_eng.train.jsonl"
     cfg_dir = Path(__file__).resolve().parents[2] / "tools/train/config/ace2005"
     configs = sorted(cfg_dir.glob("*-doc-coref-*.yaml"))
-    assert len(configs) == 4
+    assert len(configs) == 6
     try:
         for config in configs:
             cfg = yaml.safe_load(config.read_text(encoding="utf-8"))

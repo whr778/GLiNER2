@@ -1,5 +1,7 @@
 # Adding a language: the recipe, and the traps that cost us a weekend
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 Written 2026-09-05, from the Turkish build. Every step here exists because skipping it
 cost something measurable. The order matters: each step is a gate on the next.
 

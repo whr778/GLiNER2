@@ -1,5 +1,7 @@
 # Closure validity: event arguments, the boundary head, and the October 22 review
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 **Date**: 2026-10-25
 **Target**: Which closed argument and boundary results still stand, and which were closed by an instrument that could not fail.
 **Entrypoint**: [tools/train/train.py](tools/train/train.py)

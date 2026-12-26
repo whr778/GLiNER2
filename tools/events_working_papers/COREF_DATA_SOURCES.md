@@ -1,5 +1,7 @@
 # Coreference training data: sources, licenses, coverage
 
+**Status update 2026-12-26:** `eb23a` still trained with `expand_argument_coref: true`. From `eb24a` onward that flag is **false**: role targets stay local, and `MentionLink` still trains on `coref_clusters`. The three channels below describe the `eb22g`/`eb23a` recipe. Current line: `WHITE_PAPER_EVENTS.md`.
+
 **Status update 2026-11-06 (`eb22g`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`):** This document now covers all three coreference supervision channels active in `eb22g`:
 1. **Entity-mention coreference (`entity_coref_link: true`)** — trained on the four LLM-annotated news/event coreference corpora (`*_coref_llm`: **910,782 clusters, 1,808,625 mentions, 40.6% pronouns** across 27,152 train docs) plus `cmnee` and `wikievents`. The out-of-genre `gum_coref`, `litbank_coref`, and `gap_coref` corpora were dropped from training after `corefC` (`aab28b3`) and are retained as held-out out-of-genre evaluation splits.
 2. **Argument coreference expansion (`training.expand_argument_coref: true`)** — `expand_argument_coreferents` (`gliner2/processing/argument_coref.py`) attaches `coref_clusters` from the `*_coref_llm` records onto matching event records by normalized text (`11,335` event records matched in `eb22g`, `27,158` coref-only records retained for `entity_coref_link`), tagging coreferent argument mentions with `_coref_group` so `_build_record_field_target` compiles them as **span alternatives of a single required filler** (`len(ft.values) = 1`, fixed in `0607b29`).

@@ -1,5 +1,7 @@
 # Learned trigger x trigger link: one event per coreferent cluster at decode
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 **Status:** BUILT 2026-10-06 (section 9), opt-in; eb20 trains it at the user's office (section 10). Gates 3-5 wait for the trained link. This is `COREFERENT_OWNERSHIP_SPEC.md` 3b-ii. It replaces
 3b-i, the merge on shared high-scoring arguments, which traced NEGATIVE.
 

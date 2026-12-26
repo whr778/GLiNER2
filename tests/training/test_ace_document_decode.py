@@ -38,7 +38,7 @@ def _arm(base, mode):
     return cfg, config, model
 
 
-@pytest.mark.parametrize("base", ["eb25a", "eb25b"])
+@pytest.mark.parametrize("base", ["eb25a", "eb25b", "eb26a"])
 @pytest.mark.parametrize("mode", ["enable", "ignore"])
 def test_document_selection_and_shipped_decode(base, mode, document, tmp_path, capsys):
     cfg, config, model = _arm(base, mode)

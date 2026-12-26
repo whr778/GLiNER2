@@ -1,5 +1,7 @@
 # How `fastino/gliner2-base-v1` Was Actually Trained — and Why It Warms Our Event Heads
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 Status: reference note (verified against the source paper). Date: 2026-08-03.
 Source: Zaratiana, Pasternak, Boyd, Hurn-Maloney, Lewis (Fastino AI), *GLiNER2: An
 Efficient Multi-Task Information Extraction System with Schema-Driven Interface*,

@@ -1,5 +1,7 @@
 # Upstream report: dense record loss averages the list-field term over padding
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 **Status:** FILED 2026-09-29 as https://github.com/fastino-ai/GLiNER2/issues/180,
 alongside PR #155 and issue #156. Filed as an ISSUE, not a PR -- see "Why not a PR" below.
 

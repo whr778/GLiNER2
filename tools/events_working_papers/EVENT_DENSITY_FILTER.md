@@ -1,5 +1,7 @@
 # Event density filter: Gaussian / GMM as a decode-time gate
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 **Status:** measured 2026-12-20. The per-type train-fit / val-pick / once-scored test is **NEGATIVE**. At the frozen val pick, test treatment precision is `0.4168` vs control `0.5608` (delta `-0.1440`, floor ±0.02). GMM k=2 precision is `0.4833` (delta `-0.0775`). Paper for the question: can Ng-style anomaly detection filter event extractions?
 
 Companion to [[EXISTENCE_HEAD_SPEC]] (arguments do not vouch for the trigger), [[EB22C_SCORE_LEVEL_AUTOPSY]] (the trigger score LEVEL drifts across a fixed gate), and [[MENU_SPEC]] (a full menu over-fires). Rows in [[EXPERIMENT_CATALOG]].

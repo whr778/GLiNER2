@@ -1,5 +1,7 @@
 # joint_ie x Boundary Head — Design and Engineering Record
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 Companion to the paper `JOINT_IE_SCALING.md`. This file holds the material that belongs
 to the build rather than to the result: the decision log, the wiring map, the increment
 status, the data survey, the cost model, and the wiring map. It is kept

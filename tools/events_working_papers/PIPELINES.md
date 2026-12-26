@@ -110,7 +110,7 @@ correct observation, not failures of either pipeline's internals.
   2026-09-08 (`stamp_record_metadata.py`, gated by `audit_corpora.py`), and both the viewer
   and `tools/infer.py` (`_declare_records`) now default omitted structure metadata to
   `mode="natural", anchor="<first field>"`.
-- **✅ Events now train and decode on the record head (`eb17` → `eb22g`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`).**
+- **✅ Events now train and decode on the record head (`eb17` → `eb23a` / EV36, `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`).**
   With `event_records: true`, each trigger candidate seeds a distinct event instance;
   `record_link_mode: junction` binds arguments to triggers via a role-gated bilinear +
   geometry join; `TriggerLink` (`record_coref_link: true`, 64-width MLP distance) merges
@@ -122,7 +122,9 @@ correct observation, not failures of either pipeline's internals.
   The `event` cutoff is `event_type` plus `event_trigger`. `event_argument` is swept
   afterwards, holding that event cutoff fixed. Zero-retrain, on the published fine-tunes of
   `whr778/gliner2-eb23a` (single-run floor ±0.02 strict micro-F1): WikiEvents `gold_menu`
-  `per_head` `event_argument` strict micro-F1 **`0.0718 -> 0.2692`** (`+0.1974`); WikiEvents
+  global `event_argument` strict micro-F1 was **`0.0718`**; the same checkpoint's `gold_menu`
+  `per_head` argument F1 was **`0.2367`**. Phase-1 calibration lifted `gold_menu` `per_head`
+  argument F1 to **`0.2692`** (`+0.0325` vs the published per-head read); WikiEvents
   `--model-schema` `per_head` `event_argument` **`0.2196 -> 0.2535`** (`+0.0339`) and
   `event_trigger` **`0.3769 -> 0.4506`** (`+0.0737`); CASIE `--model-schema` `per_head`
   `event_trigger` **`0.4604 -> 0.5242`** (`+0.0638`) and `event_argument`
@@ -684,18 +686,18 @@ tree. The go/no-go above is unchanged, and it is still waiting on a casualty mod
 warm-started from `eb23a`. Score that model under `decode` and under `container` separately.
 A gap measured on one method does not transfer to the other.
 
-### 5.5 Where the line stands (2026-12-03)
+### 5.5 Where the line stands (2026-12-26)
 
-`whr778/gliner2-eb23a` is the warm start every event fine-tune since 2026-11-16 has loaded.
-The catalog's full-mix row is still the Epoch 1 readout: val `event_argument` strict
-micro-F1 **`0.1478`** against `eb22g` Epoch 1's **`0.0974`** (`+0.0504`). No Epoch 5 blind
-test for that run is recorded here.
+`whr778/gliner2-eb23a` is the published warm start every event fine-tune since 2026-11-16
+has loaded. Same 20,602-document per-head blind test as `eb22g`: `event_argument` strict
+micro-F1 **`0.4561`** (support 26,768), inside ±0.02 of `eb22g` **`0.4637`**. `eb25b` and
+`eb26a` are unpublished; placeholders are in `WHITE_PAPER_EVENTS.md` §8.
 
 What the fine-tunes of that checkpoint have settled:
 
 | read | strict micro-F1 | floor |
 |---|---|---|
-| WikiEvents `gold_menu` `per_head` `event_argument`, Phase-1 calibration, no retrain | **`0.2692`** (was `0.0718`) | ±0.02 |
+| WikiEvents `gold_menu` `per_head` `event_argument`, Phase-1 calibration, no retrain | **`0.2692`** (published per-head was `0.2367`; published global was `0.0718`) | ±0.02 |
 | WikiEvents same head, plus `k_sampling: loguniform` | **`0.3170`** (`+0.0478`) | ±0.02 |
 | WikiEvents `--model-schema` `per_head` `event_argument`, Phase-1 | **`0.2535`** (was `0.2196`) | ±0.02 |
 | CASIE `--model-schema` `per_head` `event_trigger` / `event_argument`, Phase-1 | **`0.5242`** / **`0.2739`** | ±0.02 |
@@ -704,9 +706,7 @@ What the fine-tunes of that checkpoint have settled:
 | ACE 2005 r2, global `event_argument`, `eng` / `zho` / `ara` | **`0.2090`** / **`0.1859`** / **`0.0347`** | ±0.02 |
 | Wojood Hadath, blind `event_argument` at the val-selected `0.9` | **`0.6677`** | ±0.02 |
 
-`base/eb24a.yaml` is generated and untrained. It is `eb23a` plus `expand_argument_coref:
-false` and non-destructive decode coref (`entity_coref_threshold: 0.5`,
-`record_argument_coref_copy: none`, `record_argument_coref_boost: 0.0`). Loguniform sampling
-and the `[-10, -4, -2]` pair-logit sweep stay off that file, so a finished `eb24a` run
-compares those two coref axes against `eb23a`. Steps 2 and 3 above have not been retrained
-on `eb23a`. Step 4's extractor is still `whr778/gliner2-casualty-multilingual`.
+`base/eb24a.yaml` is generated and unpublished. Later bases `eb25a` / `eb25b` / `eb26a`
+already carry `expand_argument_coref: false`. `eb26a` adds EV35/EV36 `#1a+#1b+#2`.
+Steps 2 and 3 above have not been retrained on `eb23a`. Step 4's extractor is still
+`whr778/gliner2-casualty-multilingual`.

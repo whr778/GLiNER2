@@ -1,6 +1,6 @@
 # The life of a sample: from `eb18` to `eb22g`, traced
 
-**Status:** working paper, originally traced 2026-10-02 on `eb18`, updated **2026-11-05** for **`eb22g`** (`PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`).
+**Status:** working paper, originally traced 2026-10-02 on `eb18`, updated **2026-11-05** for **`eb22g`**. **2026-12-26:** later bases keep this skeleton. `eb23a` adds `strip_bare_space_subword` and field width 48. `eb24a` onward set `expand_argument_coref: false`, so Stage `S2.5` no longer copies cluster mentions onto role targets. `eb26a` adds span-content, between-span, and structural-geom flags. Current line: `WHITE_PAPER_EVENTS.md`.
 
 **Status update 2026-11-05:** While the high-level pipeline skeleton (`JSONL -> label map -> sliding window -> argument coref -> negative pools -> collator -> boundary & record heads -> loss -> AdamW`) is the same, **eight load-bearing stages of the sample lifecycle changed between `eb18` and `eb22g`**:
 1. **Stage `S2.5` (Argument Coreference & Multi-Occurrence Grouping):** `expand_argument_coreferents` (`gliner2/processing/argument_coref.py`) attaches coreferent entity mentions from `output.coreferences` with `_coref_group` tags, and `_build_outputs` (`processor.py`) + `_build_record_field_target` (`boundary_preprocessing.py`) compile coreferent mentions and repeated string occurrences as **span alternatives inside a single `RecordFieldTarget.values` entry** (`len(ft.values) = 1`) rather than separate required fillers.

@@ -1,5 +1,7 @@
 # Code review: argument width, head spans, and per-head thresholds
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 **Date**: 2026-11-09
 **Target**: The decode and inference changes from `0607b29` through `8157633` on `merge/upstream-20261014`. Doc-only paper updates are out of this review.
 **Entrypoint**: [gliner2/models/boundary/records.py](../../gliner2/models/boundary/records.py) `RecordHead.forward_group`, `decode_group`, and `compute_group_loss`; [gliner2/inference/head_spans.py](../../gliner2/inference/head_spans.py); [gliner2/inference/runtime.py](../../gliner2/inference/runtime.py).

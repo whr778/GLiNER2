@@ -1,5 +1,7 @@
 # Boundary Decode Path + Where the EKF/MHT Plugs In
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 Status: architecture map from a read-only audit (no code changes, no GPU). Date: 2026-08-07.
 File:line references are against the code as of this date and may drift.
 Supersedes the boundary-relevant parts of [[RESEARCH_PROGRAM.md sec 1]]

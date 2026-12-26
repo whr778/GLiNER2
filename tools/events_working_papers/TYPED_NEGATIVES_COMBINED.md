@@ -1,5 +1,7 @@
 # Combining absent negatives with typed role edges
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 > ## *** SUPERSEDED IN PART, 2026-09-21 (same day, later): THE TYPED HALF IS DEAD ***
 >
 > This plan combines two interventions. **The typed-role half no longer has a mechanism to

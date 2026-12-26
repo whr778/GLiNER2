@@ -1,5 +1,7 @@
 # English event annotation with Sonnet 5.5: spec and price
 
+**Status 2026-12-26:** historical record of the work named in this file. Current event-line state is in `WHITE_PAPER_EVENTS.md`, `PAPER_3_DOCUMENT_EVENTS_AND_COREF.md`, and `EXPERIMENT_CATALOG.md`. Claims in this file that name a live base or a next run are frozen at the date of the work.
+
 **Status:** BOUGHT 2026-10-06, $89.21 against $89.45 approved (section 8): `whr778/cc_news_events_sonnet55_v2`, private, restore proven; train 4,597 single-run, val/test 500/500 voted 2-of-3. Wired into eb20 as TRAIN ONLY, after TODO #29's ownership and link were built. Sections 1-7 are the spec as written before purchase.
 
 ## 1. Why
