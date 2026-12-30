@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 import torch
 
+from gliner2 import _native
 from gliner2._native import FAST_CORE, FAST_WHITESPACE_AVAILABLE
 from gliner2.inference.candidate_decoder import finalize_spans
 from gliner2.inference.overlap import resolve_overlaps
@@ -128,3 +129,11 @@ def test_cpp_greedy_nms_and_find_spans_2d_and_pack():
         [True, True, True, True, False],
         [True, False, False, False, False],
     ]
+
+
+@pytest.mark.skipif(FAST_CORE is None, reason="C++ fast_core not compiled")
+def test_unicode_version_mismatch_falls_back_to_python(monkeypatch):
+    monkeypatch.setattr(_native.unicodedata, "unidata_version", "0.0.0")
+    assert _native._load_fast_core() is None
+    monkeypatch.setattr(_native.unicodedata, "unidata_version", FAST_CORE.UNICODE_VERSION)
+    assert _native._load_fast_core() is FAST_CORE

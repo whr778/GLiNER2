@@ -28,8 +28,12 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import sys
 from collections import Counter
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _split import dumps_record  # noqa: E402
 
 ANCHOR_ORDER = ("dead", "injured", "missing", "location")
 MODE = "natural"
@@ -121,7 +125,7 @@ def main() -> int:
             shutil.copy(path, path.with_suffix(".jsonl.bak"))
         with path.open("w", encoding="utf-8") as fh:
             for rec in rows:
-                fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                fh.write(dumps_record(rec) + "\n")
 
     print(f"[stamp] {'DRY RUN -- ' if args.dry_run else ''}"
           f"stamped {total['stamped']:,}; no usable anchor {total['no_anchor']:,}")

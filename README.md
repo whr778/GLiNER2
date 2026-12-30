@@ -233,7 +233,7 @@ See [Safety, PII, and GLiGuard](tutorial/16-safety_pii.md) for usage. GLiGuard a
 - **[Combined Schemas](tutorial/4-combined.md)** - Multi-task extraction in a single pass
 - **[Regex Validators](tutorial/5-validator.md)** - Filter and validate extracted spans
 - **[Relation Extraction](tutorial/6-relation_extraction.md)** - Extract relationships between entities
-- **[Event Extraction](tutorial/13-events.md)** - Extract event triggers and their typed arguments
+- **[Event Extraction](tutorial/17-events.md)** - Extract event triggers and their typed arguments
 - **[API Access](tutorial/7-api.md)** - Use GLiNER2 via cloud API
 - **[Long-Context Extraction](tutorial/12-long_context.md)** - Scan long documents with overlapping chunks and global spans
 
@@ -249,10 +249,7 @@ See [Safety, PII, and GLiGuard](tutorial/16-safety_pii.md) for usage. GLiGuard a
 - **[Constrained Classification](tutorial/14-constrained_classification.md)** — Hard cross-task label constraints
 - **[Joint Information Extraction](tutorial/15-joint_ie.md)** — Typed entity–relation graphs
 - **[Safety, PII, and GLiGuard](tutorial/16-safety_pii.md)** — Guardrails and PII checkpoints
-- **[Training Data Format](tutorial/8-train_data.md)** — JSONL formats
-- **[Model Training](tutorial/9-training.md)** — Span and boundary training
-- **[LoRA Adapters](tutorial/10-lora_adapters.md)** — Parameter-efficient fine-tuning
-- **[Adapter Switching](tutorial/11-adapter_switching.md)** — Runtime adapter routing
+- **[Event Extraction](tutorial/17-events.md)** — ACE-style triggers and typed arguments
 
 ## 🎯 Core Capabilities
 

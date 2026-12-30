@@ -24,6 +24,7 @@ negative_sampling:
 
 training:
   checkpoint_restart: null
+  split_hygiene: raise
   output_dir: ./out/ace2005-eb25b-coref-ignore
   experiment_name: ace2005_eb25b_coref_ignore
   data_parallel: false

@@ -21,6 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import trace_absent_event_negatives as TR  # noqa: E402
+from _split import dumps_record  # noqa: E402
 from synthetic.providers import ProviderConfig, build_provider  # noqa: E402
 
 OUT = Path("/Volumes/Development/tmp/absent_adjudication")
@@ -95,7 +96,7 @@ def main() -> None:
     else:
         rows = sample(args.per_corpus, args.config)
         with open(rows_path, "w", encoding="utf-8") as f:
-            f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+            f.writelines(dumps_record(r) + "\n" for r in rows)
         print(f"[adjudicate] {len(rows)} injections sampled -> {rows_path}")
     provider = build_provider(ProviderConfig(provider="anthropic", model=args.model, max_tokens=300))
     answers = (provider.fetch_batch(args.fetch) if args.fetch else

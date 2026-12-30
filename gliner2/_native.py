@@ -20,6 +20,9 @@ def _load_fast_core() -> Optional[Any]:
         from gliner2 import _fast_core  # type: ignore[attr-defined]
     except ImportError:
         return None
+    compiled = getattr(_fast_core, "UNICODE_VERSION", None)
+    if compiled != unicodedata.unidata_version:
+        return None
     return _fast_core
 
 

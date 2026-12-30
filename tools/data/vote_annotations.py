@@ -21,8 +21,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from collections import Counter
+from pathlib import Path
 from typing import Dict, List
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _split import dumps_record  # noqa: E402
 
 f = lambda s: str(s).strip().casefold()
 
@@ -171,7 +176,7 @@ def main() -> None:
         for d in docs:
             voted = vote_record([r[d]["output"] for r in runs], args.min_votes)
             kept["events"] += len(voted["events"])
-            fh.write(json.dumps({"input": d, "output": voted}, ensure_ascii=False) + "\n")
+            fh.write(dumps_record({"input": d, "output": voted}) + "\n")
     print(f"[vote] {len(runs)} runs x {len(docs)} docs, min {args.min_votes} -> {kept['events']} voted events -> {args.out}")
 
 

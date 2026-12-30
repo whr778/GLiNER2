@@ -21,6 +21,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _split import dumps_record  # noqa: E402
 from gate_purity_curve import PREFILTERS  # noqa: E402
 
 SOURCES = {
@@ -67,7 +68,7 @@ def main():
     out = Path(args.out)
     with out.open("w", encoding="utf-8") as fh:
         for rec in kept:
-            fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            fh.write(dumps_record(rec) + "\n")
 
     per_doc = (1373 * 0.50 + 260 * 2.50) / 1e6
     print(f"wrote {out}: {len(kept)} candidates  {by_source}")

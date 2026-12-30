@@ -464,6 +464,4 @@ def test_schema_dropout_default_true_resolves_nonzero_event_prob():
     cfg = SamplingConfig()
     changed = apply_schema_dropout(cfg, True)
     assert changed == {}, "setting True must change nothing"
-    assert hasattr(cfg, "remove_events_prob"), (
-        "SamplingConfig must carry remove_events_prob for the startup log to print"
-    )
+    assert cfg.remove_events_prob == 0.2

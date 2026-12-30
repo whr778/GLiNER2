@@ -4,7 +4,7 @@
 **Branch**: `merge/upstream-20261014` at `871183c1`
 **Target**: Code, configs, converters, tests, docs, working papers, viewer, and Lambda scripts.
 **Prior review**: [20261109_CODE_REVIEW.md](20261109_CODE_REVIEW.md)
-**Follow-up on 2026-12-30 closed §3, fixed the three HIGH findings, and fixed the six MEDIUM findings with a clear check.** The working tree now carries those fixes on top of `871183c1`. `tests/models/test_sequence_limit.py` parametrizes span and boundary. Every finding below was traced against the live tree. A suspicion that could not be executed is listed as unconfirmed and is not a finding.
+**Follow-up on 2026-12-30 closed §3, fixed the three HIGH findings, fixed the six MEDIUM findings with a clear check, and fixed the LOW findings.** The working tree now carries those fixes on top of `871183c1`. `tests/models/test_sequence_limit.py` parametrizes span and boundary. Every finding below was traced against the live tree. A suspicion that could not be executed is listed as unconfirmed and is not a finding.
 
 Traced 2026-12-30 with `uv run python` on this laptop. `/Volumes/Development` was unmounted. Licensed ACE splits are not in `data/`. Hub `whr778/gliner2-eb25b` and `whr778/gliner2-eb26a` were not loaded.
 
@@ -20,9 +20,9 @@ The `eb26a` mix on this disk is contaminated: four documents sit in train and in
 
 Install docs and several `ImportError` strings named extras that `pyproject.toml` does not declare, and they named Python 3.10 against `requires-python >=3.12`. **Fixed 2026-12-30:** docs and hints now say Python 3.12+, `gliner2[local]`, `gliner2[segment]`, and `pip install disentangled-flash`.
 
-The three HIGH findings are fixed. The six clear MEDIUM findings are fixed: one document key, tutorial base name, lineage note, publish-order comment, span fallback crash, and `from_encoder` remote-code default. The remaining open MEDIUM findings need a decision: the local `eb26a` mix still shares four documents across splits; an eval override of `record_field_min_pair_logit` still does not move the training pool; joint decode still keeps a 0.5 instance gate. LOW findings 2.11–2.17 and 2.20 remain open.
+The three HIGH findings are fixed. The six clear MEDIUM findings are fixed: one document key, tutorial base name, lineage note, publish-order comment, span fallback crash, and `from_encoder` remote-code default. The remaining open MEDIUM findings need a decision: the local `eb26a` mix still shares four documents across splits; an eval override of `record_field_min_pair_logit` still does not move the training pool; joint decode still keeps a 0.5 instance gate. LOW findings 2.11–2.17 and 2.20 are fixed.
 
-§3 is closed. Public `batch_extract` collates with `error_policy="fallback"`. Skip is not on that path. Mention-level `eb26a` ACE YAMLs load and form a clean A/B pair; they still have no dedicated test. Sequence-limit refuse is live on span and boundary.
+§3 is closed. Public `batch_extract` collates with `error_policy="fallback"`. Skip is not on that path. Mention-level `eb26a` ACE YAMLs load and form a clean A/B pair. Sequence-limit refuse is live on span and boundary.
 
 ---
 
@@ -277,13 +277,15 @@ Idle stops themselves looked present: `idle_guard.sh` is the fourth stop for a b
 
 ---
 
-### 2.11 LOW — README lists two tutorials numbered 13
+### 2.11 LOW — README lists two tutorials numbered 13 — FIXED
 
-`README.md:241` links Event Extraction as `tutorial/13-events.md`. `README.md:253` links Span Attributes as `tutorial/13-span_attributes.md`. Training links 8–11 are also repeated later in the same file.
+`README.md` linked Event Extraction as `tutorial/13-events.md` beside Span Attributes as `tutorial/13-span_attributes.md`. Training links 8–11 were also repeated later in the same file.
+
+**Fix, 2026-12-30.** The events tutorial is `tutorial/17-events.md`. README, `tutorial/7-api.md`, and `tutorial/4-combined.md` point at that file. The advanced README block no longer repeats training links 8–11. Re-traced: `tutorial/13-events.md` is absent, README links `17-events.md`, and Span Attributes remains `13-span_attributes.md`.
 
 ---
 
-### 2.12 LOW — `_native.py` documents a Unicode-version fallback that the loader does not run
+### 2.12 LOW — `_native.py` documents a Unicode-version fallback that the loader does not run — FIXED
 
 ```3:6:gliner2/_native.py
 The compiled extension ``gliner2._fast_core`` is strictly optional: if it is not
@@ -292,60 +294,74 @@ table compiled into the extension, callers transparently fall back to the pure
 Python implementations with identical semantics.
 ```
 
-`_load_fast_core` only catches `ImportError` (`_native.py:16-23`). The extension publishes `UNICODE_VERSION` (`csrc/fast_core.cpp:994`). Traced on this laptop: Python `unicodedata.unidata_version` `15.0.0`, extension `UNICODE_VERSION` `15.0.0`, `FAST_CORE` loaded, `FAST_WHITESPACE_AVAILABLE` false. The mismatch path was not live here. The documented guard is still absent.
+Before the fix, `_load_fast_core` only caught `ImportError`. The extension publishes `UNICODE_VERSION` (`csrc/fast_core.cpp:994`). Traced on this laptop: Python `unicodedata.unidata_version` `15.0.0`, extension `UNICODE_VERSION` `15.0.0`, `FAST_CORE` loaded, `FAST_WHITESPACE_AVAILABLE` false.
+
+**Fix, 2026-12-30.** `_load_fast_core` returns `None` when the compiled Unicode version differs from `unicodedata.unidata_version`. Re-traced: matching versions still load `FAST_CORE`; a forced `0.0.0` runtime version returns `None`; restoring `15.0.0` loads again. `pytest tests/test_fast_core.py`: the mismatch test passed.
 
 ---
 
-### 2.13 LOW — ACE mention-level configs do not raise on split contamination
+### 2.13 LOW — ACE mention-level configs do not raise on split contamination — FIXED
 
-Document ACE configs set `training.split_hygiene: raise` (`ace2005-eb26a-doc-coref-enable.yaml:38` and the matching `eb25a`/`eb25b`/`eb26a` doc files). Mention-level `ace2005-eb26a-coref-enable.yaml` does not set the key, so the trainer default `drop` applies. Same pattern on the `eb25b` mention pair. If those shards overlap, the mention run continues after dropping rows; the document run stops.
+Document ACE configs set `training.split_hygiene: raise`. Mention-level `ace2005-eb26a-coref-enable.yaml` did not set the key, so the trainer default `drop` applied. Same pattern on the `eb25a` and `eb25b` mention pairs.
 
-TriggerLink weights themselves matched the recipe: mention `0.0`, document `0.3` with `record_merge_coreferent: link`.
+**Fix, 2026-12-30.** The six mention YAMLs now set `split_hygiene: raise`. Re-traced all twelve `eb25a`/`eb25b`/`eb26a` ACE YAMLs: every one reads `raise`. Licensed ACE splits are still absent, so overlap on those shards was not scanned. TriggerLink weights still match the recipe: mention `0.0`, document `0.3` with `record_merge_coreferent: link`.
 
 ---
 
-### 2.14 LOW — Four non-converter writers skip `dumps_record`
+### 2.14 LOW — Four non-converter writers skip `dumps_record` — FIXED
 
-Project rule: normalized UTF-8 JSONL via `dumps_record`. These write `json.dumps` for records:
+Project rule: normalized UTF-8 JSONL via `dumps_record`. These wrote `json.dumps` for records:
 
-| file | line |
-|---|---:|
-| `tools/data/vote_annotations.py` | 174 |
-| `tools/data/adjudicate_absent_events.py` | 98 |
-| `tools/data/stamp_record_metadata.py` | 124 |
-| `tools/data/build_english_casualty_candidates.py` | 70 |
+| file | write |
+|---|---|
+| `tools/data/vote_annotations.py` | voted JSONL |
+| `tools/data/adjudicate_absent_events.py` | sampled rows |
+| `tools/data/stamp_record_metadata.py` | rewritten corpus |
+| `tools/data/build_english_casualty_candidates.py` | candidate JSONL |
 
-`tools/data/add_coref_clusters.py` documents its own `json.dumps` exception. The four files above do not.
+`tools/data/add_coref_clusters.py` documents its own `json.dumps` exception.
+
+**Fix, 2026-12-30.** All four writers now emit `dumps_record`. Re-traced `vote_annotations.py` on two dirty run files whose `input` held `foo\u00adbar`: the voted line is `foobar` and equals `dumps_record` of that record. `pytest tests/data/test_dumps_record_writers.py`: 1 passed.
 
 `convert_docfee.py:184-195` still shuffle-splits rows rather than documents. `tools/data/README.md:78-81` already records that debt for DocEE, DocFEE, and Mendeley.
 
 ---
 
-### 2.15 LOW — Schema-dropout test does not check a nonzero probability
+### 2.15 LOW — Schema-dropout test does not check a nonzero probability — FIXED
 
-```432:445:tests/training/test_event_supervision_fixes.py
-def test_schema_dropout_default_true_resolves_nonzero_event_prob():
-    ...
-    assert hasattr(cfg, "remove_events_prob"), (
-        "SamplingConfig must carry remove_events_prob for the startup log to print"
-    )
-```
+The name said the resolved event probability is nonzero. The assertion only checked that the attribute exists. `tests/training/test_schema_dropout_knob.py` is the stronger gate. Traced: `apply_schema_dropout(SamplingConfig(), True)` leaves `remove_events_prob` at `0.2`.
 
-The name says the resolved event probability is nonzero. The assertion only checks that the attribute exists. `tests/training/test_schema_dropout_knob.py` is the stronger gate. Traced separately: `apply_schema_dropout(SamplingConfig(), True)` leaves `remove_events_prob` at `0.2`.
+**Fix, 2026-12-30.** The test now asserts `cfg.remove_events_prob == 0.2`. Re-traced the same call: `0.2`. `pytest tests/training/test_event_supervision_fixes.py tests/training/test_schema_dropout_knob.py` passed.
 
 ---
 
-### 2.16 LOW — Catalog still carries RUNNING rows whose outcome was never written back
+### 2.16 LOW — Catalog still carries RUNNING rows whose outcome was never written back — FIXED
 
-`EXPERIMENT_CATALOG.md:78-79` already say the 2026-12-19 CASIE and WikiEvents replication checkpoints are on the Hub with no `test_metrics.json`. Older rows still open with **RUNNING** in the experiment title (`eb22d`, `eb21`, `eb20`, `eb17-best`) even where a later sentence records the end. An absent outcome reads as a run nobody finished.
+`EXPERIMENT_CATALOG.md:78-79` already say the 2026-12-19 CASIE and WikiEvents replication checkpoints are on the Hub with no `test_metrics.json`. Older rows still opened with **RUNNING** even where a later sentence recorded the end.
 
-`eb26a.yaml` and the ACE `eb26a` configs exist. There is no `tools/lambda/eb25b_launch.sh` or `eb26a_launch.sh`. That matches the unpublished bases. It is easy to read "config exists" as "run shipped."
+**Fix, 2026-12-30.** Launch rows now point at the later recorded outcome, or say the outcome was never written back. No new F1 numbers were invented.
+
+| row | later record |
+|---|---|
+| `eb22d-trace-h100` | 2026-10-27 `eb22d-epoch2-read` |
+| `eb22d-epoch-read` | same epoch-2 row re-read epoch 1 |
+| `eb22d` base | epochs 1–2 recorded; 5-epoch end not written back |
+| `eb22c-anchorfix-trace` | no later epoch-read row |
+| `eb21` | 2026-10-15 `eb21 DONE` |
+| `eb20` | outcome cell now `ABANDONED` |
+| `eb17-best` | later rows score the checkpoint; launch metrics never written back |
+| `absneg4` | 2026-09-22 `absneg4-roles` NEGATIVE |
+| cc_news full-menu | pilot done; main batch on the 2026-09-30 mix row |
+
+`eb26a.yaml` and the ACE `eb26a` configs exist. There is still no `tools/lambda/eb25b_launch.sh` or `eb26a_launch.sh`. That matches the unpublished bases.
 
 ---
 
-### 2.17 LOW — Gold-menu `event_type` is titled F1 in the white paper and recall in `METRICS.md`
+### 2.17 LOW — Gold-menu `event_type` is titled F1 in the white paper and recall in `METRICS.md` — FIXED
 
-`METRICS.md:81`: report gold-menu `event_type` as recall. `WHITE_PAPER_EVENTS.md:41` states that gold-menu `event_type` precision is pinned and the F1 is a recall. The §7 table header still says `event_type` F1. The numbers are labeled with the menu in the section lead. The column title still disagrees with `METRICS.md`.
+`METRICS.md:81`: report gold-menu `event_type` as recall. `WHITE_PAPER_EVENTS.md:41` states that gold-menu `event_type` precision is pinned and the F1 is a recall. The §7 table header said `event_type` F1.
+
+**Fix, 2026-12-30.** The §7 column and the `eb25b` / `eb26a` placeholder rows now say `event_type` recall. Placeholder token names are unchanged.
 
 `scripts/update_paper_metrics.py:44-51` reads top-level `eval_*_strict_micro_f1` keys. Those are the gold-menu global operating point, not `per_head.metrics`. A table filled by that script is a different measurement from `WHITE_PAPER_EVENTS.md` §7.
 
@@ -375,19 +391,19 @@ Before the fix, `AutoExtractor.from_encoder` and `GLiNER2.from_encoder` defaulte
 
 ---
 
-### 2.20 LOW — Mention-level ACE `eb26a` YAMLs have no dedicated test
+### 2.20 LOW — Mention-level ACE `eb26a` YAMLs have no dedicated test — FIXED
 
-Document decode tests parametrize `eb25a` / `eb25b` / `eb26a` (`tests/training/test_ace_document_decode.py:41`). No test file names `ace2005-eb26a-coref-enable.yaml` or `ace2005-eb26a-coref-ignore.yaml`. The same gap holds for the `eb25a` and `eb25b` mention pairs.
+Document decode tests parametrize `eb25a` / `eb25b` / `eb26a` (`tests/training/test_ace_document_decode.py:41`). No test file named the mention pairs.
 
-Traced 2026-12-30 by loading the three mention pairs and applying the `eb26a` YAML through `bind_data_flags`, `_apply_boundary_head_overrides`, and `_build_training_config` on a tiny records model:
+**Fix, 2026-12-30.** `tests/training/test_ace_mention_configs.py` loads the three mention pairs, inherits parent coref keys, applies YAML overrides, and runs `apply_coref_clusters_mode` on a tiny records model. Re-traced:
 
 - Each enable/ignore pair differs only in `training.coref_clusters`, `output_dir`, and `experiment_name`.
-- `office_ace: true`, `ace_document` unset, `labels_file: labels/unified-full-v4.yaml`, no inline `labels:`.
-- `record_coref_link_weight: 0.0`. After overrides, TriggerLink weight `0.0`, merge `off`.
+- `office_ace: true`, `ace_document` unset, `labels_file: labels/unified-full-v4.yaml`, no inline `labels:`, `split_hygiene: raise`.
+- After overrides, TriggerLink weight `0.0`, merge `off`.
 - Enable keeps MentionLink weight `0.3` and threshold `0.5`. Ignore applies `entity_coref_link_weight: 0.0` and `entity_coref_threshold: None`.
-- `_check_ace_coref` is document-only (`train.py:2784-2785`). Calling it on the mention arm raises `ACE document gold requires TriggerLink training and link decoding`, which matches the mention recipe.
+- `_check_ace_coref` still raises `ACE document gold requires TriggerLink training and link decoding` on the mention arm.
 
-Licensed ACE splits and Hub `whr778/gliner2-eb26a` were not loaded. The YAML wiring is consistent. The missing test is a coverage gap.
+Licensed ACE splits and Hub `whr778/gliner2-eb26a` were not loaded. `pytest tests/training/test_ace_mention_configs.py`: 9 passed.
 
 ---
 
@@ -412,7 +428,7 @@ The skip/metadata mismatch is real when collate skip is forced. It is not live o
 
 ### 3.2 Mention-level `eb26a` ACE YAMLs
 
-Closed as §2.20.
+Closed as §2.20. The mention pairs now have `tests/training/test_ace_mention_configs.py`.
 
 ### 3.3 Sequence-limit refuse on boundary
 
@@ -430,12 +446,12 @@ Closed as §2.19.
 - Gold `output.events` vs prediction `event_extraction` scoring split is the live one.
 - `expand_argument_coref` is forced off on eval items.
 - `record_merge_coreferent: link` without a trained TriggerLink raises.
-- Trainer split hygiene materializes records and defaults to `drop`. ACE document configs raise.
+- Trainer split hygiene materializes records and defaults to `drop`. ACE document and mention configs raise.
 - Active `eb26a` / ACE `eb26a` configs point at `labels/unified-full-v4.yaml` and do not carry a competing inline `labels:` block.
 - All `convert_*.py` writers checked in the converter pass use `dumps_record` or `SplitWriter`.
 - Inference overlong refuse is on `check_input_length` and covered for the span and boundary tiny models.
 - Public `batch_extract` collates with fallback and does not skip rows. Trainer decode filters empty gold schemas, then calls `batch_extract`.
-- Mention-level `ace2005-eb26a-coref-{enable,ignore}.yaml` form a clean A/B pair and load through the train helpers on a tiny records model.
+- Mention-level `ace2005-eb26a-coref-{enable,ignore}.yaml` form a clean A/B pair, load through the train helpers on a tiny records model, and are covered by `tests/training/test_ace_mention_configs.py`.
 - `GLiNER2.from_pretrained` default does not import an `AutoConfig` `auto_map` payload.
 - v2.2.1 merge tests keep `FAST_WHITESPACE_AVAILABLE` false and cover CJK / `segmented:*` parity.
 - Viewer predictions path jail and localhost CORS allowlist are in place. The API is unauthenticated and documented as a local tool.
@@ -468,5 +484,11 @@ Executed:
 16. Document-key vs `clean_text` after unifying `document_key`, then the hygiene / normalisation / leakage tests.
 17. Span `batch_extract` on the malformed middle schema after the fast-path empty-index guard, then `tests/test_span_fallback_batch.py`.
 18. `from_encoder` remote-code markers after defaulting trust false and forwarding the flag, then `tests/test_remote_code_opt_in.py`.
+19. README tutorial numbering after renaming `tutorial/13-events.md` to `tutorial/17-events.md`.
+20. `_native._load_fast_core` on matching Unicode versions and on a forced mismatch.
+21. ACE mention YAML `split_hygiene` after setting `raise`, then `tests/training/test_ace_mention_configs.py`.
+22. `vote_annotations.py` on dirty `foo\u00adbar` inputs after routing the four writers through `dumps_record`.
+23. Schema-dropout `remove_events_prob` after the test asserted `0.2`.
+24. Catalog RUNNING titles against later recorded outcomes.
 
 Not executed: a full `pytest` sweep, a GPU train step, ACE conversion, or a Hub load of `eb23a` / `eb25b` / `eb26a`.
