@@ -12,7 +12,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "data"))
-from _split import clean_text, dumps_record  # noqa: E402
+from _split import clean_text, dumps_record, normalize_group_key  # noqa: E402
+from gliner2.training.split_hygiene import document_key  # noqa: E402
 
 
 def test_zero_width_and_bidi_are_stripped():
@@ -51,3 +52,10 @@ def test_a_surface_becomes_matchable_again():
 def test_line_separators_still_handled():
     assert "\u2028" not in clean_text("a\u2028b")
     assert dumps_record({"input": "a\u2028b"}).count("\n") == 0
+
+
+def test_document_key_matches_group_key_after_clean_text():
+    dirty = "foo\u00adbar"
+    assert document_key(dirty) == document_key(clean_text(dirty))
+    assert normalize_group_key(dirty) == normalize_group_key(clean_text(dirty))
+    assert document_key("foo\u200cbar") != document_key("foobar")

@@ -29,8 +29,7 @@ except ModuleNotFoundError as exc:
         raise
     raise ImportError(
         "LoRA support requires the optional 'peft' package, which is not installed. "
-        'Install it with: pip install "gliner2[train]" for training, or '
-        'pip install "gliner2[local]" for inference.'
+        'Install it with: pip install "gliner2[local]".'
     ) from exc
 
 from gliner2.training.lora_targets import (  # noqa: F401 - compatibility exports

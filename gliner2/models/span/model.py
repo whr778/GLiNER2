@@ -1047,7 +1047,7 @@ class SpanExtractorModel(BaseExtractorModel):
         max_width: int = 8,
         max_len: Optional[int] = None,
         map_location: Optional[str] = None,
-        trust_remote_code: bool = True,
+        trust_remote_code: bool = False,
         **config_kwargs,
     ):
         """Bootstrap a fresh span extractor on top of a raw HuggingFace encoder.
@@ -1061,14 +1061,17 @@ class SpanExtractorModel(BaseExtractorModel):
             max_width: Max span width for the span representation layer.
             max_len: Optional max sequence length override.
             map_location: Device to place the model on (default CUDA -> MPS -> CPU).
-            trust_remote_code: Forwarded to ``AutoConfig.from_pretrained``.
+            trust_remote_code: Forwarded to the encoder config, tokenizer, and
+                constructor. Off by default, matching ``from_pretrained``.
             **config_kwargs: Extra fields forwarded to :class:`ExtractorConfig`
                 (e.g. ``token_pooling`` and the span-head loss fields).
         """
         encoder_config = AutoConfig.from_pretrained(
             encoder_name_or_path, trust_remote_code=trust_remote_code,
         )
-        tokenizer = AutoTokenizer.from_pretrained(encoder_name_or_path)
+        tokenizer = AutoTokenizer.from_pretrained(
+            encoder_name_or_path, trust_remote_code=trust_remote_code,
+        )
         config = cls.config_class(
             model_name=encoder_name_or_path,
             architecture="span",
@@ -1076,7 +1079,10 @@ class SpanExtractorModel(BaseExtractorModel):
             max_len=max_len,
             **config_kwargs,
         )
-        model = cls(config, encoder_config=encoder_config, tokenizer=tokenizer)
+        model = cls(
+            config, encoder_config=encoder_config, tokenizer=tokenizer,
+            trust_remote_code=trust_remote_code,
+        )
         return model.to(resolve_device(map_location))
 
     # =========================================================================

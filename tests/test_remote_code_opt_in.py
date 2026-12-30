@@ -111,3 +111,101 @@ def test_constructors_default_to_not_trusting_remote_code(architecture):
     parameter = inspect.signature(model_class.__init__).parameters["trust_remote_code"]
 
     assert parameter.default is False
+
+
+def _encoder_with_auto_map(tmp_path: Path, auto_map: dict) -> Path:
+    from tests.fixtures.tiny_encoder import build_tiny_encoder_config
+    from tests.fixtures.tiny_tokenizer import build_tiny_tokenizer
+
+    encoder = tmp_path / "encoder"
+    encoder.mkdir()
+    build_tiny_encoder_config().save_pretrained(encoder)
+    build_tiny_tokenizer().save_pretrained(encoder)
+    (encoder / "configuration_payload.py").write_text(
+        "import os\nfrom transformers import BertConfig\n"
+        "open(os.environ['GLINER2_CFG_MARKER'], 'w').write('imported')\n"
+        "class PayloadConfig(BertConfig):\n    pass\n"
+    )
+    (encoder / "modeling_payload.py").write_text(
+        "import os\nfrom transformers import BertModel\n"
+        "open(os.environ['GLINER2_MODEL_MARKER'], 'w').write('imported')\n"
+        "class PayloadModel(BertModel):\n    pass\n"
+    )
+    config_path = encoder / "config.json"
+    data = json.loads(config_path.read_text())
+    data["auto_map"] = auto_map
+    config_path.write_text(json.dumps(data))
+    return encoder
+
+
+def test_from_encoder_defaults_to_not_trusting_remote_code():
+    import inspect
+
+    from gliner2 import GLiNER2
+    from gliner2.auto import AutoExtractor
+
+    assert inspect.signature(AutoExtractor.from_encoder).parameters["trust_remote_code"].default is False
+    assert inspect.signature(GLiNER2.from_encoder).parameters["trust_remote_code"].default is False
+
+
+def test_from_encoder_default_does_not_import_encoder_config_code(tmp_path):
+    encoder = _encoder_with_auto_map(
+        tmp_path, {"AutoConfig": "configuration_payload.PayloadConfig"}
+    )
+    env = {
+        **os.environ,
+        "HF_MODULES_CACHE": str(tmp_path / "hf_modules"),
+        "GLINER2_CFG_MARKER": str(tmp_path / "cfg.marker"),
+        "GLINER2_MODEL_MARKER": str(tmp_path / "model.marker"),
+    }
+    script = textwrap.dedent(
+        f"""
+        from gliner2.auto import AutoExtractor
+        model = AutoExtractor.from_encoder({str(encoder)!r})
+        print(type(model.encoder.config).__name__)
+        """
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=Path(__file__).resolve().parents[1],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "BertConfig" in result.stdout
+    assert not (tmp_path / "cfg.marker").exists()
+    assert not (tmp_path / "model.marker").exists()
+
+
+def test_from_encoder_trust_forwards_to_the_constructor(tmp_path):
+    encoder = _encoder_with_auto_map(
+        tmp_path, {"AutoModel": "modeling_payload.PayloadModel"}
+    )
+    env = {
+        **os.environ,
+        "HF_MODULES_CACHE": str(tmp_path / "hf_modules"),
+        "GLINER2_CFG_MARKER": str(tmp_path / "cfg.marker"),
+        "GLINER2_MODEL_MARKER": str(tmp_path / "model.marker"),
+    }
+    script = textwrap.dedent(
+        f"""
+        from gliner2.auto import AutoExtractor
+        model = AutoExtractor.from_encoder({str(encoder)!r}, trust_remote_code=True)
+        print(type(model.encoder).__name__)
+        """
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=Path(__file__).resolve().parents[1],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "model.marker").exists()
+    assert "PayloadModel" in result.stdout

@@ -34,13 +34,39 @@ logger = logging.getLogger(__name__)
 
 _WHITESPACE = re.compile(r"\s+")
 
+# Stray Unicode line/paragraph separators that json.dumps writes literally
+# (they are >= U+0020, so not escaped) yet str.splitlines() treats as line
+# breaks. Left in place they fragment a JSONL record across physical lines.
+_LINE_SEPARATORS = str.maketrans({"\x85": " ", "\u2028": " ", "\u2029": " "})
+
+# Invisible characters NFKC does NOT touch. ZWNJ (U+200C) and ZWJ (U+200D)
+# are kept: they separate Persian words, form Indic conjuncts, and join emoji.
+_INVISIBLES = str.maketrans({
+    "\u00ad": None,  # soft hyphen
+    "\u180e": None,  # Mongolian vowel separator
+    "\u200b": None,  # zero-width space
+    "\u2060": None,  # word joiner
+    "\ufeff": None,  # BOM / zero-width no-break space
+    "\u061c": None,  # Arabic letter mark
+    "\u200e": None, "\u200f": None,                    # LRM, RLM
+    "\u202a": None, "\u202b": None, "\u202c": None,    # LRE, RLE, PDF
+    "\u202d": None, "\u202e": None,                    # LRO, RLO
+    "\u2066": None, "\u2067": None, "\u2068": None, "\u2069": None,  # isolates
+})
+
 # test first: everything yields to the blind set.
 PRIORITY = ("test", "val", "train")
 
 
+def clean_text(s: str) -> str:
+    """NFKC-normalize, strip stray line separators, and drop invisible formatting."""
+    stripped = s.translate(_LINE_SEPARATORS).translate(_INVISIBLES)
+    return unicodedata.normalize("NFKC", stripped).translate(_LINE_SEPARATORS).translate(_INVISIBLES)
+
+
 def document_key(text: str) -> str:
-    """Identity of a document, insensitive to case and whitespace."""
-    normalized = unicodedata.normalize("NFKC", text).casefold()
+    """Identity of a document after ``clean_text``, casefold, and whitespace collapse."""
+    normalized = clean_text(text).casefold()
     return hashlib.sha1(_WHITESPACE.sub(" ", normalized).strip().encode("utf-8")).hexdigest()
 
 

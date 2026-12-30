@@ -8,9 +8,9 @@ Two questions, both of which have changed a conclusion in this project before:
           prime suspects, since `casualty_docee` is built FROM DocEE while
           `docee.test.jsonl` sits in the blind test.
 
-Texts are compared by sha1 of an NFKC-normalized, case-folded, whitespace-collapsed
-form, so formatting differences do not hide a duplicate. Exact matching only: this
-answers "is this the same document", not "is this a paraphrase".
+Texts are compared by ``document_key``: ``clean_text``, then NFKC, casefold, and
+whitespace collapse, so formatting and invisible characters do not hide a duplicate.
+Exact matching only: this answers "is this the same document", not "is this a paraphrase".
 
     uv run python tools/data/check_leakage.py --pattern 'data/*.jsonl'
     uv run python tools/data/check_leakage.py --focus casualty
@@ -19,21 +19,17 @@ from __future__ import annotations
 
 import argparse
 import glob
-import hashlib
 import json
-import re
 import sys
-import unicodedata
 from collections import defaultdict
 from pathlib import Path
 
-WHITESPACE = re.compile(r"\s+")
+from gliner2.training.split_hygiene import document_key
 
 
 def text_key(text: str) -> str:
-    """Stable identity for a document, insensitive to case and whitespace."""
-    normalized = unicodedata.normalize("NFKC", text).casefold()
-    return hashlib.sha1(WHITESPACE.sub(" ", normalized).strip().encode("utf-8")).hexdigest()
+    """Stable identity for a document. Same rule as split routing and hygiene."""
+    return document_key(text)
 
 
 def corpus_of(path: str) -> str:
@@ -92,11 +88,12 @@ def aggregate_gate(config_path: str, min_overlap: int) -> int:
     data = cfg.get("data") or {}
     corpora = data.get("corpora") or []
     events = data.get("event_files") or {}
+    train_only = set(data.get("train_only") or ())
 
     pooled, files_for = {}, {}
     for split in ("train", "val", "test"):
         files = [
-            f for f in _split_files(corpora, split) + _event_split(events, split)
+            f for f in _split_files(corpora, split, train_only) + _event_split(events, split)
             if Path(f).exists() and Path(f).stat().st_size > 0
         ]
         keys, _ = load(files)

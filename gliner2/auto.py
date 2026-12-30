@@ -97,7 +97,7 @@ class AutoExtractor:
         architecture: str = "span",
         max_len: Optional[int] = None,
         map_location: Optional[str] = None,
-        trust_remote_code: bool = True,
+        trust_remote_code: bool = False,
         **config_kwargs: Any,
     ):
         """Bootstrap a fresh extractor of any architecture on a raw HF encoder.
@@ -113,7 +113,8 @@ class AutoExtractor:
                 existing callers unchanged; ``"boundary"`` for the boundary head).
             max_len: Optional max sequence length override.
             map_location: Device to place the model on.
-            trust_remote_code: Forwarded to ``AutoConfig.from_pretrained``.
+            trust_remote_code: Forwarded to the encoder config, tokenizer, and
+                constructor. Off by default, matching ``from_pretrained``.
             **config_kwargs: Extra fields forwarded to the architecture's config
                 (e.g. ``span_head``/``boundary_head`` blocks, ``token_pooling``).
         """
@@ -126,7 +127,9 @@ class AutoExtractor:
         encoder_config = AutoConfig.from_pretrained(
             encoder_name_or_path, trust_remote_code=trust_remote_code,
         )
-        tokenizer = AutoTokenizer.from_pretrained(encoder_name_or_path)
+        tokenizer = AutoTokenizer.from_pretrained(
+            encoder_name_or_path, trust_remote_code=trust_remote_code,
+        )
         config = model_class.config_class(
             model_name=encoder_name_or_path,
             architecture=name,
@@ -135,6 +138,7 @@ class AutoExtractor:
         )
         model = model_class(
             config, encoder_config=encoder_config, tokenizer=tokenizer,
+            trust_remote_code=trust_remote_code,
         )
         return model.to(resolve_device(map_location))
 

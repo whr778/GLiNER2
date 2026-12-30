@@ -1,6 +1,6 @@
 # GLiNER2 release guide
 
-GLiNER2 supports Python 3.10–3.12. Releases are built from tags and published
+GLiNER2 supports Python 3.12 or newer. Releases are built from tags and published
 with PyPI trusted publishing; maintainers must not upload artifacts with local
 API tokens.
 
@@ -17,11 +17,11 @@ unset while validating the release workflow.
 ## Mandatory release gates
 
 - [ ] Version in `gliner2/__init__.py` and the changelog release heading match.
-- [ ] CI passes on Python 3.10, 3.11, and 3.12.
+- [ ] CI passes on Python 3.12 or newer.
 - [ ] Ruff, the incremental mypy target, and the coverage floor pass.
 - [ ] Wheel and sdist pass `twine check` and artifact-content validation.
 - [ ] Fresh base wheel and sdist installs remain torch-free.
-- [ ] Fresh `[local]` and `[train]` wheel installs pass their smoke tests.
+- [ ] Fresh `[local]` wheel installs pass their smoke tests.
 - [ ] Offline tests pass with no unexpected failure, skip, or xfail:
 
   ```bash
@@ -39,7 +39,7 @@ unset while validating the release workflow.
 ## Reproduce artifact checks locally
 
 ```bash
-python -m pip install ".[dev]"
+uv sync
 python -m build
 python -m twine check dist/*
 python packaging_tests/check_artifact.py dist/*.whl
@@ -58,10 +58,6 @@ python -m venv .smoke/local-wheel
 wheel=$(printf '%s\n' dist/*.whl)
 .smoke/local-wheel/bin/python -m pip install "${wheel}[local]"
 .smoke/local-wheel/bin/python packaging_tests/smoke_install.py --profile local
-
-python -m venv .smoke/train-wheel
-.smoke/train-wheel/bin/python -m pip install "${wheel}[train]"
-.smoke/train-wheel/bin/python packaging_tests/smoke_install.py --profile train
 
 python -m venv .smoke/base-sdist
 .smoke/base-sdist/bin/python -m pip install dist/*.tar.gz

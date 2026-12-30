@@ -16,7 +16,7 @@ An event is a **typed instance** with a trigger and role-filled arguments:
 ```python
 from gliner2 import AutoExtractor
 
-model = AutoExtractor.from_pretrained("whr778/gliner2-eb21")   # the current base (2026-10); PRIVATE on the Hub, like every project model: set HF_TOKEN
+model = AutoExtractor.from_pretrained("whr778/gliner2-eb23a")   # published warm start since 2026-11-16; PRIVATE on the Hub, like every project model: set HF_TOKEN
 
 text = "On 16 March, Acme Corp acquired Beta Inc for $2.1 billion."
 
@@ -175,7 +175,7 @@ training:
 labels_file: labels/unified-full-v4.yaml     # one spelling per label across every corpus
 ```
 
-This is the shape of the current bases (eb21, eb22c: `tools/train/config/base/`). Two flags that
+This is the shape of the published base (`eb23a`) and of the current unpublished configs (`eb25b`, `eb26a`: `tools/train/config/base/`). Two flags that
 each fixed a measured defect belong beside it: `negative_gold_full_roles: true` (an absent event
 type must list its full role pool, or a rarely argued role reads as "absent" and silences the
 type -- MENU_SPEC s10) and the entity-label shuffle, on by default since 2026-10-08 (gold labels

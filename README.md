@@ -1,7 +1,7 @@
 # GLiNER2: Unified Schema-Based Information Extraction and Text Classification
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![PyPI version](https://badge.fury.io/py/gliner2.svg)](https://badge.fury.io/py/gliner2)
 [![Downloads](https://pepy.tech/badge/gliner2)](https://pepy.tech/project/gliner2)
 [![Reddit](https://img.shields.io/badge/Reddit-r%2FGLiNER-FF4500?logo=reddit&logoColor=white)](https://www.reddit.com/r/GLiNER/)
@@ -28,30 +28,25 @@ Fine-tune via [Fastino](https://agent.fastino.ai). Join discussions on [Discord]
 
 ## 🚀 Installation & Quick Start
 
-GLiNER2 requires Python 3.10 or newer and is tested on Python 3.10 to 3.12. The
-`local`, `train`, and `benchmark` profiles install PyTorch, so they also need a
-Python version that PyTorch publishes wheels for. Local profiles support
-Transformers 4.43 through 5.x. Choose the smallest install profile that matches
-your use case:
+GLiNER2 requires Python 3.12 or newer. The `local` extra installs PyTorch, so
+it also needs a Python version that PyTorch publishes wheels for. Choose the
+smallest install profile that matches your use case:
 
 ```bash
 # Schema validation, API client, training-data utilities — no torch required
 pip install gliner2
 
-# Local model inference and LoRA support
+# Local model inference, LoRA, and training
 pip install gliner2[local]
 
-# Local inference with optimized DeBERTa-v2/v3 attention
-pip install "gliner2[disentangled-flash]"
+# Language-specific word splitters (`segmented:th`, `segmented:ar`, ...)
+pip install gliner2[segment]
 
-# Model training and recipe configuration (adds sentencepiece and protobuf,
-# needed to build models from raw encoders such as microsoft/deberta-v3-base)
-pip install gliner2[train]
+# Optional DeBERTa-v2/v3 DisentangledFlash attention
+pip install disentangled-flash
 
-# Reproducible tests, contributor tooling, or benchmarks
-pip install gliner2[test]
-pip install gliner2[dev]
-pip install gliner2[benchmark]
+# Tests and contributor tooling
+uv sync
 ```
 
 The base install gives you `Schema`, `SchemaInput`, `RegexValidator`, `GLiNER2API`,
@@ -1120,7 +1115,7 @@ optimized PyTorch backend elsewhere.
 Install the optional integration:
 
 ```bash
-pip install "gliner2[disentangled-flash]"
+pip install disentangled-flash
 ```
 
 Enable it through the standard model-loading options. Device placement and
@@ -1469,7 +1464,7 @@ For very large multilingual corpora there is also a **streaming** path that neve
 
 ## 🚢 Release process
 
-Every release must pass Python 3.10–3.12 CI, offline and checkpoint quality
+Every release must pass Python 3.12+ CI, offline and checkpoint quality
 gates, CUDA hardware checks, and fresh wheel/sdist installation smoke tests.
 Version tags build artifacts automatically, but PyPI publishing stays disabled
 until the protected trusted-publishing environment and repository opt-in

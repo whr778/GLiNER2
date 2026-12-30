@@ -1435,20 +1435,32 @@ def _build_model(model_cfg: Dict):
             model.set_word_splitter(model_cfg["word_splitter"])
         if "boundary_head" in model_cfg:
             _apply_boundary_head_overrides(model, model_cfg["boundary_head"])
+        _sync_training_pair_logit_floor(model)
         return model
     encoder = model_cfg.pop("encoder")
     model = AutoExtractor.from_encoder(
         encoder, architecture=architecture or "span", **model_cfg
     )
-    # Same train/decode symmetry as the pretrained path: the resolved setting
-    # (default -10.0) floors the training field pool.
-    _decoder = getattr(model, "record_decoder", None)
-    _settings = getattr(model, "boundary_settings", None)
-    if _decoder is not None and _settings is not None:
-        floor = float(_settings.record_field_min_pair_logit)
-        if floor > float("-inf"):
-            _decoder.field_min_pair_logit = floor
+    _sync_training_pair_logit_floor(model)
     return model
+
+
+def _sync_training_pair_logit_floor(model) -> None:
+    """Copy the resolved decode floor onto the training field pool.
+
+    ``from_pretrained`` leaves ``record_decoder.field_min_pair_logit`` at
+    ``-inf``. Decode reads ``boundary_settings.record_field_min_pair_logit``
+    (default ``-10.0``). A pretrained YAML that omits ``boundary_head`` never
+    enters ``_apply_boundary_head_overrides``, so this copy has to run on
+    every warm start.
+    """
+    decoder = getattr(model, "record_decoder", None)
+    settings = getattr(model, "boundary_settings", None)
+    if decoder is None or settings is None:
+        return
+    floor = float(settings.record_field_min_pair_logit)
+    if floor > float("-inf"):
+        decoder.field_min_pair_logit = floor
 
 
 def abstention_configs(config: TrainingConfig, phase: Dict) -> Tuple[TrainingConfig, TrainingConfig]:

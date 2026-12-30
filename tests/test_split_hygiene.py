@@ -85,6 +85,17 @@ def test_matching_ignores_case_and_whitespace():
     assert cleaned["train"] == []
 
 
+def test_matching_ignores_invisible_characters_clean_text_strips():
+    """A cleaned copy and an uncleaned copy are the same document."""
+    train = [rec("foo\u00adbar"), rec("keep\u200cjoin")]
+    test = [rec("foobar")]
+
+    cleaned, report = enforce_disjoint_splits({"train": train, "test": test})
+
+    assert [r["input"] for r in cleaned["train"]] == ["keep\u200cjoin"]
+    assert report.contaminated[("train", "test")] == 1
+
+
 def test_clean_splits_pass_through_untouched():
     train, val, test = [rec("a")], [rec("b")], [rec("c")]
 

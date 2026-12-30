@@ -491,7 +491,7 @@ class BaseExtractorModel(PreTrainedModel):
         except ImportError as error:
             raise ImportError(
                 "DisentangledFlash is optional; install it with "
-                "'pip install gliner2[disentangled-flash]'."
+                "'pip install disentangled-flash'."
             ) from error
 
         if isinstance(tuning, str):

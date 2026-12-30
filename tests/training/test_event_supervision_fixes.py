@@ -280,6 +280,30 @@ def test_warm_start_applies_resolved_pair_logit_floor_when_yaml_omits_key():
     )
 
 
+def test_pretrained_build_without_boundary_head_floors_training_pool(tmp_path):
+    """``_build_model`` must copy the decode floor even when YAML omits ``boundary_head``."""
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "train"))
+    import train as T
+    from tests.fixtures.tiny_boundary_checkpoint import save_tiny_boundary_checkpoint
+
+    src = tmp_path / "base"
+    save_tiny_boundary_checkpoint(src)
+    model = T._build_model({"pretrained": str(src), "architecture": "boundary"})
+    assert model.boundary_settings.record_field_min_pair_logit == -10.0
+    assert model.record_decoder.field_min_pair_logit == -10.0
+
+    overridden = T._build_model({
+        "pretrained": str(src),
+        "architecture": "boundary",
+        "boundary_head": {"record_field_min_pair_logit": -4.0},
+    })
+    assert overridden.boundary_settings.record_field_min_pair_logit == -4.0
+    assert overridden.record_decoder.field_min_pair_logit == -4.0
+
+
 # ------------------------------------------------------------- F8 counters
 
 def test_dropped_aux_loss_counter_counts_each_kind():

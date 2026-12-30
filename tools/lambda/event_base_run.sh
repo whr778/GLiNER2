@@ -17,10 +17,9 @@
 #
 #   1. THE JOB IS NOT ATTACHED TO THE LAPTOP. It runs under tmux, started by box_run.sh.
 #      ssh dropping, the network going, or the laptop rebooting are invisible to it.
-#   2. THE MODEL IS PUSHED FIRST, before metrics. For a base train the CHECKPOINT is the
-#      irreplaceable artefact -- metrics can be recomputed from it, and it cannot be
-#      recomputed from them. This inverts the order used for the cheap A/B runs, and the
-#      inversion is deliberate.
+#   2. METRICS ARE PUSHED FIRST, then the model. Metrics are the finding and are
+#      kilobytes; the model is 600MB and can fail on quota. The body publishes in
+#      that order.
 #   3. THE MODEL IS PUSHED EVEN IF THE BLIND TEST DIES. train.py trains and then evaluates;
 #      a crash in eval must not cost 14 hours of GPU. The push is keyed on `best/` existing,
 #      not on the exit code.

@@ -67,7 +67,7 @@ LORA_WITHOUT_PEFT_NAMES_THE_EXTRA = PRELUDE + textwrap.dedent(
             action()
         except ImportError as exc:
             message = str(exc)
-            assert 'pip install "gliner2[train]"' in message, message
+            assert 'pip install "gliner2[local]"' in message, message
             assert "peft" in message, message
         else:
             raise AssertionError("expected ImportError")

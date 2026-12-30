@@ -108,7 +108,7 @@ def _load_encoder_tokenizer(model_name: str):
             f"Loading the tokenizer for {model_name!r} failed; missing "
             f"{', '.join(missing)}. Encoders that ship only a SentencePiece "
             "vocabulary need both sentencepiece and protobuf; install them with "
-            "'pip install \"gliner2[train]\"'."
+            "'pip install sentencepiece protobuf'."
         ) from exc
 
 
@@ -2708,13 +2708,15 @@ class SchemaTransformer:
             ]
 
         # Schema embeddings: zero-copy GPU views without host-to-device index transfers.
-        all_schema_embs = [
-            [
-                [token_embeddings[i, pos] for pos in batch.schema_special_indices[i][j]]
-                for j in range(batch.schema_counts[i])
-            ]
-            for i in range(batch_size)
-        ]
+        # A fallback record can declare schema_counts without schema_special_positions.
+        all_schema_embs = []
+        for i in range(batch_size):
+            row = batch.schema_special_indices[i]
+            schema_embs = []
+            for j in range(batch.schema_counts[i]):
+                positions = row[j] if j < len(row) else []
+                schema_embs.append([token_embeddings[i, pos] for pos in positions])
+            all_schema_embs.append(schema_embs)
 
         return all_token_embs, all_schema_embs
 

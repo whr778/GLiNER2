@@ -110,19 +110,20 @@ Which structure loss, decided before spending on scale. All `from_encoder` on mm
 | config | init | data | working paper | role |
 |---|---|---|---|---|
 | `mmbert-small.yaml` | mmBERT-small | ACE 2005 + stockmark_jpn, klue_re | [[PAPER_0_FOUNDATION]] §6 | focal baseline |
-| `mmbert-small-focal.yaml` | mmBERT-small | WikiEvents | [[PAPER_0_FOUNDATION]] §6, §10.3 | focal arm |
-| `mmbert-small-bce.yaml` | mmBERT-small | WikiEvents | [[PAPER_0_FOUNDATION]] §10.3 | plain BCE arm |
-| `mmbert-small-bce-posweight.yaml` | mmBERT-small | WikiEvents | [[PAPER_0_FOUNDATION]] §10.3 | BCE + pos-weight — **the variant since adopted as the project default** (47 configs set it) |
-| `mmbert-small-dice.yaml` | mmBERT-small | WikiEvents | [[PAPER_0_FOUNDATION]] §10.3 | soft-Dice arm |
-| `mmbert-small-bce-dice.yaml` | mmBERT-small | WikiEvents | [[PAPER_0_FOUNDATION]] §10.3 | BCE + soft-Dice arm |
-| `mmbert-small-asl.yaml` | mmBERT-small | WikiEvents | [[PAPER_0_FOUNDATION]] §10.3 | asymmetric-loss arm |
+| `mmbert-small-focal.yaml` | mmBERT-small | WikiEvents | [[PAPER_0_FOUNDATION]] §6 | focal arm |
+| `mmbert-small-bce.yaml` | mmBERT-small | WikiEvents | [[PAPER_0_FOUNDATION]] §6 | plain BCE arm |
+| `mmbert-small-bce-posweight.yaml` | mmBERT-small | WikiEvents | [[PAPER_0_FOUNDATION]] §6 | BCE + pos-weight — **the variant since adopted as the project default** (47 configs set it) |
+| `mmbert-small-dice.yaml` | mmBERT-small | WikiEvents | [[PAPER_0_FOUNDATION]] §6 | soft-Dice arm |
+| `mmbert-small-bce-dice.yaml` | mmBERT-small | WikiEvents | [[PAPER_0_FOUNDATION]] §6 | BCE + soft-Dice arm |
+| `mmbert-small-asl.yaml` | mmBERT-small | WikiEvents | [[PAPER_0_FOUNDATION]] §6 | asymmetric-loss arm |
 | `mmbert-base.yaml` | mmBERT-base | 25 corpora + 7 event corpora | [[PAPER_0_FOUNDATION]] §6, §7 | scale-up of the chosen loss; the broadest span-arch mix we ran |
 
 `bce_posweight` with `pos_weight 8` is what the from-encoder configs downstream inherit.
-Note the provenance gap: adoption is documented, the *comparison* is not —
-[[PAPER_0_FOUNDATION]] §10.3's table is still `TBD` in every cell, so these seven arms are a
-sweep that was run and acted on but never written up. [[PROJECT_HISTORY]] is the
-implementation record for separating event loss out of `structure_loss`.
+[[PAPER_0_FOUNDATION]] §6 names the six structure-loss variants. §10.3 is filled, and it
+is the event-dataset sweep of the fine-tuned `gliner2-*-v1` checkpoints, not this
+seven-arm comparison. Adoption of `bce_posweight` is documented; the seven-arm
+WikiEvents comparison is still unwritten. [[PROJECT_HISTORY]] is the implementation
+record for separating event loss out of `structure_loss`.
 
 ## Stage 2 — Cold start (`from_encoder`, fresh heads)
 
