@@ -217,6 +217,10 @@ def resync_derived_settings(model, settings: BoundaryHeadSettings) -> int:
     decoder = getattr(model, "record_decoder", None)
     if decoder is not None and hasattr(decoder, "max_field_tokens"):
         decoder.max_field_tokens = settings.record_field_max_tokens
+    if decoder is not None and hasattr(decoder, "field_min_pair_logit"):
+        floor = float(settings.record_field_min_pair_logit)
+        if floor > float("-inf"):
+            decoder.field_min_pair_logit = floor
     if decoder is not None and hasattr(decoder, "seed_roles_from_entities"):
         decoder.seed_roles_from_entities = bool(settings.record_role_seed_from_entities)
         decoder.role_entity_seed_min_logit = float(settings.record_role_entity_seed_min_logit)

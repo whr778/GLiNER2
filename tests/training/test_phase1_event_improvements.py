@@ -538,6 +538,8 @@ class TestYamlTrainingConfigAndTreatmentGate:
         assert "coref_clusters=ignore" in gate
         assert "entity_coref_link_weight=0.0" in gate
         assert "entity_coref_threshold=None" in gate
+        assert "record_field_min_pair_logit=-10.0" in gate
+        assert "decoder=-10.0" in gate
 
     def test_build_training_config_rejects_conflicting_blocks(self):
         with pytest.raises(ValueError, match="Conflicting coref_clusters"):

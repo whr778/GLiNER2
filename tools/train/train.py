@@ -1280,8 +1280,8 @@ def _apply_boundary_head_overrides(model, overrides: Dict) -> None:
         decoder.max_field_tokens = settings.record_field_max_tokens
         # Train/decode symmetry for the argument veto: the resolved setting
         # (default -10.0) floors the training field pool the same way decode_group
-        # floors decode. Post-hoc swept values written back after training remain
-        # decode-only operating points.
+        # floors decode. Eval overrides copy the same floor in
+        # `resync_derived_settings`.
         floor = float(settings.record_field_min_pair_logit)
         if floor > float("-inf"):
             decoder.field_min_pair_logit = floor

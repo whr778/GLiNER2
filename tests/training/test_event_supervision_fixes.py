@@ -304,6 +304,24 @@ def test_pretrained_build_without_boundary_head_floors_training_pool(tmp_path):
     assert overridden.record_decoder.field_min_pair_logit == -4.0
 
 
+def test_eval_override_copies_pair_logit_floor_onto_decoder():
+    """``apply_boundary_overrides`` must move the training-pool floor with settings."""
+    from gliner2.training.eval_metrics import apply_boundary_overrides
+    from tests.models.boundary.test_record_head_pipeline import _build_tiny_records_model
+
+    model = _build_tiny_records_model()
+    assert model.record_decoder.field_min_pair_logit == float("-inf")
+    apply_boundary_overrides(model, {"record_field_min_pair_logit": -4.0})
+    assert model.boundary_settings.record_field_min_pair_logit == -4.0
+    assert model.record_decoder.field_min_pair_logit == -4.0, (
+        "an eval floor override must copy onto record_decoder.field_min_pair_logit"
+    )
+
+    apply_boundary_overrides(model, {"decode_mode": "greedy"})
+    assert model.boundary_settings.record_field_min_pair_logit == -4.0
+    assert model.record_decoder.field_min_pair_logit == -4.0
+
+
 # ------------------------------------------------------------- F8 counters
 
 def test_dropped_aux_loss_counter_counts_each_kind():
@@ -365,6 +383,8 @@ def test_base_configs_select_on_document_eval_and_keep_head_min():
         built = T._build_training_config(cfg)
         assert built.eval_full_documents is True, name
         assert built.metric_for_best == "eval_overall_strict_head_min_f1", name
+        if name.startswith("eb26a"):
+            assert cfg["training"]["split_hygiene"] == "raise", name
 
 
 def test_eb26a_configs_are_exact_one_group_treatment_over_eb25b():
@@ -395,7 +415,8 @@ def test_eb26a_configs_are_exact_one_group_treatment_over_eb25b():
             k for k in set(ctrl["training"]) | set(treat["training"])
             if ctrl["training"].get(k) != treat["training"].get(k)
         }
-        assert tr_diffs == {"experiment_name", "output_dir"}, (treat_name, tr_diffs)
+        assert tr_diffs == {"experiment_name", "output_dir", "split_hygiene"}, (treat_name, tr_diffs)
+        assert treat["training"]["split_hygiene"] == "raise", treat_name
 
         ctrl_bh = ctrl["model"]["boundary_head"]
         treat_bh = treat["model"]["boundary_head"]

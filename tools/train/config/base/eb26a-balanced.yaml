@@ -83,6 +83,7 @@ model:
   strip_bare_space_subword: true
   word_splitter: "segmented:*"
 training:
+  split_hygiene: raise
   negative_pools: auto
   negative_labels_per_dim:
     entities: 20

@@ -14,13 +14,13 @@ Traced 2026-12-30 with `uv run python` on this laptop. `/Volumes/Development` wa
 
 The live event fine-tune path had one train/decode break that the existing test did not catch. A warm start whose YAML has no `model.boundary_head` block left `RecordHead.field_min_pair_logit` at `-inf` while decode used `-10.0`. That YAML shape is live on `wojood-hadath-eb23a`, `bkee-eb23a`, `casualty-ml-eb23a`, and `cmnee-lora-eb23a`. **Fixed 2026-12-30:** `_build_model` now copies the resolved floor on every warm start.
 
-The `eb26a` mix on this disk is contaminated: four documents sit in train and in val or test. Training drops them by default. A blind-test number scored from the files as they stand is not a clean measurement.
+The `eb26a` mix on this disk is contaminated: four documents sit in train and in val or test. **Fixed 2026-12-31:** `eb26a.yaml` and `eb26a-balanced.yaml` now set `training.split_hygiene: raise`, matching the ACE configs. Training refuses until the files are cleaned.
 
 `tools/data/check_leakage.py --config` did not pass `train_only`, so the documented aggregate gate was not the trainer's file list. On `eb26a` it tried to fetch `data/cmnee_ner_off.val.jsonl` and died. **Fixed 2026-12-30:** the gate now uses the trainer's `train_only` list. The same command now finishes and reports the four known overlaps.
 
 Install docs and several `ImportError` strings named extras that `pyproject.toml` does not declare, and they named Python 3.10 against `requires-python >=3.12`. **Fixed 2026-12-30:** docs and hints now say Python 3.12+, `gliner2[local]`, `gliner2[segment]`, and `pip install disentangled-flash`.
 
-The three HIGH findings are fixed. The six clear MEDIUM findings are fixed: one document key, tutorial base name, lineage note, publish-order comment, span fallback crash, and `from_encoder` remote-code default. The remaining open MEDIUM findings need a decision: the local `eb26a` mix still shares four documents across splits; an eval override of `record_field_min_pair_logit` still does not move the training pool; joint decode still keeps a 0.5 instance gate. LOW findings 2.11–2.17 and 2.20 are fixed.
+The three HIGH findings are fixed. The six clear MEDIUM findings are fixed: one document key, tutorial base name, lineage note, publish-order comment, span fallback crash, and `from_encoder` remote-code default. **2.6 is fixed:** an eval override now copies `record_field_min_pair_logit` onto `record_decoder.field_min_pair_logit`. **2.4 is fixed:** the `eb26a` base configs now raise on split contamination. The remaining open MEDIUM finding is joint decode, which still keeps a 0.5 instance gate. LOW findings 2.11–2.17 and 2.20 are fixed.
 
 §3 is closed. Public `batch_extract` collates with `error_policy="fallback"`. Skip is not on that path. Mention-level `eb26a` ACE YAMLs load and form a clean A/B pair. Sequence-limit refuse is live on span and boundary.
 
@@ -155,32 +155,24 @@ Re-traced on `eb26a`: val 23 files and test 22 files, matching the trainer. `cmn
 
 Open MEDIUM and LOW findings follow. HIGH items 2.1–2.3 are fixed.
 
-### 2.4 MEDIUM — Local `eb26a` mix shares four documents across train and val/test
+### 2.4 MEDIUM — Local `eb26a` mix shares four documents across train and val/test — FIXED
 
-`eb26a.yaml` does not set `training.split_hygiene`. The trainer default is `drop` (`train.py:2776`). Training would remove the lower-priority copies. The files on disk are still contaminated.
+Before the fix, `eb26a.yaml` did not set `training.split_hygiene`. The trainer default is `drop` (`train.py:2788`). Training would remove the lower-priority copies. The files on disk are still contaminated.
 
-Local scan of the trainer file list, 2026-12-30, `text_key` identity:
+Reconfirmed 2026-12-31, `document_key` identity, 1-based rows:
 
-| split | files | rows | unique documents |
-|---|---:|---:|---:|
-| train | 52 | 1,438,536 | 1,403,316 |
-| val | 14 | 18,793 | 17,926 |
-| test | 14 | 17,837 | 16,994 |
+| pair | shared documents | live rows |
+|---|---:|---|
+| `gliner_multilingual.train` ∩ `text2json.val` | 2 | train 17912 vs val 390; train 43402 vs val 497 |
+| `gliner_multilingual.train` ∩ `text2json.test` | 1 | train 17720 vs test 128 |
+| `gliner_multilingual.train` ∩ `sentence_rex.test` | 1 | train 55516 vs test 157 |
+| `gliner_multilingual.train` ∩ `scaling_joint/text2json.val` | 0 | |
 
-| pair | shared documents |
-|---|---:|
-| train ∩ val | 2 |
-| train ∩ test | 2 |
-| val ∩ test | 0 |
+The trainer loads both `data/text2json.val.jsonl` and `data/scaling_joint/text2json.val.jsonl`. The contamination is on the corpora val file. `eb26a-balanced` uses the same val/test files through `data/balanced3k/` symlinks and shares the same four documents. Default `drop` removes the train copies and leaves val and test in place. `gliner_multilingual` is train-only. ACE splits are absent here, so ACE contamination was not measured.
 
-The four overlaps, printed from the files:
+**Fix, 2026-12-31.** `eb26a.yaml` and `eb26a-balanced.yaml` now set `training.split_hygiene: raise`, the same policy as the ACE configs. Re-traced: both YAMLs read `raise`, and `check_and_clean` on the four live overlap records raises `ValueError`. The files on disk are unchanged. `eb25b.yaml` and `eb25b-balanced.yaml` still default to `drop`. `check_leakage.py --config tools/train/config/base/eb26a.yaml` still scores the files and stays red until those four documents are removed from train or from val/test.
 
-1. `gliner_multilingual.train` row 17911 and `text2json.val` row 389 — identical raw text, Portuguese zombie-tower blurb.
-2. `gliner_multilingual.train` row 43401 and `text2json.val` row 496 — same Czech theatre notice; raw strings differ by newlines vs spaces, so the hygiene key matches after whitespace fold.
-3. `gliner_multilingual.train` row 17719 and `text2json.test` row 127 — same Czech foreign-ministry note; again newline vs space.
-4. `gliner_multilingual.train` row 55515 and `sentence_rex.test` row 156 — identical raw text about Mira variables.
-
-`gliner_multilingual` is train-only on `eb26a`. Its train rows still contaminate other corpora' val and test. A blind test scored from these files without the trainer drop is not a clean measurement. ACE splits are absent here, so ACE contamination was not measured.
+`tests/training/test_event_supervision_fixes.py` asserts both `eb26a` base configs read `raise`. `pytest tests/training/test_event_supervision_fixes.py tests/training/test_ace_mention_configs.py tests/training/test_ace_document_decode.py`: 36 passed.
 
 ---
 
@@ -206,19 +198,35 @@ On disk, stored `input` still contains invisible characters that `clean_text` wo
 
 ---
 
-### 2.6 MEDIUM — Eval override of `record_field_min_pair_logit` does not move the training pool
+### 2.6 MEDIUM — Eval override of `record_field_min_pair_logit` does not move the training pool — FIXED
 
-`apply_boundary_overrides` rebuilds `boundary_settings` and resyncs proposers and `max_field_tokens` (`eval_metrics.py:1853-1890`, `model.py:217-219`). It does not assign `record_decoder.field_min_pair_logit`.
+`apply_boundary_overrides` rebuilds `boundary_settings` and resyncs proposers and `max_field_tokens` (`eval_metrics.py:1853-1890`, `model.py:217-219`). Before the fix it did not assign `record_decoder.field_min_pair_logit`.
 
-Traced on the same local checkpoint after a YAML `boundary_head: {}` warm start, which had synced the decoder to `-10.0`:
+Traced before the fix on `out/joint-boundary-mmbert-10k/best`:
 
-```
-apply_boundary_overrides(..., {"record_field_min_pair_logit": -4.0})
-settings -4.0
-decoder  -10.0
-```
+| load path | settings | decoder |
+|---|---:|---:|
+| `from_pretrained` | `-10.0` | `-inf` |
+| `apply_boundary_overrides(..., {"record_field_min_pair_logit": -4.0})` | `-4.0` | `-inf` |
+| YAML `boundary_head: {}` warm start, then the same override | `-4.0` | `-10.0` |
 
-Decode reads settings, so an eval sweep of the floor is real at decode. Training reads the decoder attribute. A path that used this helper during training would print the new floor and keep the old pool. Post-hoc calibration is documented as decode-only (`train.py:1283-1284`). The helper still leaves the two readers apart, and the treatment gate prints only the settings value.
+Decode calls `forward_group`, which reads the decoder attribute, then `decode_group`, which reads settings. On `out/maven-tier2-eventrecords/best`, six CASIE val docs, the unfloored eval pool kept 9,876 field candidates. Setting the decoder to `-10.0` kept 6,580 and left the emitted events unchanged on those six docs. Setting the decoder to `-4.0` kept 3,461 and changed emitted events on 4 of 6 docs.
+
+**Fix, 2026-12-30.** `resync_derived_settings` now copies the resolved floor onto the decoder, the same place it already copies `max_field_tokens`. `apply_boundary_overrides` and `_apply_boundary_head_overrides` both call that resync. The treatment gate prints both readers.
+
+Re-traced on `out/joint-boundary-mmbert-10k/best`:
+
+| load path | settings | decoder |
+|---|---:|---:|
+| `from_pretrained` | `-10.0` | `-inf` |
+| `apply_boundary_overrides(..., {"record_field_min_pair_logit": -4.0})` | `-4.0` | `-4.0` |
+| later `apply_boundary_overrides(..., {"decode_mode": "greedy"})` | `-4.0` | `-4.0` |
+| `load_with_overrides(..., None)` | `-10.0` | `-inf` |
+| `resync_derived_settings` on a fresh load | `-10.0` | `-10.0` |
+
+A plain eval load with no override still leaves the decoder at `-inf`. `evaluate_config` applies overrides only when a YAML eval-time key differs from the checkpoint. The 20-epoch `eb26a` / `eb25b` best models were not on this laptop, so those blind tests were not re-scored here.
+
+`tests/training/test_event_supervision_fixes.py::test_eval_override_copies_pair_logit_floor_onto_decoder` fails if the override leaves the decoder behind. `pytest tests/training/test_event_supervision_fixes.py tests/training/test_phase1_event_improvements.py tests/test_boundary_head_overrides.py tests/models/boundary/test_event_improvements_1_to_5.py`: 74 passed.
 
 ---
 
@@ -490,5 +498,7 @@ Executed:
 22. `vote_annotations.py` on dirty `foo\u00adbar` inputs after routing the four writers through `dumps_record`.
 23. Schema-dropout `remove_events_prob` after the test asserted `0.2`.
 24. Catalog RUNNING titles against later recorded outcomes.
+25. Eval pair-logit floor before and after `resync_derived_settings` copied it, then the neighbouring override tests.
+26. `eb26a` / `eb26a-balanced` hygiene policy after setting `raise`, then `check_and_clean` on the four live overlap records.
 
-Not executed: a full `pytest` sweep, a GPU train step, ACE conversion, or a Hub load of `eb23a` / `eb25b` / `eb26a`.
+Not executed: a full `pytest` sweep, a GPU train step, ACE conversion, a Hub load of `eb23a` / `eb25b` / `eb26a`, or a re-score of the 20-epoch `eb26a` / `eb25b` best models.
