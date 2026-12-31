@@ -1885,7 +1885,21 @@ def apply_boundary_overrides(model, boundary_overrides: Dict[str, Any] = None) -
     # forward, so without this a candidate_budget / start_top_k override validates,
     # prints, and changes nothing.
     from gliner2.models.boundary.model import resync_derived_settings
+    decoder = getattr(target, "record_decoder", None)
+    prev_floor = (
+        float(decoder.field_min_pair_logit)
+        if decoder is not None and hasattr(decoder, "field_min_pair_logit")
+        else None
+    )
     n_resynced = resync_derived_settings(target, settings)
+    # A decode_mode override must not move the field pool. `from_pretrained` leaves
+    # the decoder at -inf; copying the settings floor on every override would make
+    # `--decode-mode joint` score a different pool from a plain greedy load.
+    if (
+        prev_floor is not None
+        and "record_field_min_pair_logit" not in boundary_overrides
+    ):
+        decoder.field_min_pair_logit = prev_floor
     print(f"[eval] boundary_head overrides applied: {boundary_overrides}"
           f"  (resynced {n_resynced} proposer(s))")
 

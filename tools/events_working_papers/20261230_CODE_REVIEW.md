@@ -20,7 +20,7 @@ The `eb26a` mix on this disk is contaminated: four documents sit in train and in
 
 Install docs and several `ImportError` strings named extras that `pyproject.toml` does not declare, and they named Python 3.10 against `requires-python >=3.12`. **Fixed 2026-12-30:** docs and hints now say Python 3.12+, `gliner2[local]`, `gliner2[segment]`, and `pip install disentangled-flash`.
 
-The three HIGH findings are fixed. The six clear MEDIUM findings are fixed: one document key, tutorial base name, lineage note, publish-order comment, span fallback crash, and `from_encoder` remote-code default. **2.6 is fixed:** an eval override now copies `record_field_min_pair_logit` onto `record_decoder.field_min_pair_logit`. **2.4 is fixed:** the `eb26a` base configs now raise on split contamination. The remaining open MEDIUM finding is joint decode, which still keeps a 0.5 instance gate. LOW findings 2.11–2.17 and 2.20 are fixed.
+The three HIGH findings are fixed. The six clear MEDIUM findings are fixed: one document key, tutorial base name, lineage note, publish-order comment, span fallback crash, and `from_encoder` remote-code default. **2.6 is fixed:** an eval override now copies `record_field_min_pair_logit` onto `record_decoder.field_min_pair_logit`. **2.4 is fixed:** the `eb26a` base configs now raise on split contamination. **2.7 is fixed:** joint decode now uses `resolve_record_threshold`, so a span sweep moves the instance gate with greedy. LOW findings 2.11–2.17 and 2.20 are fixed.
 
 §3 is closed. Public `batch_extract` collates with `error_policy="fallback"`. Skip is not on that path. Mention-level `eb26a` ACE YAMLs load and form a clean A/B pair. Sequence-limit refuse is live on span and boundary.
 
@@ -230,11 +230,11 @@ A plain eval load with no override still leaves the decoder at `-inf`. `evaluate
 
 ---
 
-### 2.7 MEDIUM — Joint decode keeps a 0.5 instance gate when the span threshold moves
+### 2.7 MEDIUM — Joint decode keeps a 0.5 instance gate when the span threshold moves — FIXED
 
 Default `decode_mode` is `greedy` (`configuration.py:275`). Default `record_anchor_threshold_wins` is false. Greedy event decode uses `resolve_record_threshold`, which then returns the span threshold (`engine.py:233-235`, `3053-3054`).
 
-Joint decode hardcodes the record anchor:
+Before the fix, joint decode hardcoded the record anchor:
 
 ```1008:1011:gliner2/models/boundary/engine.py
         gate = dict(
@@ -243,17 +243,22 @@ Joint decode hardcodes the record anchor:
         )
 ```
 
-The helper docstring already records the split (`engine.py:230-231`): with the flag off the two decode arms disagree.
+Traced 2026-12-31 on `out/joint-boundary-mmbert-137k/best` with `record_anchor_threshold=0.5` and `record_anchor_threshold_wins=False`:
 
-Traced with `record_anchor_threshold=0.5` and `record_anchor_threshold_wins=False`:
+| span threshold | greedy record gate | joint instance gate before | joint instance gate after |
+|---:|---:|---:|---:|
+| 0.1 | 0.1 | 0.5 | 0.1 |
+| 0.3 | 0.3 | 0.5 | 0.3 |
+| 0.5 | 0.5 | 0.5 | 0.5 |
+| 0.7 | 0.7 | 0.5 | 0.7 |
 
-| span threshold | greedy record gate | joint instance gate |
-|---:|---:|---:|
-| 0.3 | 0.3 | 0.5 |
-| 0.1 | 0.1 | 0.5 |
-| 0.7 | 0.7 | 0.5 |
+On the first casualty val document, greedy at span 0.1 emitted `injured=507`. Joint at span 0.1 emitted nothing before the fix, because the instance gate stayed 0.5. After the fix the joint gate is 0.1. That document is anchor-only, so joint still emits nothing: the beam rebuilds a natural record from role edges and skips the anchor field. On 12 casualty val documents at span 0.1, greedy emitted 22 structures and joint emitted 7. Those extra greedy fills were almost all false: field F1 0.0351 greedy, 0.0000 joint.
 
-With `record_anchor_threshold_wins=True`, both gates are 0.5. A threshold sweep under `decode_mode: joint` does not move the existence gate. Live training eval stays on greedy unless a config turns joint on. No live YAML in this tree sets `decode_mode: joint`.
+**Fix, 2026-12-31.** `_decode_joint` now sets `instance_threshold=resolve_record_threshold(self.boundary_settings, threshold)`. With `record_anchor_threshold_wins=True`, both gates stay 0.5. Re-traced: greedy output on the first casualty document is unchanged, and `out/maven-tier2-eventrecords/best` greedy event counts on 8 CASIE val documents stayed 39 / 5 / 1 at span 0.1 / 0.3 / 0.5.
+
+Published Hub configs for `ev34`, `ev35`, `ev36`, and `eb25b-balanced` all carry `decode_mode: greedy`. This change does not move those greedy scores. `whr778/gliner2-eb26a` and full-mix `whr778/gliner2-eb25b` are not on the Hub.
+
+`tests/models/boundary/test_record_threshold_precedence.py::test_joint_decode_consults_the_resolver` fails if joint decode stops calling the resolver. `pytest tests/models/boundary/test_record_threshold_precedence.py tests/models/boundary/test_joint_decode.py tests/models/boundary/test_joint_events.py tests/models/boundary/test_joint_keeps_event_records.py tests/models/boundary/test_joint_records.py`: 31 passed.
 
 ---
 
@@ -500,5 +505,6 @@ Executed:
 24. Catalog RUNNING titles against later recorded outcomes.
 25. Eval pair-logit floor before and after `resync_derived_settings` copied it, then the neighbouring override tests.
 26. `eb26a` / `eb26a-balanced` hygiene policy after setting `raise`, then `check_and_clean` on the four live overlap records.
+27. Joint vs greedy instance gates before and after `_decode_joint` called `resolve_record_threshold`, then the joint resolver test.
 
-Not executed: a full `pytest` sweep, a GPU train step, ACE conversion, a Hub load of `eb23a` / `eb25b` / `eb26a`, or a re-score of the 20-epoch `eb26a` / `eb25b` best models.
+Not executed: a full `pytest` sweep, a GPU train step, ACE conversion, a Hub load of `eb23a` / `eb25b` / `eb26a`, or a re-score of the 20-epoch `eb26a` / `eb25b` best models. Full-mix `eb25b` and `eb26a` were still absent from the Hub on 2026-12-31.

@@ -227,8 +227,8 @@ def resolve_record_threshold(settings, threshold) -> float:
     ``event_argument`` strict F1 2.8x. Turn it on to reach an operating point a sweep
     picked; leave it off and the decode is bit-identical to what was measured.
 
-    ``_decode_joint`` reads ``record_anchor_threshold`` directly and always has, so
-    with the flag off the two decode arms disagree and with it on they agree.
+    ``_decode_joint`` uses this same resolver, so a span sweep moves the greedy
+    record gate and the joint instance gate together.
     """
     if getattr(settings, "record_anchor_threshold_wins", False) or threshold is None:
         return float(settings.record_anchor_threshold)
@@ -1001,12 +1001,14 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
             qualified_query_type(q, spec["field_name"]) for q, spec in enumerate(specs)
         ]
         groups = self._record_groups(batch, sample_index, core, candidates)
-        # Mirror decode_group's instance gate exactly: it passes
-        # object_threshold=record_anchor_threshold for BOTH modes, so one threshold
-        # covers natural and anchorless. Without this the joint arm has no existence
-        # gate and emits events greedy would reject (JOINT_IE_SCALING decision D).
+        # Mirror decode_group's instance gate: greedy resolves the record gate
+        # through resolve_record_threshold, so the joint arm uses the same
+        # resolver. Without this the joint arm has no existence gate and emits
+        # events greedy would reject (JOINT_IE_SCALING decision D).
         gate = dict(
-            instance_threshold=self.boundary_settings.record_anchor_threshold,
+            instance_threshold=resolve_record_threshold(
+                self.boundary_settings, threshold
+            ),
             temperature=self.boundary_settings.record_temperature,
         )
         role_edges = boundary_record_groups_to_role_edges(groups, query_types, **gate)

@@ -322,6 +322,34 @@ def test_eval_override_copies_pair_logit_floor_onto_decoder():
     assert model.record_decoder.field_min_pair_logit == -4.0
 
 
+def test_decode_mode_override_does_not_move_an_unfloored_pool():
+    """`--decode-mode joint` must not copy the settings floor onto a fresh load."""
+    from gliner2.training.eval_metrics import apply_boundary_overrides
+    from tests.models.boundary.test_record_head_pipeline import _build_tiny_records_model
+
+    model = _build_tiny_records_model()
+    assert model.record_decoder.field_min_pair_logit == float("-inf")
+    apply_boundary_overrides(model, {"decode_mode": "joint"})
+    assert model.boundary_settings.decode_mode == "joint"
+    assert model.record_decoder.field_min_pair_logit == float("-inf"), (
+        "a decode_mode override copied the settings floor onto the decoder"
+    )
+
+
+def test_eval_config_does_not_treat_yaml_pair_logit_floor_as_an_override():
+    """YAML keeps the training floor; calibration owns the eval floor.
+
+    EV36 combo YAML has -10 and the checkpoint has the model_schema floor -2.
+    Copying the YAML value made eval.py score model_schema at -10 and skip per-head.
+    """
+    import inspect
+    from train import evaluate_config
+
+    src = inspect.getsource(evaluate_config)
+    assert 'bh.pop("record_field_min_pair_logit", None)' in src
+    assert 'if "record_field_min_pair_logit" not in (overrides or {})' in src
+
+
 # ------------------------------------------------------------- F8 counters
 
 def test_dropped_aux_loss_counter_counts_each_kind():

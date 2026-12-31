@@ -87,3 +87,30 @@ def test_the_decode_actually_consults_the_resolver(monkeypatch):
         "unreachable again and a sweep over it will read flat"
     )
     assert calls[0] == 0.3, f"the span threshold did not reach the resolver: {calls[0]}"
+
+
+def test_joint_decode_consults_the_resolver(monkeypatch):
+    """Joint decode used to read `record_anchor_threshold` and ignore the span sweep."""
+    model = _build_tiny_records_model()
+    model.boundary_settings = dataclasses.replace(
+        model.boundary_settings, decode_mode="joint"
+    )
+    calls = []
+    real = resolve_record_threshold
+
+    def spy(settings, threshold):
+        calls.append(threshold)
+        return real(settings, threshold)
+
+    monkeypatch.setattr("gliner2.models.boundary.engine.resolve_record_threshold", spy)
+    with torch.no_grad():
+        model.extract_json(
+            "the earthquake struck the city",
+            {"quake": {"place": "string", "size": "string"}},
+            threshold=0.3,
+        )
+    assert calls, (
+        "joint decode never called resolve_record_threshold -- a span sweep "
+        "will leave the instance gate at record_anchor_threshold"
+    )
+    assert 0.3 in calls, f"the span threshold did not reach the joint resolver: {calls}"

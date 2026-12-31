@@ -78,8 +78,8 @@ paper. Nothing here was edited in the move.
   gated behind `if not joint` (`engine.py:203`) precisely to avoid double emission, and
   `_decode_joint` builds `boundary_record_groups_to_role_edges` **and**
   `boundary_record_instance_nodes`, passing them to `joint_decode` as `extra_edges` /
-  `extra_nodes` with an existence gate mirroring `decode_group`'s
-  `record_anchor_threshold`. Records *are* in the beam, as instance nodes plus role edges.
+  `extra_nodes` with an existence gate from `resolve_record_threshold`, the same
+  resolver greedy `decode_group` uses. Records *are* in the beam, as instance nodes plus role edges.
 
   **What is actually broken.** `compile_record_specs` compiles a group only when its task
   type is in `RECORD_TASK_TYPES`, and that tuple is `("json_structures",)`

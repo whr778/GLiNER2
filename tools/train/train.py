@@ -2168,9 +2168,9 @@ def _model_schema_pass(
     eff_overrides = dict(gd_kwargs.get("boundary_overrides") or {})
     user_boundary_overrides = bool(eff_overrides)
     if (
-        not user_boundary_overrides
-        and ms_cal is not None
+        ms_cal is not None
         and ms_cal.get("chosen_min_field_pair_logit") is not None
+        and "record_field_min_pair_logit" not in eff_overrides
     ):
         eff_overrides["record_field_min_pair_logit"] = float(ms_cal["chosen_min_field_pair_logit"])
     model = load_with_overrides(best, eff_overrides or None)
@@ -2287,6 +2287,12 @@ def evaluate_config(config_path: str, split: str = "test", checkpoint: str = Non
     bh.update({k: v for k, v in (overrides or {}).items()
                if k in _EVAL_TIME_BOUNDARY_KEYS})
     bh = {k: v for k, v in bh.items() if k in _EVAL_TIME_BOUNDARY_KEYS}
+    # Calibration owns the pair-logit floor. The YAML keeps the training default;
+    # the checkpoint stores the chosen floor. Copying the YAML value here made
+    # eval.py score EV36 model_schema at -10 instead of the calibrated -2, and
+    # skip per-head because a boundary override was present.
+    if "record_field_min_pair_logit" not in (overrides or {}):
+        bh.pop("record_field_min_pair_logit", None)
     ckpt_cfg_path = best / "config.json"
     if ckpt_cfg_path.is_file():
         ckpt_bh = json.loads(ckpt_cfg_path.read_text(encoding="utf-8")).get("boundary_head") or {}
@@ -2321,13 +2327,15 @@ def evaluate_config(config_path: str, split: str = "test", checkpoint: str = Non
     gold_eval_thr = gold_cal_eval["chosen_threshold"] if gold_cal_eval is not None else ev["threshold"]
     gold_gd_kwargs = dict(gd_kwargs)
     if (
-        "boundary_overrides" not in gd_kwargs
-        and gold_cal_eval is not None
+        gold_cal_eval is not None
         and gold_cal_eval.get("chosen_min_field_pair_logit") is not None
     ):
-        gold_gd_kwargs["boundary_overrides"] = {
-            "record_field_min_pair_logit": float(gold_cal_eval["chosen_min_field_pair_logit"])
-        }
+        gold_over = dict(gold_gd_kwargs.get("boundary_overrides") or {})
+        gold_over.setdefault(
+            "record_field_min_pair_logit",
+            float(gold_cal_eval["chosen_min_field_pair_logit"]),
+        )
+        gold_gd_kwargs["boundary_overrides"] = gold_over
     metrics = _run_blind_test(best, split_data, ev["batch_size"], gold_eval_thr, ev["by_language"], gold_gd_kwargs)
     menu_mode = (overrides or {}).get("menu") or "gold"
     if metrics and menu_mode != "gold":
