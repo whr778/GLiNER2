@@ -77,7 +77,8 @@ def main() -> None:
                    help="Override boundary_head.decode_mode for this eval only. 'joint' "
                         "routes entities+relations through the joint_ie typed-constraint "
                         "beam over candidate scores; 'greedy' is the shipped per-query "
-                        "decode. Same checkpoint either way -- that is the point.")
+                        "decode. Same checkpoint either way -- that is the point. "
+                        "Joint eval skips the model_schema pass.")
     p.add_argument("--joint-beam-width", type=int, dest="joint_beam_width",
                    help="Beam width for --decode-mode joint (default 16).")
     p.add_argument("--chunk-size", type=int, dest="chunk_size",

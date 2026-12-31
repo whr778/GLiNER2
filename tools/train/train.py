@@ -2164,6 +2164,13 @@ def _model_schema_pass(
     setting = ev.get("model_schema", "auto")
     if setting is False or setting is None:
         return None
+    # Joint decode is an eval-time switch. `--decode-mode joint` is a boundary
+    # override, and that override currently drops the calibrated per-head
+    # argument gate, so a joint model_schema pass is not the published
+    # operating point. Skip it on every config.
+    if (gd_kwargs.get("boundary_overrides") or {}).get("decode_mode") == "joint":
+        print(f"[{split_label}] model_schema skipped: decode_mode=joint")
+        return None
     ms_cal = None if threshold_overridden else _read_menu_calibration(Path(best), "model_schema")
     eff_overrides = dict(gd_kwargs.get("boundary_overrides") or {})
     user_boundary_overrides = bool(eff_overrides)
@@ -2174,6 +2181,9 @@ def _model_schema_pass(
     ):
         eff_overrides["record_field_min_pair_logit"] = float(ms_cal["chosen_min_field_pair_logit"])
     model = load_with_overrides(best, eff_overrides or None)
+    if getattr(model.boundary_settings, "decode_mode", "greedy") == "joint":
+        print(f"[{split_label}] model_schema skipped: decode_mode=joint")
+        return None
     if not should_score_model_schema(setting, model.config):
         return None
     if records and isinstance(records[0], str):

@@ -336,6 +336,58 @@ def test_decode_mode_override_does_not_move_an_unfloored_pool():
     )
 
 
+def test_joint_decode_skips_model_schema_pass():
+    """`--decode-mode joint` must not score model_schema.
+
+    Joint eval currently drops the calibrated per-head argument gate, so that
+    pass is not the published operating point. The skip has to fire before the
+    checkpoint is loaded, or a missing path would hide a live joint score.
+    """
+    from train import _model_schema_pass
+
+    ev = {
+        "model_schema": True,
+        "batch_size": 1,
+        "threshold": 0.5,
+        "stopwords": None,
+        "threshold_per_head": True,
+    }
+    out = _model_schema_pass(
+        Path("/no/such/ckpt"),
+        [],
+        ev,
+        {},
+        {"boundary_overrides": {"decode_mode": "joint"}},
+        split_label="test",
+    )
+    assert out is None
+
+
+def test_greedy_decode_does_not_skip_model_schema_pass():
+    """Greedy model_schema must still load the checkpoint."""
+    from train import _model_schema_pass
+
+    ev = {
+        "model_schema": True,
+        "batch_size": 1,
+        "threshold": 0.5,
+        "stopwords": None,
+        "threshold_per_head": True,
+    }
+    try:
+        _model_schema_pass(
+            Path("/no/such/ckpt"),
+            [],
+            ev,
+            {},
+            {"boundary_overrides": {"decode_mode": "greedy"}},
+            split_label="test",
+        )
+    except Exception:
+        return
+    raise AssertionError("greedy model_schema skipped the checkpoint load")
+
+
 def test_eval_config_does_not_treat_yaml_pair_logit_floor_as_an_override():
     """YAML keeps the training floor; calibration owns the eval floor.
 
