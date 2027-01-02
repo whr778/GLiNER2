@@ -1000,15 +1000,28 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
         query_types = [
             qualified_query_type(q, spec["field_name"]) for q, spec in enumerate(specs)
         ]
+        metadata = metadata or {}
+        per_head = metadata.get("_per_head_thresholds") or {}
         groups = self._record_groups(batch, sample_index, core, candidates)
-        # Mirror decode_group's instance gate: greedy resolves the record gate
-        # through resolve_record_threshold, so the joint arm uses the same
-        # resolver. Without this the joint arm has no existence gate and emits
-        # events greedy would reject (JOINT_IE_SCALING decision D).
+        # Mirror decode_group's instance gate: greedy resolves events through
+        # _event_thresholds and structures through resolve_record_threshold with
+        # per_head["structure"], so the joint arm resolves per-group gates the
+        # same way (JOINT_IE_SCALING decision D).
+        default_inst_thr = resolve_record_threshold(
+            self.boundary_settings, per_head.get("structure", threshold)
+        )
+        instance_thresholds: Dict[str, float] = {}
+        for group in groups:
+            if getattr(group.spec, "task_type", None) == "events":
+                rec_thr, _ = _event_thresholds(
+                    metadata, group.spec.task_name, threshold, self.boundary_settings
+                )
+            else:
+                rec_thr = default_inst_thr
+            instance_thresholds[group.spec.task_name] = rec_thr
         gate = dict(
-            instance_threshold=resolve_record_threshold(
-                self.boundary_settings, threshold
-            ),
+            instance_threshold=default_inst_thr,
+            instance_thresholds=instance_thresholds,
             temperature=self.boundary_settings.record_temperature,
         )
         role_edges = boundary_record_groups_to_role_edges(groups, query_types, **gate)
@@ -1026,7 +1039,6 @@ class BoundaryExtractor(ExtractorRuntimeMixin, BoundaryExtractorModel):
             )
             for entry in core["rel_specs"][sample_index]
         ]
-        metadata = metadata or {}
         relation_metadata = metadata.get("relation_metadata", {})
         relation_aliases = {
             f"{name}: {description}": name

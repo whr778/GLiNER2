@@ -114,3 +114,42 @@ def test_joint_decode_consults_the_resolver(monkeypatch):
         "will leave the instance gate at record_anchor_threshold"
     )
     assert 0.3 in calls, f"the span threshold did not reach the joint resolver: {calls}"
+
+
+def test_joint_decode_honors_per_head_structure_and_event_instance_gates(monkeypatch):
+    """Joint decode must resolve per-head structure and event instance gates like greedy."""
+    from gliner2.joint_ie import candidate_scores as CS
+
+    model = _build_tiny_records_model()
+    model.boundary_settings = dataclasses.replace(
+        model.boundary_settings, decode_mode="joint", event_records=True
+    )
+    seen_gates = []
+    real_edges = CS.boundary_record_groups_to_role_edges
+
+    def spy_edges(*args, **kwargs):
+        seen_gates.append(dict(kwargs))
+        return real_edges(*args, **kwargs)
+
+    monkeypatch.setattr(CS, "boundary_record_groups_to_role_edges", spy_edges)
+
+    struct_schema = (
+        model.create_schema()
+        .structure("quake", mode="natural", anchor="place")
+        .field("place", dtype="str")
+        .field("size", dtype="str")
+        .build()
+    )
+    event_schema = model.create_schema().events({"attack": ["attacker", "target"]}).build()
+    text = "the earthquake struck the city"
+
+    with torch.no_grad():
+        model.batch_extract(
+            [text], [struct_schema], threshold=0.3, per_head_thresholds={"structure": 0.7}
+        )
+        model.batch_extract(
+            [text], [event_schema], threshold=0.3, per_head_thresholds={"event": 0.75}
+        )
+
+    assert seen_gates[0]["instance_thresholds"] == {"quake": 0.7}
+    assert seen_gates[1]["instance_thresholds"] == {"attack": 0.75}

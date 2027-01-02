@@ -20,7 +20,7 @@ unset while validating the release workflow.
 - [ ] CI passes on Python 3.12 or newer.
 - [ ] Ruff, the incremental mypy target, and the coverage floor pass.
 - [ ] Wheel and sdist pass `twine check` and artifact-content validation.
-- [ ] Fresh base wheel and sdist installs remain torch-free.
+- [ ] Fresh base wheel and sdist installs pass their smoke tests (note: this fork pins `transformers`, `kernels`, `gliner`, and `peft` in base dependencies, so base installs pull PyTorch transitively).
 - [ ] Fresh `[local]` wheel installs pass their smoke tests.
 - [ ] Offline tests pass with no unexpected failure, skip, or xfail:
 

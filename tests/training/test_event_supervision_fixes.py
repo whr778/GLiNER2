@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "train"))
@@ -321,6 +322,48 @@ def test_eval_override_copies_pair_logit_floor_onto_decoder():
     assert model.boundary_settings.record_field_min_pair_logit == -4.0
     assert model.record_decoder.field_min_pair_logit == -4.0
 
+    apply_boundary_overrides(model, {"record_field_min_pair_logit": float("-inf")})
+    assert model.boundary_settings.record_field_min_pair_logit == float("-inf")
+    assert model.record_decoder.field_min_pair_logit == float("-inf"), (
+        "setting record_field_min_pair_logit=-inf must disable the decoder floor"
+    )
+
+
+def test_sweep_min_field_pair_logit_does_not_reuse_unfloored_baseline_and_restores_decoder(
+    monkeypatch,
+):
+    """Fresh from_pretrained loads leave decoder=-inf while settings=-10.0.
+
+    Sweeping must not reuse an unfloored baseline for the -10.0 grid point, and
+    must restore decoder.field_min_pair_logit to -inf on exit.
+    """
+    from gliner2.training import eval_metrics as EM
+    from tests.models.boundary.test_record_head_pipeline import _build_tiny_records_model
+
+    model = _build_tiny_records_model()
+    assert model.boundary_settings.record_field_min_pair_logit == -10.0
+    assert model.record_decoder.field_min_pair_logit == float("-inf")
+
+    seen = []
+
+    def fake_compute_metrics(m, *args, **kwargs):
+        seen.append((
+            m.boundary_settings.record_field_min_pair_logit,
+            m.record_decoder.field_min_pair_logit,
+        ))
+        return {"eval_event_argument_strict_micro_f1": 0.5}
+
+    monkeypatch.setattr(EM, "compute_metrics", fake_compute_metrics)
+    EM.sweep_min_field_pair_logit(
+        model,
+        [],
+        [-10.0, -4.0, float("-inf")],
+        baseline_metrics={"eval_event_argument_strict_micro_f1": 0.5},
+    )
+    assert seen == [(-10.0, -10.0), (-4.0, -4.0), (float("-inf"), float("-inf"))]
+    assert model.boundary_settings.record_field_min_pair_logit == -10.0
+    assert model.record_decoder.field_min_pair_logit == float("-inf")
+
 
 def test_decode_mode_override_does_not_move_an_unfloored_pool():
     """`--decode-mode joint` must not copy the settings floor onto a fresh load."""
@@ -336,15 +379,13 @@ def test_decode_mode_override_does_not_move_an_unfloored_pool():
     )
 
 
-def test_joint_decode_skips_model_schema_pass():
-    """`--decode-mode joint` must not score model_schema.
-
-    Joint eval currently drops the calibrated per-head argument gate, so that
-    pass is not the published operating point. The skip has to fire before the
-    checkpoint is loaded, or a missing path would hide a live joint score.
-    """
+def test_joint_decode_skips_model_schema_pass(monkeypatch):
+    """`--decode-mode joint` must return None before loading the checkpoint."""
+    from gliner2.training import eval_metrics as EM
     from train import _model_schema_pass
 
+    loaded = []
+    monkeypatch.setattr(EM, "load_with_overrides", lambda *a, **kw: loaded.append((a, kw)))
     ev = {
         "model_schema": True,
         "batch_size": 1,
@@ -361,12 +402,24 @@ def test_joint_decode_skips_model_schema_pass():
         split_label="test",
     )
     assert out is None
+    assert loaded == []
 
 
-def test_greedy_decode_does_not_skip_model_schema_pass():
-    """Greedy model_schema must still load the checkpoint."""
+def test_greedy_decode_does_not_skip_model_schema_pass(monkeypatch):
+    """Greedy model_schema must reach load_with_overrides (not skip early)."""
+    from gliner2.training import eval_metrics as EM
     from train import _model_schema_pass
 
+    class _LoadReached(RuntimeError):
+        pass
+
+    called = []
+
+    def spy_load(ckpt, overrides=None):
+        called.append((ckpt, overrides))
+        raise _LoadReached()
+
+    monkeypatch.setattr(EM, "load_with_overrides", spy_load)
     ev = {
         "model_schema": True,
         "batch_size": 1,
@@ -374,7 +427,7 @@ def test_greedy_decode_does_not_skip_model_schema_pass():
         "stopwords": None,
         "threshold_per_head": True,
     }
-    try:
+    with pytest.raises(_LoadReached):
         _model_schema_pass(
             Path("/no/such/ckpt"),
             [],
@@ -383,23 +436,116 @@ def test_greedy_decode_does_not_skip_model_schema_pass():
             {"boundary_overrides": {"decode_mode": "greedy"}},
             split_label="test",
         )
-    except Exception:
-        return
-    raise AssertionError("greedy model_schema skipped the checkpoint load")
+    assert called == [(Path("/no/such/ckpt"), {"decode_mode": "greedy"})]
 
 
-def test_eval_config_does_not_treat_yaml_pair_logit_floor_as_an_override():
-    """YAML keeps the training floor; calibration owns the eval floor.
+def test_evaluate_config_floor_override_and_provenance_threshold(tmp_path, monkeypatch):
+    """Execute evaluate_config end-to-end (with stubbed scorer):
 
-    EV36 combo YAML has -10 and the checkpoint has the model_schema floor -2.
-    Copying the YAML value made eval.py score model_schema at -10 and skip per-head.
+    1. YAML record_field_min_pair_logit (-10) is NOT treated as an eval override
+       against a checkpoint carrying -2, so per_head is still scored.
+    2. Explicit overrides={"record_field_min_pair_logit": -4.0} IS forwarded.
+    3. eval_provenance["threshold"] records the calibrated gold_eval_thr (0.9),
+       not the raw YAML eval.threshold (0.3).
     """
-    import inspect
-    from train import evaluate_config
+    import json
+    import yaml
+    import train as T
 
-    src = inspect.getsource(evaluate_config)
-    assert 'bh.pop("record_field_min_pair_logit", None)' in src
-    assert 'if "record_field_min_pair_logit" not in (overrides or {})' in src
+    ckpt = tmp_path / "ckpt"
+    ckpt.mkdir()
+    (ckpt / "config.json").write_text(
+        json.dumps({"boundary_head": {"record_field_min_pair_logit": -2.0}}),
+        encoding="utf-8",
+    )
+    (ckpt / "threshold_sweep.json").write_text(
+        json.dumps({
+            "gold_menu_calibration": {
+                "chosen_threshold": 0.9,
+                "chosen_min_field_pair_logit": -2.0,
+                "per_head_thresholds": {"event": 0.7, "event_argument": 0.35},
+            },
+        }),
+        encoding="utf-8",
+    )
+    cfg_path = tmp_path / "cfg.yaml"
+    cfg_path.write_text(
+        yaml.safe_dump({
+            "model": {"boundary_head": {"record_field_min_pair_logit": -10.0}},
+            "training": {"output_dir": str(tmp_path / "out")},
+            "eval": {"threshold": 0.3, "batch_size": 2, "threshold_per_head": True},
+        }),
+        encoding="utf-8",
+    )
+
+    blind_calls = []
+    per_head_calls = []
+    ms_calls = []
+
+    monkeypatch.setattr(T, "_eval_split_records", lambda *a, **kw: [{"input": "x", "output": {}}])
+    monkeypatch.setattr(T, "_log_composition", lambda *a, **kw: None)
+    monkeypatch.setattr(
+        T,
+        "_run_blind_test",
+        lambda best, data, bs, thr, by_lang, gd_kwargs: (
+            blind_calls.append((thr, dict(gd_kwargs))),
+            {"eval_event_argument_strict_micro_f1": 0.25},
+        )[1],
+    )
+    monkeypatch.setattr(
+        T,
+        "_per_head_pass",
+        lambda best, data, ev, ph, gd_kwargs: (
+            per_head_calls.append((ev["threshold"], dict(ph), dict(gd_kwargs))),
+            {"metrics": {}},
+        )[1],
+    )
+    monkeypatch.setattr(
+        T,
+        "_model_schema_pass",
+        lambda best, data, ev, ph, gd_kwargs, **kw: (
+            ms_calls.append(dict(gd_kwargs)),
+            None,
+        )[1],
+    )
+
+    # 1. No explicit floor override -> YAML -10 ignored, per_head runs, provenance=0.9
+    m1 = T.evaluate_config(cfg_path, split="test", checkpoint=ckpt)
+    assert blind_calls[0][0] == 0.9
+    assert ms_calls[0].get("boundary_overrides") is None
+    assert len(per_head_calls) == 1
+    assert m1["eval_provenance"]["threshold"] == 0.9
+
+    # 2. Explicit CLI/caller floor override -> forwarded as boundary_override
+    m2 = T.evaluate_config(
+        cfg_path,
+        split="test",
+        checkpoint=ckpt,
+        overrides={"record_field_min_pair_logit": -4.0},
+    )
+    assert blind_calls[1][1]["boundary_overrides"] == {"record_field_min_pair_logit": -4.0}
+    assert ms_calls[1]["boundary_overrides"] == {"record_field_min_pair_logit": -4.0}
+    assert m2["eval_provenance"]["threshold"] == 0.9
+
+
+def test_eval_cli_forwards_record_field_min_pair_logit(monkeypatch):
+    """tools/train/eval.py must expose --record-field-min-pair-logit."""
+    import sys
+    import eval as eval_cli
+
+    captured = {}
+
+    def fake_evaluate_config(config, split, checkpoint, overrides):
+        captured["overrides"] = overrides
+
+    monkeypatch.setattr(eval_cli, "evaluate_config", fake_evaluate_config)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["eval.py", "--config", "dummy.yaml", "--record-field-min-pair-logit", "-4.5"],
+    )
+    eval_cli.main()
+    assert captured["overrides"]["record_field_min_pair_logit"] == -4.5
 
 
 # ------------------------------------------------------------- F8 counters
@@ -495,7 +641,8 @@ def test_eb26a_configs_are_exact_one_group_treatment_over_eb25b():
             k for k in set(ctrl["training"]) | set(treat["training"])
             if ctrl["training"].get(k) != treat["training"].get(k)
         }
-        assert tr_diffs == {"experiment_name", "output_dir", "split_hygiene"}, (treat_name, tr_diffs)
+        assert tr_diffs == {"experiment_name", "output_dir"}, (treat_name, tr_diffs)
+        assert ctrl["training"]["split_hygiene"] == "raise", ctrl_name
         assert treat["training"]["split_hygiene"] == "raise", treat_name
 
         ctrl_bh = ctrl["model"]["boundary_head"]

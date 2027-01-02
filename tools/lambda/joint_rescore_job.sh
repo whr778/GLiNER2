@@ -2,6 +2,10 @@
 # Blind-test rescore of published Hub checkpoints under greedy (control) and joint
 # (treatment). Metrics first. No model publish.
 #
+# NOTE (2026-12-31, commit 210f3913): `--decode-mode joint` now skips both
+# `per_head` (boundary override present) and `model_schema` eval, so the joint
+# arm scores gold-menu only and is not a model_schema decode comparison.
+#
 #   DEST=joint_rescore_20261231 bash tools/lambda/joint_rescore_job.sh
 #
 # Each arm prints one TREATMENT line after the checkpoint is loaded with the same

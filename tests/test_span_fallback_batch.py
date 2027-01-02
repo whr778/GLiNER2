@@ -1,5 +1,7 @@
 """Span batch_extract must survive one malformed row on the default fallback path."""
 
+import pytest
+
 from tests.fixtures.tiny_span_checkpoint import build_tiny_span_model
 
 
@@ -11,8 +13,10 @@ SCHEMAS = [
 ]
 
 
-def test_span_batch_extract_keeps_neighbours_when_one_schema_falls_back():
+@pytest.mark.parametrize("token_pooling", ["first", "mean", "max"])
+def test_span_batch_extract_keeps_neighbours_when_one_schema_falls_back(token_pooling):
     model = build_tiny_span_model()
+    model.processor.token_pooling = token_pooling
     results = model.batch_extract(TEXTS, SCHEMAS, threshold=0.0)
 
     assert len(results) == 3

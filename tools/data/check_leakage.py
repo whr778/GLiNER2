@@ -90,13 +90,14 @@ def aggregate_gate(config_path: str, min_overlap: int) -> int:
     events = data.get("event_files") or {}
     train_only = set(data.get("train_only") or ())
 
-    pooled, files_for = {}, {}
+    pooled, files_for, per_file = {}, {}, {}
     for split in ("train", "val", "test"):
         files = [
             f for f in _split_files(corpora, split, train_only) + _event_split(events, split)
             if Path(f).exists() and Path(f).stat().st_size > 0
         ]
         keys, _ = load(files)
+        per_file[split] = keys
         pooled[split] = set().union(*keys.values()) if keys else set()
         files_for[split] = files
 
@@ -105,7 +106,6 @@ def aggregate_gate(config_path: str, min_overlap: int) -> int:
         print(f"  {split:<6} {len(files_for[split]):>3} files, "
               f"{len(pooled[split]):>7} unique documents")
 
-    per_file = {s: load(files_for[s])[0] for s in ("train", "val", "test")}
     bad = 0
     for a, b in (("train", "val"), ("train", "test"), ("val", "test")):
         shared = pooled[a] & pooled[b]

@@ -66,6 +66,8 @@ def main() -> None:
                    help="Override boundary_head.record_field_threshold AND turn on "
                         "record_field_threshold_wins: the ARGUMENT gate, separate from the "
                         "record (instance) gate. Off, fields use the record gate (TODO 22).")
+    p.add_argument("--record-field-min-pair-logit", dest="record_field_min_pair_logit", type=float,
+                   help="Override boundary_head.record_field_min_pair_logit (use -inf to disable).")
     p.add_argument("--record-anchor-threshold", dest="record_anchor_threshold", type=float,
                    help="Override boundary_head.record_anchor_threshold AND turn on "
                         "record_anchor_threshold_wins, which is what makes it reachable: "
@@ -104,6 +106,8 @@ def main() -> None:
     if args.record_field_threshold is not None:
         overrides["record_field_threshold"] = args.record_field_threshold
         overrides["record_field_threshold_wins"] = True
+    if args.record_field_min_pair_logit is not None:
+        overrides["record_field_min_pair_logit"] = args.record_field_min_pair_logit
     if args.record_anchor_threshold is not None:
         overrides["record_anchor_threshold"] = args.record_anchor_threshold
         overrides["record_anchor_threshold_wins"] = True

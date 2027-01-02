@@ -1282,9 +1282,7 @@ def _apply_boundary_head_overrides(model, overrides: Dict) -> None:
         # (default -10.0) floors the training field pool the same way decode_group
         # floors decode. Eval overrides copy the same floor in
         # `resync_derived_settings`.
-        floor = float(settings.record_field_min_pair_logit)
-        if floor > float("-inf"):
-            decoder.field_min_pair_logit = floor
+        decoder.field_min_pair_logit = float(settings.record_field_min_pair_logit)
     if decoder is not None and settings.record_link_mode == "junction":
         decoder.enable_link()
     if decoder is not None and settings.record_link_structural_geom:
@@ -1458,9 +1456,7 @@ def _sync_training_pair_logit_floor(model) -> None:
     settings = getattr(model, "boundary_settings", None)
     if decoder is None or settings is None:
         return
-    floor = float(settings.record_field_min_pair_logit)
-    if floor > float("-inf"):
-        decoder.field_min_pair_logit = floor
+    decoder.field_min_pair_logit = float(settings.record_field_min_pair_logit)
 
 
 def abstention_configs(config: TrainingConfig, phase: Dict) -> Tuple[TrainingConfig, TrainingConfig]:
@@ -2381,7 +2377,7 @@ def evaluate_config(config_path: str, split: str = "test", checkpoint: str = Non
         # baseline was read at 0.3 under --full-menu meant grepping the runner script that
         # produced it. Two numbers are only comparable at the same operating point; store it.
         metrics["eval_provenance"] = _eval_provenance(
-            threshold=ev["threshold"],
+            threshold=gold_eval_thr,
             full_menu=(overrides or {}).get("full_menu"),
             menu_negatives=(overrides or {}).get("menu_negatives", 20),
             split=split,
@@ -3169,6 +3165,7 @@ def main(config_path: str) -> None:
             gold_cal = primary_cal
             if (
                 ev.get("model_schema") not in (False, None)
+                and getattr(getattr(sweep_model, "boundary_settings", None), "decode_mode", "greedy") != "joint"
                 and should_score_model_schema(ev.get("model_schema", "auto"), sweep_model.config)
             ):
                 schema = prepare_model_schema(sweep_model.config)

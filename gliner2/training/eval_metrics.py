@@ -79,6 +79,7 @@ Example::
 from __future__ import annotations
 
 import copy
+import math
 from collections import Counter
 from math import log2
 from typing import Any, Callable, Dict, Iterable, List, Set, Tuple
@@ -2187,19 +2188,32 @@ def sweep_min_field_pair_logit(
     """
     bh_settings = getattr(model, "boundary_settings", None)
     orig_val = float(getattr(bh_settings, "record_field_min_pair_logit", -10.0))
+    decoder = getattr(model, "record_decoder", None)
+    orig_decoder_floor = (
+        float(decoder.field_min_pair_logit)
+        if decoder is not None and hasattr(decoder, "field_min_pair_logit")
+        else None
+    )
+
+    def _same_floor(a: float, b: float) -> bool:
+        return a == b or (math.isfinite(a) and math.isfinite(b) and abs(a - b) < 1e-9)
+
     grid: List[float] = []
     for raw_v in candidates:
         fv = float(raw_v)
-        if not any(abs(fv - existing) < 1e-9 for existing in grid):
+        if not any(_same_floor(fv, existing) for existing in grid):
             grid.append(fv)
-    if not any(abs(orig_val - existing) < 1e-9 for existing in grid):
+    if not any(_same_floor(orig_val, existing) for existing in grid):
         grid.append(orig_val)
-    orig_key = next(existing for existing in grid if abs(orig_val - existing) < 1e-9)
+    orig_key = next(existing for existing in grid if _same_floor(orig_val, existing))
 
+    baseline_matches_decoder = (
+        orig_decoder_floor is None or _same_floor(orig_decoder_floor, orig_val)
+    )
     results: Dict[float, Dict[str, Any]] = {}
     try:
         for val in grid:
-            if abs(val - orig_val) < 1e-9 and baseline_metrics is not None:
+            if _same_floor(val, orig_val) and baseline_metrics is not None and baseline_matches_decoder:
                 results[val] = baseline_metrics
                 continue
             apply_boundary_overrides(model, {"record_field_min_pair_logit": float(val)})
@@ -2212,6 +2226,8 @@ def sweep_min_field_pair_logit(
     finally:
         if bh_settings is not None:
             apply_boundary_overrides(model, {"record_field_min_pair_logit": orig_val})
+        if orig_decoder_floor is not None:
+            decoder.field_min_pair_logit = orig_decoder_floor
 
     scores = {v: _selection_score(m, categories=("event_argument",)) for v, m in results.items()}
     best = max(scores, key=scores.get)

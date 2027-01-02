@@ -36,3 +36,17 @@ def test_install_hints_name_only_declared_extras():
     unknown = named - declared
     assert not unknown, f"hints name undeclared extras: {sorted(unknown)}"
     assert "local" in named
+
+
+def test_docs_do_not_claim_torch_free_base_install_when_base_deps_pull_torch():
+    base_reqs = [
+        r for r in (metadata("gliner2").get_all("Requires-Dist") or ())
+        if "extra ==" not in r
+    ]
+    base_names = {re.split(r"[<>=!~;\[\s]", r, maxsplit=1)[0].lower() for r in base_reqs}
+    if base_names & {"torch", "gliner", "peft", "kernels"}:
+        readme = (ROOT / "README.md").read_text(encoding="utf-8").lower()
+        release = (ROOT / "RELEASE.md").read_text(encoding="utf-8").lower()
+        assert "no torch required" not in readme
+        assert "without pulling in pytorch" not in readme
+        assert "remain torch-free" not in release

@@ -153,7 +153,7 @@ Re-traced on `eb26a`: val 23 files and test 22 files, matching the trainer. `cmn
 
 ---
 
-Open MEDIUM and LOW findings follow. HIGH items 2.1–2.3 are fixed.
+All HIGH, MEDIUM, and LOW findings below are fixed (with second-pass audit follow-ups applied 2027-01-02).
 
 ### 2.4 MEDIUM — Local `eb26a` mix shares four documents across train and val/test — FIXED
 
@@ -508,3 +508,17 @@ Executed:
 27. Joint vs greedy instance gates before and after `_decode_joint` called `resolve_record_threshold`, then the joint resolver test.
 
 Not executed: a full `pytest` sweep, a GPU train step, ACE conversion, a Hub load of `eb23a` / `eb25b` / `eb26a`, or a re-score of the 20-epoch `eb26a` / `eb25b` best models. Full-mix `eb25b` and `eb26a` were still absent from the Hub on 2026-12-31.
+
+---
+
+## 6. Second-pass audit follow-ups (2027-01-02)
+
+An audit of this review and commits `fca43b3d`..`210f3913` traced and fixed the following follow-ups:
+
+- **§2.1 / §2.6 (`record_field_min_pair_logit`, `eval_provenance`, `eval.py`):** Removed the `floor > -inf` guard in `resync_derived_settings`, `_apply_boundary_head_overrides`, and `_sync_training_pair_logit_floor` so `-inf` actually disables the decoder floor. Updated `sweep_min_field_pair_logit` to check decoder-floor parity before reusing `baseline_metrics` and to restore `decoder.field_min_pair_logit` on exit. Fixed `evaluate_config` to record `gold_eval_thr` (not YAML `ev["threshold"]`) in `eval_provenance`. Added `--record-field-min-pair-logit` to `tools/train/eval.py`. Replaced the source-grep and `try/except Exception` tests in `tests/training/test_event_supervision_fixes.py` with behavioral tests.
+- **§2.2 (packaging docs):** Removed false "no torch required" / "remain torch-free" base-install claims from `README.md` and `RELEASE.md` (base `pyproject.toml` pins `gliner`, `peft`, `kernels`, `transformers`), with a regression check in `tests/test_install_hints.py`.
+- **§2.3 / §2.4 (leakage & split hygiene):** Eliminated the duplicate `load(files)` pass in `tools/data/check_leakage.py:aggregate_gate`. Set `training.split_hygiene: raise` on `eb25b.yaml` and `eb25b-balanced.yaml`. Removed the four overlapping train rows from `data/gliner_multilingual.train.jsonl` (`73,892 -> 73,888`) and `data/balanced3k/gliner_multilingual.train.jsonl` (`62,521 -> 62,517`), leaving val/test untouched and verifying `0` overlaps.
+- **§2.7 / `210f3913` (joint decode & `model_schema`):** Wired per-group `instance_thresholds` into `_decode_joint`, `boundary_record_groups_to_role_edges`, and `boundary_record_instance_nodes` so joint decode matches greedy on `per_head["structure"]` and `_event_thresholds`. Guarded secondary `model_schema` calibration in `train.py:main()` when `decode_mode == "joint"` to match `_model_schema_pass`'s skip (`210f3913`). Documented the skip in `tools/lambda/joint_rescore_job.sh` and reconciled the two 2026-12-31 rows in `EXPERIMENT_CATALOG.md`.
+- **§2.14 (`dumps_record` writers):** Routed `tools/data/stamp_field_cardinality.py` (also switching from `.splitlines()` to file iteration so raw U+2028 does not fragment lines on read) and `tools/data/screen_ccnews_candidates.py` through `_split.dumps_record`, and expanded `tests/data/test_dumps_record_writers.py` to cover all six non-converter JSONL writers.
+- **§2.17 (`WHITE_PAPER_EVENTS.md` §7):** Restored `event_type` strict micro-F1 labels (`gold-menu P=1.0`) for `0.8650`, `0.9414`, and `0.9259` so strict micro-F1 is not mislabeled as raw recall (`eb22g` actual recall is `0.8894`), and aligned §1 and §8 labels/placeholders.
+- **§2.18 (span fallback):** Updated `_extract_embeddings_loop` (`gliner2/processor.py`) to use precomputed `schema_special_indices` when present, eliminating the `{'dummy': []}` leak on `token_pooling="mean"` and `"max"`, and parametrized `tests/test_span_fallback_batch.py` across `first`, `mean`, and `max`.

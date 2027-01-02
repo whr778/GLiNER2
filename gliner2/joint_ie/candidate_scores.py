@@ -516,6 +516,7 @@ def boundary_record_groups_to_role_edges(
     query_types: Sequence[str],
     *,
     instance_threshold: float = 0.5,
+    instance_thresholds: Optional[Mapping[str, float]] = None,
     temperature: float = 1.0,
 ) -> List["ScoredRelationEdge"]:
     """Map boundary ``RecordGroupOutput``s to event **role edges** (design §3b).
@@ -549,8 +550,13 @@ def boundary_record_groups_to_role_edges(
         spec = group.spec
         if spec.mode == "latent":
             continue
+        inst_thr = (
+            instance_thresholds.get(spec.task_name, instance_threshold)
+            if instance_thresholds is not None
+            else instance_threshold
+        )
         for inst in range(group.num_instances):
-            if sigmoid(float(group.object_logits[inst]) / temperature) < instance_threshold:
+            if sigmoid(float(group.object_logits[inst]) / temperature) < inst_thr:
                 continue  # greedy would not emit this instance either
             trigger = _instance_key(group, inst, query_types)
             if trigger is None:
@@ -610,6 +616,7 @@ def boundary_record_instance_nodes(
     *,
     decision_threshold: float = 0.5,
     instance_threshold: float = 0.5,
+    instance_thresholds: Optional[Mapping[str, float]] = None,
     temperature: float = 1.0,
 ) -> List[NodeCandidate]:
     """Synthetic instance nodes for ``anchorless`` structures (design §3b).
@@ -633,9 +640,14 @@ def boundary_record_instance_nodes(
     for group in groups:
         if group.spec.mode != "anchorless":
             continue
+        inst_thr = (
+            instance_thresholds.get(group.spec.task_name, instance_threshold)
+            if instance_thresholds is not None
+            else instance_threshold
+        )
         for inst in range(group.num_instances):
             logit = float(group.object_logits[inst])
-            if sigmoid(logit / temperature) < instance_threshold:
+            if sigmoid(logit / temperature) < inst_thr:
                 continue
             nodes.append(NodeCandidate(
                 entity_type=f"__{group.spec.task_name}__",

@@ -30,8 +30,12 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import sys
 from collections import Counter, defaultdict
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _split import dumps_record  # noqa: E402
 
 SPLITS = ("train", "val", "test")
 SCALAR, LIST = "optional_one", "zero_or_more"
@@ -46,19 +50,20 @@ def _fillers(value) -> int:
 def observed_cardinality(train: Path) -> dict:
     """``{structure: {field: "optional_one" | "zero_or_more"}}`` from TRAIN usage."""
     seen: dict = defaultdict(Counter)
-    for line in train.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        out = (json.loads(line).get("output") or {})
-        for inst in out.get("json_structures") or []:
-            if not isinstance(inst, dict):
+    with train.open(encoding="utf-8") as fh:
+        for line in fh:
+            if not line.strip():
                 continue
-            for name, body in inst.items():
-                if not isinstance(body, dict):
+            out = (json.loads(line).get("output") or {})
+            for inst in out.get("json_structures") or []:
+                if not isinstance(inst, dict):
                     continue
-                for field, value in body.items():
-                    n = _fillers(value)
-                    seen[name][field] = max(seen[name][field], n)
+                for name, body in inst.items():
+                    if not isinstance(body, dict):
+                        continue
+                    for field, value in body.items():
+                        n = _fillers(value)
+                        seen[name][field] = max(seen[name][field], n)
     return {name: {f: (SCALAR if n <= 1 else LIST) for f, n in fields.items()}
             for name, fields in seen.items()}
 
@@ -66,40 +71,41 @@ def observed_cardinality(train: Path) -> dict:
 def stamp(path: Path, cards: dict, apply: bool) -> Counter:
     stats = Counter()
     lines = []
-    for raw in path.read_text(encoding="utf-8").splitlines():
-        if not raw.strip():
-            continue
-        rec = json.loads(raw)
-        out = rec.get("output") or {}
-        meta = out.get("record_metadata")
-        if isinstance(meta, dict):
-            for name, cfg in meta.items():
-                if not isinstance(cfg, dict) or name not in cards:
-                    continue
-                anchor = cfg.get("anchor")
-                # ONLY the fields THIS record uses. The corpus-wide map can be enormous --
-                # text2json carries one structure name with 7,250 distinct field names,
-                # because it invents fields per document -- and stamping all of them onto
-                # every record turned a 35MB corpus into 3.8GB, a 108x blow-up, before
-                # this line existed. A declaration for a field a record does not contain
-                # is also meaningless: no query is built for it.
-                used = {f for inst in out.get("json_structures") or []
-                        if isinstance(inst, dict)
-                        for n2, body in inst.items() if n2 == name and isinstance(body, dict)
-                        for f in body}
-                fields = {f: {"cardinality": c} for f, c in cards[name].items()
-                          if f != anchor and f in used}
-                if not fields:
-                    continue
-                cfg["fields"] = fields
-                stats["records_stamped"] += 1
-                stats["scalar"] += sum(1 for v in fields.values()
-                                       if v["cardinality"] == SCALAR)
-                stats["list"] += sum(1 for v in fields.values()
-                                     if v["cardinality"] == LIST)
-                break
-        stats["records"] += 1
-        lines.append(json.dumps(rec, ensure_ascii=False))
+    with path.open(encoding="utf-8") as fh:
+        for raw in fh:
+            if not raw.strip():
+                continue
+            rec = json.loads(raw)
+            out = rec.get("output") or {}
+            meta = out.get("record_metadata")
+            if isinstance(meta, dict):
+                for name, cfg in meta.items():
+                    if not isinstance(cfg, dict) or name not in cards:
+                        continue
+                    anchor = cfg.get("anchor")
+                    # ONLY the fields THIS record uses. The corpus-wide map can be enormous --
+                    # text2json carries one structure name with 7,250 distinct field names,
+                    # because it invents fields per document -- and stamping all of them onto
+                    # every record turned a 35MB corpus into 3.8GB, a 108x blow-up, before
+                    # this line existed. A declaration for a field a record does not contain
+                    # is also meaningless: no query is built for it.
+                    used = {f for inst in out.get("json_structures") or []
+                            if isinstance(inst, dict)
+                            for n2, body in inst.items() if n2 == name and isinstance(body, dict)
+                            for f in body}
+                    fields = {f: {"cardinality": c} for f, c in cards[name].items()
+                              if f != anchor and f in used}
+                    if not fields:
+                        continue
+                    cfg["fields"] = fields
+                    stats["records_stamped"] += 1
+                    stats["scalar"] += sum(1 for v in fields.values()
+                                           if v["cardinality"] == SCALAR)
+                    stats["list"] += sum(1 for v in fields.values()
+                                         if v["cardinality"] == LIST)
+                    break
+            stats["records"] += 1
+            lines.append(dumps_record(rec))
     if apply and stats["records_stamped"]:
         backup = path.with_suffix(path.suffix + ".precardinality")
         if not backup.exists():

@@ -38,7 +38,7 @@ A document-level event record is a type, a trigger cluster, and a map from roles
 
 The metric that decides the line is `event_argument` strict micro-F1: type, role, span, and trigger must all match. Relaxed micro-F1 drops the trigger link. Fair (Ortmann) micro-F1 credits a partial span overlap. OneIE Trig-I / Trig-C / Arg-I / Arg-C are reported beside those heads and are not interchangeable with them.
 
-Two menus are in use. A **gold menu** offers only the labels present in that document, so `event_type` precision is pinned at 1.0 and the F1 is a recall. A **`model_schema`** menu offers the checkpoint's shipped taxonomy, which is the production question. A comparison that does not name the menu, the threshold, and the support is not a comparison.
+Two menus are in use. A **gold menu** offers only the labels present in that document, so `event_type` precision is pinned at 1.0 and strict micro-F1 (`2R / (1 + R)`) is a monotone function of recall rather than recall itself. A **`model_schema`** menu offers the checkpoint's shipped taxonomy, which is the production question. A comparison that does not name the menu, the threshold, and the support is not a comparison.
 
 ---
 
@@ -236,13 +236,15 @@ Nulls and negatives are part of the record.
 
 Same 20,602-document blind test, gold menu, validation-selected per-head thresholds. Argument support **26,768**, trigger support **14,041**. Floor ±0.02 F1.
 
-| Model | `event_type` recall | `event_trigger` F1 | `event_argument` F1 | relaxed arg F1 | fair arg F1 |
+| Model | `event_type` F1 (gold-menu P=1.0) | `event_trigger` F1 | `event_argument` F1 | relaxed arg F1 | fair arg F1 |
 |---|---:|---:|---:|---:|---:|
 | `eb16-rebuild-tr` (18,786 docs, threshold 0.2; different test) | `0.8650` | `0.5984` | `0.0991` | `0.5884` | `0.5737` |
 | `eb22g` (per-head `event=0.7`) | **`0.9414`** | **`0.6994`** | **`0.4637`** | **`0.5985`** | **`0.5901`** |
 | `eb23a` (per-head `event=0.7`) | `0.9259` | `0.6766` | `0.4561` | `0.5909` | `0.5825` |
 | `eb25b` | `[EB25B_EVENT_TYPE_F1]` | `[EB25B_EVENT_TRIGGER_F1]` | `[EB25B_EVENT_ARGUMENT_F1]` | `[EB25B_EVENT_ARGUMENT_RELAXED_F1]` | `[EB25B_EVENT_ARGUMENT_FAIR_F1]` |
 | `eb26a` | `[EB26A_EVENT_TYPE_F1]` | `[EB26A_EVENT_TRIGGER_F1]` | `[EB26A_EVENT_ARGUMENT_F1]` | `[EB26A_EVENT_ARGUMENT_RELAXED_F1]` | `[EB26A_EVENT_ARGUMENT_FAIR_F1]` |
+
+Note on `event_type`: under the gold menu precision is `1.0000` by construction, so strict micro-F1 (`2R / (1 + R)`) sits above raw recall (`eb22g` strict micro-F1 `0.9414` = recall `0.8894` per Paper 3; `eb23a` strict micro-F1 `0.9259` = recall `~0.8620`).
 
 `eb23a` minus `eb22g`: argument **`-0.0076`** (inside ±0.02), trigger **`-0.0228`** (just outside), type **`-0.0155`** (inside). `eb23a` is the warm start because of the tokenizer and width repairs, and because every later fine-tune loaded it. It is not a mixed-test argument win over `eb22g`. The argument-coref expansion repair landed on `eb24a`.
 
@@ -269,7 +271,7 @@ Author statement, 2026-12-26: `eb25b` was better than `eb25a`. `eb25a` grew the 
 | Blind-test documents | `[EB25B_TEST_DOCS]` |
 | Menu | `[EB25B_MENU]` |
 | Thresholds | `[EB25B_THRESHOLDS]` |
-| `event_type` recall | `[EB25B_EVENT_TYPE_F1]` |
+| `event_type` strict micro-F1 (gold-menu P=1.0) | `[EB25B_EVENT_TYPE_F1]` |
 | `event_trigger` strict micro-F1 | `[EB25B_EVENT_TRIGGER_F1]` |
 | `event_argument` strict micro-F1 | `[EB25B_EVENT_ARGUMENT_F1]` |
 | `event_argument` relaxed micro-F1 | `[EB25B_EVENT_ARGUMENT_RELAXED_F1]` |
@@ -291,7 +293,7 @@ Author statement, 2026-12-26: `eb26a` is doing better than anything previous. Th
 | Blind-test documents | `[EB26A_TEST_DOCS]` |
 | Menu | `[EB26A_MENU]` |
 | Thresholds | `[EB26A_THRESHOLDS]` |
-| `event_type` recall | `[EB26A_EVENT_TYPE_F1]` |
+| `event_type` strict micro-F1 (gold-menu P=1.0) | `[EB26A_EVENT_TYPE_F1]` |
 | `event_trigger` strict micro-F1 | `[EB26A_EVENT_TRIGGER_F1]` |
 | `event_argument` strict micro-F1 | `[EB26A_EVENT_ARGUMENT_F1]` |
 | `event_argument` relaxed micro-F1 | `[EB26A_EVENT_ARGUMENT_RELAXED_F1]` |

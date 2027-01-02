@@ -28,15 +28,14 @@ Fine-tune via [Fastino](https://agent.fastino.ai). Join discussions on [Discord]
 
 ## 🚀 Installation & Quick Start
 
-GLiNER2 requires Python 3.12 or newer. The `local` extra installs PyTorch, so
-it also needs a Python version that PyTorch publishes wheels for. Choose the
-smallest install profile that matches your use case:
+GLiNER2 requires Python 3.12 or newer. Choose the install profile that matches
+your use case:
 
 ```bash
-# Schema validation, API client, training-data utilities — no torch required
+# Core package (includes pinned transformers, kernels, peft, and gliner)
 pip install gliner2
 
-# Local model inference, LoRA, and training
+# Explicit local inference, LoRA, and training profile (adds direct torch dep)
 pip install gliner2[local]
 
 # Language-specific word splitters (`segmented:th`, `segmented:ar`, ...)
@@ -49,17 +48,18 @@ pip install disentangled-flash
 uv sync
 ```
 
-The base install gives you `Schema`, `SchemaInput`, `RegexValidator`, `GLiNER2API`,
-`InputExample`, `TrainingDataset`, and all JSONL validation tooling — everything
-needed to build schemas, validate data, and call the cloud API without pulling in
-PyTorch. `API` is a concise alias for `GLiNER2API`:
+The top-level package gives you `Schema`, `SchemaInput`, `RegexValidator`, `GLiNER2API`,
+`InputExample`, `TrainingDataset`, and all JSONL validation tooling (none of which
+import PyTorch at runtime; note that base dependencies on this fork still pull in
+PyTorch transitively through `gliner`/`peft`/`kernels`). `API` is a concise alias for
+`GLiNER2API`:
 
 ```python
 from gliner2 import API, InputExample, Schema, TrainingDataset
 ```
 
-The torch-free API client partitions batch requests locally and can scan long
-documents without changing the server protocol:
+The API client partitions batch requests locally without importing PyTorch and can
+scan long documents without changing the server protocol:
 
 ```python
 client = API()  # reads FASTINO_API_KEY

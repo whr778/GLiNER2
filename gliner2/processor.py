@@ -2729,6 +2729,7 @@ class SchemaTransformer:
 
         # OPT-1: Use pre-computed special token IDs instead of string comparison
         special_ids = self._special_ids
+        precomputed_schema = batch.schema_special_indices
 
         for i in range(len(batch)):
             seq_len = batch.original_lengths[i]
@@ -2737,7 +2738,14 @@ class SchemaTransformer:
             mappings = batch.mapped_indices[i][:seq_len]
             num_schemas = batch.schema_counts[i]
 
-            schema_embs = [[] for _ in range(num_schemas)]
+            if precomputed_schema is not None:
+                row = precomputed_schema[i]
+                schema_embs = [
+                    [embs[pos] for pos in (row[s] if s < len(row) else [])]
+                    for s in range(num_schemas)
+                ]
+            else:
+                schema_embs = [[] for _ in range(num_schemas)]
             word_embs = []
             bucket = []
             last_orig = None
@@ -2747,7 +2755,7 @@ class SchemaTransformer:
                 emb = embs[j]
 
                 if seg_type == "schema":
-                    if tid in special_ids:
+                    if precomputed_schema is None and tid in special_ids:
                         schema_embs[schema_idx].append(emb)
 
                 elif seg_type == "text":
